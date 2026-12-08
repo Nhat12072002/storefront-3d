@@ -95,11 +95,8 @@ function CartSkeleton() {
 
 function EmptyCart() {
   return (
-    <div className="flex flex-col items-start gap-6 border-t border-line py-16 md:py-24">
-      <p className="type-label text-fg-muted">
-        <span className="type-figure text-fg">00</span> items
-      </p>
-      <p className="max-w-[18ch] text-display">Nothing on the bench yet.</p>
+    <div className="mt-10 flex flex-col items-start gap-6 border-t border-line py-16 md:mt-14 md:py-24">
+      <p className="max-w-[18ch] text-headline">Nothing on the bench yet.</p>
       <p className="max-w-[44ch] text-lead text-fg-muted">
         Everything in the range has been measured and lived with in the studio. Start with what most people choose.
       </p>
