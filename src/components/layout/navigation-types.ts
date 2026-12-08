@@ -49,6 +49,8 @@ export interface NavCollection {
   productCount: number;
   isFeatured: boolean;
   picture: NavPicture | null;
+  /** Best sellers of the collection, drawn on its plate when it has no picture. */
+  products: NavProduct[];
 }
 
 export interface NavBrand {

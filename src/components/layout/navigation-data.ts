@@ -1,5 +1,8 @@
 import "server-only";
 
+import { existsSync } from "node:fs";
+import path from "node:path";
+
 import { cacheLife, cacheTag } from "next/cache";
 
 import { EDITORIAL_IMAGES, type EditorialImageId } from "@/config/editorial-images";
@@ -13,14 +16,21 @@ import type { NavBrand, NavCategory, NavCollection, NavigationData, NavPicture }
 
 const PRODUCTS_PER_CATEGORY = 3;
 const POPULAR_PRODUCT_COUNT = 4;
+const PRODUCTS_PER_COLLECTION = 2;
+const PUBLIC_DIR = path.join(process.cwd(), "public");
 
 function isEditorialImageId(id: string): id is EditorialImageId {
   return Object.hasOwn(EDITORIAL_IMAGES, id);
 }
 
+/**
+ * Editorial pictures are rendered while the store runs, so the manifest can name a file that is not
+ * there yet: such a picture counts as absent and the menus draw their cut-out fallback instead.
+ */
 function toPicture(id: string): NavPicture | null {
   if (!isEditorialImageId(id)) return null;
   const image = EDITORIAL_IMAGES[id];
+  if (!existsSync(path.join(PUBLIC_DIR, image.src))) return null;
   return { src: image.src, alt: image.alt, width: image.width, height: image.height, ground: image.scene.ground };
 }
 
@@ -53,7 +63,12 @@ async function toNavBrand(brand: BrandDTO): Promise<NavBrand> {
   };
 }
 
-function toNavCollection(collection: CollectionDTO): NavCollection {
+async function toNavCollection(collection: CollectionDTO): Promise<NavCollection> {
+  const { items } = await listProducts({
+    collection: collection.slug,
+    sort: "best-selling",
+    pageSize: PRODUCTS_PER_COLLECTION,
+  });
   return {
     slug: collection.slug,
     name: collection.name,
@@ -61,6 +76,7 @@ function toNavCollection(collection: CollectionDTO): NavCollection {
     productCount: collection.productCount,
     isFeatured: collection.isFeatured,
     picture: toPicture(collectionImageId(collection.slug)),
+    products: items.map(toNavProduct),
   };
 }
 
@@ -82,14 +98,16 @@ export async function getNavigationData(): Promise<NavigationData> {
   ]);
   const shownCategories = categories.filter((category) => category.parentSlug === null && category.productCount > 0);
   const shownBrands = brands.filter((brand) => brand.productCount > 0);
-  const [navCategories, navBrands] = await Promise.all([
+  const shownCollections = collections.filter((collection) => collection.productCount > 0);
+  const [navCategories, navBrands, navCollections] = await Promise.all([
     Promise.all(shownCategories.map(toNavCategory)),
     Promise.all(shownBrands.map(toNavBrand)),
+    Promise.all(shownCollections.map(toNavCollection)),
   ]);
 
   return {
     categories: navCategories,
-    collections: collections.filter((collection) => collection.productCount > 0).map(toNavCollection),
+    collections: navCollections,
     brands: navBrands,
     popularProducts: popular.map(toNavProduct),
   };
