@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { HomeHero } from "@/components/home/hero/home-hero";
 import { CategoryIndex } from "@/components/home/range/category-index";
 import { PageTransition } from "@/components/motion/page-transition";
 import { MAIN_CONTENT_ID } from "@/components/ui/skip-link";
@@ -27,6 +28,7 @@ export default function HomePage() {
   return (
     <PageTransition>
       <main id={MAIN_CONTENT_ID} className="flex-1">
+        <HomeHero />
         <CategoryIndex />
       </main>
     </PageTransition>
