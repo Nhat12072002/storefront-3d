@@ -1,0 +1,95 @@
+/**
+ * Route map. Build every internal link through these helpers so URLs stay consistent
+ * and a route can be renamed in one place.
+ */
+import type { ProductListQuery } from "@/types/catalog";
+
+export const routes = {
+  home: () => "/",
+
+  // Catalog
+  shop: () => "/shop",
+  category: (categorySlug: string) => `/shop/${categorySlug}`,
+  collection: (collectionSlug: string) => `/collections/${collectionSlug}`,
+  product: (productSlug: string) => `/products/${productSlug}`,
+  search: (query?: string) => (query ? `/search?q=${encodeURIComponent(query)}` : "/search"),
+
+  // Shopping
+  cart: () => "/cart",
+  checkout: () => "/checkout",
+  checkoutSuccess: (orderNumber: string) => `/checkout/success?order=${encodeURIComponent(orderNumber)}`,
+  wishlist: () => "/wishlist",
+  trackOrder: () => "/track-order",
+
+  // Account
+  signIn: (next?: string) => (next ? `/account/sign-in?next=${encodeURIComponent(next)}` : "/account/sign-in"),
+  signUp: () => "/account/sign-up",
+  forgotPassword: () => "/account/forgot-password",
+  resetPassword: (token: string) => `/account/reset-password?token=${encodeURIComponent(token)}`,
+  account: () => "/account",
+  accountOrders: () => "/account/orders",
+  accountOrder: (orderNumber: string) => `/account/orders/${encodeURIComponent(orderNumber)}`,
+  accountAddresses: () => "/account/addresses",
+  accountSettings: () => "/account/settings",
+
+  // Content
+  about: () => "/about",
+  contact: () => "/contact",
+  faq: () => "/faq",
+  policy: (slug: PolicySlug) => `/policies/${slug}`,
+
+  // Admin
+  admin: () => "/admin",
+  adminProducts: () => "/admin/products",
+  adminProductNew: () => "/admin/products/new",
+  adminProduct: (productId: string) => `/admin/products/${productId}`,
+  adminCategories: () => "/admin/categories",
+  adminOrders: () => "/admin/orders",
+  adminOrder: (orderId: string) => `/admin/orders/${orderId}`,
+  adminCustomers: () => "/admin/customers",
+  adminCustomer: (userId: string) => `/admin/customers/${userId}`,
+  adminCoupons: () => "/admin/coupons",
+  adminCouponNew: () => "/admin/coupons/new",
+  adminCoupon: (couponId: string) => `/admin/coupons/${couponId}`,
+
+  // API
+  api: {
+    searchSuggest: (query: string) => `/api/search/suggest?q=${encodeURIComponent(query)}`,
+    adminUpload: () => "/api/admin/upload",
+    stripeWebhook: () => "/api/webhooks/stripe",
+    health: () => "/api/health",
+  },
+} as const;
+
+export const POLICY_SLUGS = ["shipping", "returns", "privacy", "terms"] as const;
+export type PolicySlug = (typeof POLICY_SLUGS)[number];
+
+/** Account pages that must stay reachable while signed out. */
+export const PUBLIC_ACCOUNT_PATHS = [
+  "/account/sign-in",
+  "/account/sign-up",
+  "/account/forgot-password",
+  "/account/reset-password",
+] as const;
+
+/**
+ * Serialize a listing query into URL search params for /shop, /shop/[category], /collections/[slug] and /search.
+ * The inverse (parsing + validation) lives in src/lib/validation/listing.ts.
+ * `category` and `collection` are path segments on their own routes and are not serialized here.
+ */
+export function listingSearchParams(query: ProductListQuery): string {
+  const params = new URLSearchParams();
+  if (query.q) params.set("q", query.q);
+  if (query.brands?.length) params.set("brands", query.brands.join(","));
+  if (query.colors?.length) params.set("colors", query.colors.join(","));
+  if (query.sizes?.length) params.set("sizes", query.sizes.join(","));
+  if (query.minPrice !== undefined) params.set("min", String(query.minPrice / 100));
+  if (query.maxPrice !== undefined) params.set("max", String(query.maxPrice / 100));
+  if (query.minRating !== undefined) params.set("rating", String(query.minRating));
+  if (query.inStock) params.set("stock", "1");
+  if (query.onSale) params.set("sale", "1");
+  if (query.sort && query.sort !== "featured") params.set("sort", query.sort);
+  if (query.page && query.page > 1) params.set("page", String(query.page));
+  const serialized = params.toString();
+  return serialized ? `?${serialized}` : "";
+}

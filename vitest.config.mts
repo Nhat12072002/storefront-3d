@@ -1,0 +1,32 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { defineConfig } from "vitest/config";
+
+const rootDir = path.dirname(fileURLToPath(import.meta.url));
+
+/**
+ * Unit + integration tests.
+ * - Pure logic (src/domain, src/lib) runs as-is.
+ * - Server modules can be imported thanks to the `server-only` and `next/cache` stubs.
+ *   Tests that touch the database run against prisma/test.db, a copy of the seeded dev database
+ *   made by tests/setup/global-setup.ts (see tests/setup/test-db.ts).
+ */
+export default defineConfig({
+  resolve: {
+    alias: [
+      { find: "server-only", replacement: path.resolve(rootDir, "tests/stubs/server-only.ts") },
+      { find: "next/cache", replacement: path.resolve(rootDir, "tests/stubs/next-cache.ts") },
+      { find: /^@\//, replacement: `${path.resolve(rootDir, "src")}/` },
+    ],
+  },
+  test: {
+    environment: "node",
+    globalSetup: ["tests/setup/global-setup.ts"],
+    env: { DATABASE_URL: "file:./prisma/test.db" },
+    include: ["tests/unit/**/*.test.ts", "tests/integration/**/*.test.ts", "src/**/*.test.ts"],
+    // Integration tests share one SQLite file, so run test files one at a time.
+    fileParallelism: false,
+    testTimeout: 20_000,
+  },
+});
