@@ -1,0 +1,202 @@
+import { randomBytes } from "node:crypto";
+
+import Stripe from "stripe";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+/** Stands in for Stripe Checkout: every order gets a hosted page, the outcome arrives by webhook. */
+const { fakeStripe, sendEmail } = vi.hoisted(() => ({
+  fakeStripe: {
+    kind: "STRIPE" as const,
+    getMode: () => ({ provider: "STRIPE" as const, isTestMode: true, label: "Card payment", description: "Test" }),
+    startPayment: async (request: { orderNumber: string }) => ({
+      kind: "redirect" as const,
+      reference: `cs_test_${request.orderNumber}`,
+      method: "card",
+      redirectUrl: `https://checkout.stripe.com/c/pay/cs_test_${request.orderNumber}`,
+    }),
+    refundPayment: async () => ({ ok: true as const }),
+    voidPayment: async () => ({ ok: true as const }),
+  },
+  sendEmail: vi.fn<(message: { to: string; subject: string }) => Promise<void>>(async () => {}),
+}));
+
+vi.mock("next/cache", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  io: async () => undefined,
+}));
+vi.mock("next/headers", () => import("./support/request-context"));
+vi.mock("@/lib/email", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  sendEmail,
+}));
+vi.mock("@/lib/payments", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  getPaymentProvider: () => fakeStripe,
+}));
+
+import { POST } from "@/app/api/webhooks/stripe/route";
+import { db } from "@/lib/db";
+import { addCartLine } from "@/server/cart";
+import { CacheTags } from "@/server/cache-tags";
+import { placeOrder } from "@/server/checkout";
+
+import { hasSeededDatabase } from "../setup/test-db";
+import { cacheCalls, resetCacheCalls } from "../stubs/next-cache";
+import { checkoutInput, createCommerceFixture, type CommerceFixture } from "./support/commerce-fixtures";
+import { CookieJar, runInRequest } from "./support/request-context";
+
+const WEBHOOK_SECRET = "whsec_integration_test_secret";
+
+interface PendingOrder {
+  id: string;
+  number: string;
+  sessionId: string;
+  cartId: string;
+  variantId: string;
+}
+
+function sessionEvent(type: string, order: PendingOrder, paymentStatus: "paid" | "unpaid"): Record<string, unknown> {
+  return {
+    id: `evt_${randomBytes(8).toString("hex")}`,
+    object: "event",
+    type,
+    created: Math.floor(Date.now() / 1000),
+    livemode: false,
+    pending_webhooks: 1,
+    data: {
+      object: {
+        id: order.sessionId,
+        object: "checkout.session",
+        status: type === "checkout.session.expired" ? "expired" : "complete",
+        payment_status: paymentStatus,
+        client_reference_id: order.id,
+        metadata: { orderId: order.id, orderNumber: order.number, cartId: order.cartId },
+      },
+    },
+  };
+}
+
+function deliver(event: Record<string, unknown>, secret = WEBHOOK_SECRET): Promise<Response> {
+  const payload = JSON.stringify(event);
+  const signature = Stripe.webhooks.generateTestHeaderString({ payload, secret });
+  return POST(
+    new Request("http://localhost/api/webhooks/stripe", {
+      method: "POST",
+      body: payload,
+      headers: { "stripe-signature": signature },
+    }),
+  );
+}
+
+describe.skipIf(!hasSeededDatabase)("checkout: Stripe Checkout and its webhook", () => {
+  let fixture: CommerceFixture;
+
+  async function placePendingOrder(label: string): Promise<PendingOrder> {
+    const jar = new CookieJar();
+    const variantId = fixture.products.plenty.variantIds[0];
+    const added = await runInRequest(jar, () => addCartLine(null, { variantId, quantity: 1 }));
+    if (!added.ok || !added.data.id) throw new Error("The cart could not be filled.");
+    const placed = await runInRequest(jar, () =>
+      placeOrder(null, checkoutInput(fixture, { email: fixture.email(label) })),
+    );
+    if (!placed.ok) throw new Error(placed.error.message);
+    expect(placed.data.outcome.kind).toBe("redirect");
+    const order = await db.order.findUniqueOrThrow({
+      where: { number: placed.data.outcome.orderNumber },
+      select: { id: true, number: true, payments: { select: { providerRef: true } } },
+    });
+    const sessionId = order.payments[0]?.providerRef ?? "";
+    return { id: order.id, number: order.number, sessionId, cartId: added.data.id, variantId };
+  }
+
+  beforeAll(async () => {
+    vi.stubEnv("STRIPE_WEBHOOK_SECRET", WEBHOOK_SECRET);
+    fixture = await createCommerceFixture();
+  });
+
+  afterAll(async () => {
+    await fixture.destroy();
+    vi.unstubAllEnvs();
+  });
+
+  beforeEach(() => {
+    sendEmail.mockClear();
+    resetCacheCalls();
+  });
+
+  it("keeps a hosted-payment order pending, with the cart intact, until Stripe confirms it", async () => {
+    const order = await placePendingOrder("hosted");
+    const stored = await db.order.findUniqueOrThrow({ where: { id: order.id }, select: { status: true } });
+    expect(stored.status).toBe("PENDING");
+    expect(order.sessionId).toBe(`cs_test_${order.number}`);
+    expect(await db.cartItem.count({ where: { cartId: order.cartId } })).toBe(1);
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("marks the order paid, clears the cart and emails the customer once, however often Stripe delivers", async () => {
+    const order = await placePendingOrder("paid");
+    const event = sessionEvent("checkout.session.completed", order, "paid");
+
+    expect((await deliver(event)).status).toBe(200);
+    const paid = await db.order.findUniqueOrThrow({
+      where: { id: order.id },
+      select: { status: true, paymentStatus: true, paidAt: true, payments: { select: { status: true } } },
+    });
+    expect(paid).toMatchObject({ status: "PAID", paymentStatus: "SUCCEEDED", payments: [{ status: "SUCCEEDED" }] });
+    expect(paid.paidAt).not.toBeNull();
+    expect(await db.cartItem.count({ where: { cartId: order.cartId } })).toBe(0);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(cacheCalls).toContainEqual({ fn: "revalidateTag", args: [CacheTags.orders, "max"] });
+
+    expect((await deliver(event)).status).toBe(200);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels an order whose payment page expired and puts the stock back", async () => {
+    const order = await placePendingOrder("expired");
+    const stockBefore = await db.inventory.findUniqueOrThrow({ where: { variantId: order.variantId } });
+
+    expect((await deliver(sessionEvent("checkout.session.expired", order, "unpaid"))).status).toBe(200);
+    const cancelled = await db.order.findUniqueOrThrow({
+      where: { id: order.id },
+      select: { status: true, paymentStatus: true },
+    });
+    expect(cancelled).toEqual({ status: "CANCELLED", paymentStatus: "CANCELLED" });
+    const stockAfter = await db.inventory.findUniqueOrThrow({ where: { variantId: order.variantId } });
+    expect(stockAfter.quantity).toBe(stockBefore.quantity + 1);
+    expect(cacheCalls).toContainEqual({
+      fn: "revalidateTag",
+      args: [CacheTags.product(fixture.products.plenty.slug), "max"],
+    });
+  });
+
+  it("rejects payloads that are not signed with the webhook secret", async () => {
+    const order = await placePendingOrder("forged");
+    const response = await deliver(sessionEvent("checkout.session.completed", order, "paid"), "whsec_wrong_secret");
+    expect(response.status).toBe(400);
+    const stored = await db.order.findUniqueOrThrow({ where: { id: order.id }, select: { status: true } });
+    expect(stored.status).toBe("PENDING");
+  });
+
+  it("answers 503 while the webhook secret is not configured", async () => {
+    vi.stubEnv("STRIPE_WEBHOOK_SECRET", "");
+    try {
+      const response = await POST(new Request("http://localhost/api/webhooks/stripe", { method: "POST", body: "{}" }));
+      expect(response.status).toBe(503);
+    } finally {
+      vi.stubEnv("STRIPE_WEBHOOK_SECRET", WEBHOOK_SECRET);
+    }
+  });
+
+  it("acknowledges events about sessions this store does not know", async () => {
+    const unknown: PendingOrder = {
+      id: "unknown",
+      number: "SOT-ZZZZZZ",
+      sessionId: "cs_test_unknown",
+      cartId: "",
+      variantId: "",
+    };
+    const response = await deliver(sessionEvent("checkout.session.completed", unknown, "paid"));
+    expect(response.status).toBe(200);
+  });
+});
