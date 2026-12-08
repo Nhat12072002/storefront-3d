@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
-import { OrderTrackingView } from "@/components/orders/order-tracking-view";
+import { OrderTrackingView } from "@/components/orders";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Container } from "@/components/ui/layout";
 import { Skeleton } from "@/components/ui/skeleton";
