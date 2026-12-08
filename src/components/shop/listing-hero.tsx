@@ -1,8 +1,9 @@
 import Image from "next/image";
 
 import { LineReveal } from "@/components/motion/line-reveal";
-import { Breadcrumbs, type BreadcrumbItem } from "@/components/ui/breadcrumbs";
+import type { BreadcrumbItem } from "@/components/ui/breadcrumbs";
 import { Container, Grid, Section } from "@/components/ui/layout";
+import { SheetRule } from "@/components/ui/sheet-rule";
 import { SpecList } from "@/components/ui/spec-list";
 import { editorialImage, type EditorialGround, type EditorialImageId } from "@/config/editorial-images";
 import { publicFileExists } from "@/lib/public-files";
@@ -99,10 +100,7 @@ export function ListingHero({
   return (
     <Section ground={ground} spacing="none" aria-labelledby={headingId} className="overflow-x-clip pt-4 pb-section-sm md:pt-6">
       <Container>
-        <div className="flex min-h-11 items-center justify-between gap-6 border-b border-line">
-          <Breadcrumbs items={breadcrumbs} />
-          <p className="type-label type-figure hidden shrink-0 text-fg-muted sm:block">{meta}</p>
-        </div>
+        <SheetRule items={breadcrumbs} note={<span className="type-figure">{meta}</span>} />
         <Grid className="mt-8 gap-y-10 md:mt-12 lg:mt-14 lg:grid-rows-[auto_1fr]">
           <div className={cn("col-span-4 md:col-span-8", picture ? layout.text : "lg:col-span-8")}>
             <LineReveal as="h1" id={headingId} lines={[...titleLines]} className="text-display" />

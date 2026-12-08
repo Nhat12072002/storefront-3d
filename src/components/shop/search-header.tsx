@@ -1,9 +1,9 @@
 import { Search } from "lucide-react";
 import Form from "next/form";
 
-import { Breadcrumbs } from "@/components/ui/breadcrumbs";
 import { ICON_PROPS } from "@/components/ui/icon";
 import { Container, Section } from "@/components/ui/layout";
+import { SheetRule } from "@/components/ui/sheet-rule";
 import { routes } from "@/config/routes";
 
 /** Longest search text echoed in the heading; the field keeps all of it. */
@@ -27,10 +27,7 @@ export function SearchHeader({ headingId, query }: SearchHeaderProps) {
   return (
     <Section spacing="none" aria-labelledby={headingId} className="pt-4 pb-6 md:pt-6 md:pb-10">
       <Container>
-        <div className="flex min-h-11 items-center justify-between gap-6 border-b border-line">
-          <Breadcrumbs items={[{ label: "Home", href: routes.home() }, { label: "Search" }]} />
-          <p className="hidden shrink-0 type-label text-fg-muted sm:block">Sheet — Search</p>
-        </div>
+        <SheetRule items={[{ label: "Home", href: routes.home() }, { label: "Search" }]} note="Sheet — Search" />
         <h1 id={headingId} className="mt-10 max-w-[18ch] text-display break-words md:mt-14">
           {query ? (
             <>
