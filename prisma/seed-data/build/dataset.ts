@@ -1,0 +1,124 @@
+/**
+ * The whole seeded database as plain rows, built without touching the database. prisma/seed.ts writes
+ * it; the integration tests build it twice to prove that a seed run is deterministic.
+ *
+ * Every random choice comes from one stream named SEED_STREAM, forked per concern, and every date is an
+ * offset from `now`, so the same day always gives the same rows.
+ */
+import type { Prisma } from "@/generated/prisma/client";
+import { Role } from "@/generated/prisma/enums";
+
+import { SEED_PRODUCTS } from "../products";
+import { createRng } from "../support/random";
+
+import { buildCatalog, buildVariantRows } from "./catalog";
+import { buildCouponRecords, buildCouponRows, buildShippingMethodRecords, buildShippingMethodRows } from "./commerce";
+import { buildContactRows, buildNewsletterRows } from "./engagement";
+import { buildImageRows } from "./images";
+import { buildInventoryRows } from "./inventory";
+import { generateOrderHistory } from "./orders/history";
+import { buildOrderTables, redemptionsByCoupon, unitsSoldByProduct } from "./orders/rows";
+import { ACCOUNT_PROFILES, PersonFactory, createAccountPerson, createGeneratedCustomers, type SeedAccounts } from "./people";
+import { buildProductRows, type ProductStats } from "./product-rows";
+import { buildReviewRows, planReviews, ratingsByProduct } from "./reviews";
+import { buildBrandRows, buildCategoryRows, buildCollectionProductRows, buildCollectionRows } from "./taxonomy";
+import { buildAddressRows, buildUserRows, type SeedAccount } from "./user-rows";
+
+const SEED_STREAM = "sotto-seed";
+
+export interface SeedDataset {
+  users: Prisma.UserCreateManyInput[];
+  addresses: Prisma.AddressCreateManyInput[];
+  brands: Prisma.BrandCreateManyInput[];
+  categories: Prisma.ProductCategoryCreateManyInput[];
+  collections: Prisma.CollectionCreateManyInput[];
+  products: Prisma.ProductCreateManyInput[];
+  variants: Prisma.ProductVariantCreateManyInput[];
+  inventory: Prisma.InventoryCreateManyInput[];
+  images: Prisma.ProductImageCreateManyInput[];
+  collectionProducts: Prisma.CollectionProductCreateManyInput[];
+  shippingMethods: Prisma.ShippingMethodCreateManyInput[];
+  coupons: Prisma.CouponCreateManyInput[];
+  orders: Prisma.OrderCreateManyInput[];
+  orderItems: Prisma.OrderItemCreateManyInput[];
+  orderEvents: Prisma.OrderEventCreateManyInput[];
+  payments: Prisma.PaymentCreateManyInput[];
+  reviews: Prisma.ReviewCreateManyInput[];
+  newsletterSubscribers: Prisma.NewsletterSubscriberCreateManyInput[];
+  contactMessages: Prisma.ContactMessageCreateManyInput[];
+}
+
+export interface SeedDatasetInput {
+  /** Midnight UTC of the day of seeding (startOfUtcDay). */
+  now: Date;
+  /** Emails (lowercase) and bcrypt hashes of the two accounts people sign in with. */
+  accounts: SeedAccounts;
+}
+
+function productStats(
+  productIds: readonly string[],
+  sold: ReadonlyMap<string, number>,
+  ratings: ReadonlyMap<string, { average: number; count: number }>,
+): Map<string, ProductStats> {
+  return new Map(
+    productIds.map((id) => [
+      id,
+      { salesCount: sold.get(id) ?? 0, ratingAverage: ratings.get(id)?.average ?? 0, ratingCount: ratings.get(id)?.count ?? 0 },
+    ]),
+  );
+}
+
+/** Everything the rows are made from: the catalog, the people, a year of orders and the reviews. */
+function simulateShop({ now, accounts }: SeedDatasetInput) {
+  const rng = createRng(SEED_STREAM);
+  const catalog = buildCatalog(SEED_PRODUCTS, now);
+  const methods = buildShippingMethodRecords();
+  const coupons = buildCouponRecords(now);
+  const factory = new PersonFactory([accounts.admin.email, accounts.customer.email]);
+  const admin = createAccountPerson(ACCOUNT_PROFILES.admin, accounts.admin.email, now);
+  const demoCustomer = createAccountPerson(ACCOUNT_PROFILES.customer, accounts.customer.email, now);
+  const customers = createGeneratedCustomers(factory, rng.fork("customers"), now);
+  const orders = generateOrderHistory({ now, catalog, methods, coupons, customers, demoCustomer, factory }, rng.fork("orders"));
+  const reviews = planReviews({ orders, catalog, demoCustomer, now }, rng.fork("reviews"));
+  const seedAccounts: SeedAccount[] = [
+    { person: admin, role: Role.ADMIN, passwordHash: accounts.admin.passwordHash, profile: ACCOUNT_PROFILES.admin },
+    { person: demoCustomer, role: Role.CUSTOMER, passwordHash: accounts.customer.passwordHash, profile: ACCOUNT_PROFILES.customer },
+    ...customers.map((person) => ({ person, role: Role.CUSTOMER })),
+  ];
+  return { rng, catalog, methods, coupons, factory, admin, demoCustomer, orders, reviews, seedAccounts };
+}
+
+export function buildSeedDataset(input: SeedDatasetInput): SeedDataset {
+  const { now } = input;
+  const shop = simulateShop(input);
+  const { rng, catalog, orders, reviews, seedAccounts } = shop;
+  if (!shop.admin.userId) throw new Error("The admin account has no id.");
+  const orderTables = buildOrderTables(orders, shop.admin.userId);
+  const stats = productStats(
+    catalog.map((product) => product.id),
+    unitsSoldByProduct(orders),
+    ratingsByProduct(reviews),
+  );
+  const engagement = { accounts: seedAccounts.map((account) => account.person), orders, factory: shop.factory, demoCustomer: shop.demoCustomer, now };
+  return {
+    users: buildUserRows(seedAccounts, orders, now),
+    addresses: buildAddressRows(seedAccounts),
+    brands: buildBrandRows(now),
+    categories: buildCategoryRows(now),
+    collections: buildCollectionRows(now),
+    products: buildProductRows(catalog, stats),
+    variants: buildVariantRows(catalog),
+    inventory: buildInventoryRows(catalog, rng.fork("inventory"), now),
+    images: buildImageRows(catalog),
+    collectionProducts: buildCollectionProductRows(SEED_PRODUCTS),
+    shippingMethods: buildShippingMethodRows(shop.methods, now),
+    coupons: buildCouponRows(shop.coupons, redemptionsByCoupon(orders)),
+    orders: orderTables.orders,
+    orderItems: orderTables.items,
+    orderEvents: orderTables.events,
+    payments: orderTables.payments,
+    reviews: buildReviewRows(reviews),
+    newsletterSubscribers: buildNewsletterRows(engagement, rng.fork("newsletter")),
+    contactMessages: buildContactRows(engagement, rng.fork("contact")),
+  };
+}
