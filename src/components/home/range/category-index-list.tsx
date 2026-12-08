@@ -18,8 +18,11 @@ export interface CategoryIndexItem {
   slug: string;
   name: string;
   productCount: number;
-  /** Portrait picture on the stone ground; null when the manifest has none. */
-  picture: { src: string; width: number; height: number } | null;
+  /**
+   * Portrait picture on the stone ground; null when there is none. `isCutout` marks the fallback
+   * used while the editorial picture is not rendered: the best seller's cut-out on a surface plate.
+   */
+  picture: { src: string; width: number; height: number; isCutout?: boolean } | null;
 }
 
 interface IndexRowProps {

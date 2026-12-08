@@ -1,6 +1,7 @@
 import { Container, Section } from "@/components/ui/layout";
 import { STORE } from "@/config/store";
-import { getBrands, getCategories } from "@/server/catalog";
+import { publicFileExists } from "@/lib/public-files";
+import { getBrands, getCategories, listProducts } from "@/server/catalog";
 import type { CategoryDTO } from "@/types/catalog";
 
 import { loadSection } from "../home-data";
@@ -11,13 +12,18 @@ import { CategoryIndexList, type CategoryIndexItem } from "./category-index-list
 
 const HEADING_ID = "home-range-title";
 
-function toIndexItem(category: CategoryDTO): CategoryIndexItem {
+async function toIndexItem(category: CategoryDTO): Promise<CategoryIndexItem> {
+  const base = { slug: category.slug, name: category.name, productCount: category.productCount };
   const picture = taxonomyPicture("category", category.slug);
+  if (picture && publicFileExists(picture.src)) {
+    return { ...base, picture: { src: picture.src, width: picture.width, height: picture.height } };
+  }
+  // The editorial picture is not rendered yet: show the category's best seller instead.
+  const { items } = await listProducts({ category: category.slug, sort: "best-selling", pageSize: 1 });
+  const cutout = [items[0]?.hoverImage, items[0]?.image].find((image) => image && publicFileExists(image.url));
   return {
-    slug: category.slug,
-    name: category.name,
-    productCount: category.productCount,
-    picture: picture ? { src: picture.src, width: picture.width, height: picture.height } : null,
+    ...base,
+    picture: cutout ? { src: cutout.url, width: cutout.width, height: cutout.height, isCutout: true } : null,
   };
 }
 
@@ -34,6 +40,7 @@ export async function CategoryIndex() {
   const topLevel = categories.filter((category) => category.parentSlug === null && category.productCount > 0);
   if (topLevel.length === 0) return null;
 
+  const items = await Promise.all(topLevel.map(toIndexItem));
   const productTotal = topLevel.reduce((sum, category) => sum + category.productCount, 0);
   const makers = brands.filter((brand) => brand.productCount > 0).length;
 
@@ -47,7 +54,7 @@ export async function CategoryIndex() {
           title={`Headphones to turntables, in ${countInWords(topLevel.length)} categories.`}
           intro={`${productTotal} products from ${countInWords(makers)} independent makers, chosen and tested in our listening room in ${STORE.studio.city}.`}
         />
-        <CategoryIndexList items={topLevel.map(toIndexItem)} className="mt-14 md:mt-24" />
+        <CategoryIndexList items={items} className="mt-14 md:mt-24" />
       </Container>
     </Section>
   );
