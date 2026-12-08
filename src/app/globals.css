@@ -1,26 +1,680 @@
+/*
+ * SOTTO design tokens and base styles. docs/DESIGN.md is the rulebook: every token here is named
+ * and explained there. Tailwind's default colours, font sizes, radii, shadows, blurs and easings are
+ * reset, so the only values a component can reach for are the ones of this system.
+ */
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@theme static {
+  --color-*: initial;
+  --text-*: initial;
+  --font-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --inset-shadow-*: initial;
+  --drop-shadow-*: initial;
+  --text-shadow-*: initial;
+  --blur-*: initial;
+  --ease-*: initial;
+  --animate-*: initial;
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+  /* Grounds. Fixed by the image pipeline: cut-outs and editorial pictures are rendered for them. */
+  --color-stone: #dfdedb;
+  --color-surface: #d3d2ce;
+  --color-ink: #26251e;
+  --color-blueprint: #2456d6;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+  /* Derived palette. Contrast ratios are listed in docs/DESIGN.md. */
+  --color-paper: #f2f1ed;
+  --color-ink-muted: #58564f;
+  --color-ink-raised: #33322a;
+  --color-paper-muted: #a3a199;
+  --color-blueprint-strong: #1e47b8;
+  --color-blueprint-soft: #8fa8f2;
+  --color-blueprint-mist: #dfe4f6;
+  --color-control-on-light: #66645d;
+  --color-control-on-dark: #8d8b84;
+  --color-success-on-light: #36603a;
+  --color-success-on-dark: #8fc28f;
+  --color-warning-on-light: #7d4b00;
+  --color-warning-on-dark: #dcb15e;
+  --color-error-on-light: #93331d;
+  --color-error-on-dark: #e9a48d;
+  --color-scrim: rgb(38 37 30 / 0.56);
+
+  /*
+   * Roles. Components colour themselves with these, never with a palette entry, so the same
+   * component reads correctly on every ground. The values below are the stone ground; the
+   * ground-* utilities further down swap them.
+   */
+  --color-ground: var(--color-stone);
+  --color-fg: var(--color-ink);
+  --color-fg-muted: var(--color-ink-muted);
+  --color-line: rgb(38 37 30 / 0.16);
+  --color-line-strong: rgb(38 37 30 / 0.4);
+  --color-control: var(--color-control-on-light);
+  --color-field: var(--color-surface);
+  --color-ring: var(--color-blueprint);
+  --color-accent: var(--color-blueprint-strong);
+  --color-accent-line: var(--color-blueprint);
+  --color-accent-fill: var(--color-blueprint);
+  --color-accent-fill-hover: var(--color-blueprint-strong);
+  --color-on-accent: var(--color-paper);
+  --color-success: var(--color-success-on-light);
+  --color-warning: var(--color-warning-on-light);
+  --color-error: var(--color-error-on-light);
+
+  /* Fluid type scale: 390 px to 1440 px. Use only these steps. */
+  --text-label: 0.75rem;
+  --text-label--line-height: 1.35;
+  --text-label--letter-spacing: 0.08em;
+  --text-caption: 0.8125rem;
+  --text-caption--line-height: 1.45;
+  --text-small: clamp(0.875rem, 0.8518rem + 0.095vw, 0.9375rem);
+  --text-small--line-height: 1.5;
+  --text-body: clamp(1rem, 0.9768rem + 0.095vw, 1.0625rem);
+  --text-body--line-height: 1.6;
+  --text-lead: clamp(1.125rem, 1.0321rem + 0.381vw, 1.375rem);
+  --text-lead--line-height: 1.5;
+  --text-lead--letter-spacing: -0.005em;
+  --text-title-sm: clamp(1.25rem, 1.1107rem + 0.571vw, 1.625rem);
+  --text-title-sm--line-height: 1.25;
+  --text-title-sm--letter-spacing: -0.012em;
+  --text-title: clamp(1.625rem, 1.3rem + 1.333vw, 2.5rem);
+  --text-title--line-height: 1.12;
+  --text-title--letter-spacing: -0.02em;
+  --text-headline: clamp(2.125rem, 1.3357rem + 3.238vw, 4.25rem);
+  --text-headline--line-height: 1.02;
+  --text-headline--letter-spacing: -0.032em;
+  --text-headline--font-weight: 300;
+  --text-display: clamp(2.75rem, 0.9857rem + 7.238vw, 7.5rem);
+  --text-display--line-height: 0.95;
+  --text-display--letter-spacing: -0.042em;
+  --text-display--font-weight: 300;
+  --text-display-xl: clamp(3.5rem, 0.4357rem + 12.571vw, 11.75rem);
+  --text-display-xl--line-height: 0.88;
+  --text-display-xl--letter-spacing: -0.05em;
+  --text-display-xl--font-weight: 250;
+
+  /* Layout rhythm */
+  --spacing-margin: clamp(1.25rem, 0.2286rem + 4.19vw, 4rem);
+  --spacing-gutter: clamp(0.75rem, 0.4714rem + 1.143vw, 1.5rem);
+  --spacing-section: clamp(4.5rem, 2.2714rem + 9.143vw, 10.5rem);
+  --spacing-section-sm: clamp(3rem, 1.8857rem + 4.571vw, 6rem);
+  --spacing-header: 4.5rem;
+  --container-page: 96rem;
+
+  /* Mostly square */
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+
+  --z-index-raised: 10;
+  --z-index-sticky: 30;
+  --z-index-overlay: 40;
+  --z-index-modal: 50;
+  --z-index-toast: 60;
+  --z-index-skip: 70;
+
+  /* Motion. src/components/motion/tokens.ts mirrors these for JavaScript. */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-draw: cubic-bezier(0.45, 0, 0.1, 1);
+  --transition-duration-fast: 140ms;
+  --transition-duration-base: 240ms;
+  --transition-duration-slow: 420ms;
+  --transition-duration-reveal: 1000ms;
+  --transition-duration-draw: 1400ms;
+  --default-transition-duration: 240ms;
+  --default-transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Finite iteration counts: nothing on the site loops for more than 5 seconds. */
+  --animate-spin: spin 800ms linear 6;
+  --animate-skeleton: skeleton 1500ms cubic-bezier(0.65, 0, 0.35, 1) 3;
+  --animate-rise: rise 1000ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-line-rise: line-rise 1100ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-fade: fade 600ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  /* Line drawings plot themselves once on load: give each shape pathLength="1" and a delay. */
+  --animate-plot: plot 1600ms cubic-bezier(0.45, 0, 0.1, 1) both;
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @keyframes skeleton {
+    50% {
+      opacity: 0.45;
+    }
+  }
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 1.5rem, 0);
+    }
+  }
+  @keyframes line-rise {
+    from {
+      transform: translate3d(0, 105%, 0);
+    }
+  }
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes plot {
+    from {
+      stroke-dasharray: 1 1;
+      stroke-dashoffset: 1;
+    }
+    to {
+      stroke-dasharray: 1 1;
+      stroke-dashoffset: 0;
+    }
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* next/font exposes the families as variables on <html>. */
+@theme inline {
+  --font-sans: var(--font-reddit-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-reddit-mono), ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+
+/* Grounds: background plus the role colours that read on it. Section, Dialog and Drawer apply them. */
+@utility ground-stone {
+  --color-ground: var(--color-stone);
+  --color-fg: var(--color-ink);
+  --color-fg-muted: var(--color-ink-muted);
+  --color-line: rgb(38 37 30 / 0.16);
+  --color-line-strong: rgb(38 37 30 / 0.4);
+  --color-control: var(--color-control-on-light);
+  --color-field: var(--color-surface);
+  --color-ring: var(--color-blueprint);
+  --color-accent: var(--color-blueprint-strong);
+  --color-accent-line: var(--color-blueprint);
+  --color-accent-fill: var(--color-blueprint);
+  --color-accent-fill-hover: var(--color-blueprint-strong);
+  --color-on-accent: var(--color-paper);
+  --color-success: var(--color-success-on-light);
+  --color-warning: var(--color-warning-on-light);
+  --color-error: var(--color-error-on-light);
+  color-scheme: light;
+  background-color: var(--color-ground);
+  color: var(--color-fg);
+}
+
+@utility ground-surface {
+  --color-ground: var(--color-surface);
+  --color-fg: var(--color-ink);
+  --color-fg-muted: var(--color-ink-muted);
+  --color-line: rgb(38 37 30 / 0.18);
+  --color-line-strong: rgb(38 37 30 / 0.42);
+  --color-control: var(--color-control-on-light);
+  --color-field: var(--color-stone);
+  --color-ring: var(--color-blueprint);
+  --color-accent: var(--color-blueprint-strong);
+  --color-accent-line: var(--color-blueprint);
+  --color-accent-fill: var(--color-blueprint);
+  --color-accent-fill-hover: var(--color-blueprint-strong);
+  --color-on-accent: var(--color-paper);
+  --color-success: var(--color-success-on-light);
+  --color-warning: var(--color-warning-on-light);
+  --color-error: var(--color-error-on-light);
+  color-scheme: light;
+  background-color: var(--color-ground);
+  color: var(--color-fg);
+}
+
+@utility ground-ink {
+  --color-ground: var(--color-ink);
+  --color-fg: var(--color-paper);
+  --color-fg-muted: var(--color-paper-muted);
+  --color-line: rgb(242 241 237 / 0.16);
+  --color-line-strong: rgb(242 241 237 / 0.4);
+  --color-control: var(--color-control-on-dark);
+  --color-field: var(--color-ink-raised);
+  --color-ring: var(--color-blueprint-soft);
+  --color-accent: var(--color-blueprint-soft);
+  --color-accent-line: var(--color-blueprint-soft);
+  --color-accent-fill: var(--color-blueprint);
+  --color-accent-fill-hover: var(--color-blueprint-strong);
+  --color-on-accent: var(--color-paper);
+  --color-success: var(--color-success-on-dark);
+  --color-warning: var(--color-warning-on-dark);
+  --color-error: var(--color-error-on-dark);
+  color-scheme: dark;
+  background-color: var(--color-ground);
+  color: var(--color-fg);
+}
+
+/* On blueprint the accent inverts: paper is the "ink" and status text stays paper (icons carry the tone). */
+@utility ground-blueprint {
+  --color-ground: var(--color-blueprint);
+  --color-fg: var(--color-paper);
+  --color-fg-muted: var(--color-blueprint-mist);
+  --color-line: rgb(242 241 237 / 0.28);
+  --color-line-strong: rgb(242 241 237 / 0.6);
+  --color-control: rgb(242 241 237 / 0.8);
+  --color-field: var(--color-blueprint-strong);
+  --color-ring: var(--color-paper);
+  --color-accent: var(--color-paper);
+  --color-accent-line: var(--color-paper);
+  --color-accent-fill: var(--color-paper);
+  --color-accent-fill-hover: var(--color-stone);
+  --color-on-accent: var(--color-blueprint-strong);
+  --color-success: var(--color-paper);
+  --color-warning: var(--color-paper);
+  --color-error: var(--color-paper);
+  color-scheme: dark;
+  background-color: var(--color-ground);
+  color: var(--color-fg);
+}
+
+/* Mono annotation label: section numbers, annotations, badges, breadcrumbs. */
+@utility type-label {
+  font-family: var(--font-mono);
+  font-size: var(--text-label);
+  line-height: var(--text-label--line-height);
+  letter-spacing: var(--text-label--letter-spacing);
+  font-weight: 450;
+  text-transform: uppercase;
+}
+
+/* Figures: prices, quantities, specs, SKUs. Mono digits are tabular by construction. */
+@utility type-figure {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+@layer base {
+  :root {
+    interpolate-size: allow-keywords;
+  }
+
+  html {
+    color-scheme: light;
+    background-color: var(--color-stone);
+    /* The scroll lock (useLockBodyScroll) never shifts the layout because the gutter is reserved. */
+    scrollbar-gutter: stable;
+    scroll-padding-top: var(--spacing-header);
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    /* Lenis animates the scroll itself; native smoothing only applies when it is off. */
+    html:not(.lenis) {
+      scroll-behavior: smooth;
+    }
+  }
+
+  html[data-scroll-locked] {
+    overflow: hidden;
+  }
+
+  body {
+    background-color: var(--color-ground);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    font-optical-sizing: auto;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
+  }
+
+  p,
+  li,
+  dd,
+  figcaption {
+    text-wrap: pretty;
+  }
+
+  /* Tailwind v4 gives buttons the default cursor; shoppers expect the hand on every action. */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  summary,
+  label:has(> input:not(:disabled)) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 3px;
+  }
+
+  /* Landmarks focused by the skip link or an anchor jump do not need a ring around the page. */
+  main[tabindex="-1"]:focus,
+  [data-focus-target]:focus {
+    outline: none;
+  }
+
+  ::selection {
+    background-color: var(--color-blueprint);
+    color: var(--color-paper);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-delay: 0ms !important;
+      animation-duration: 1ms !important;
+      animation-iteration-count: 1 !important;
+      transition-delay: 0ms !important;
+      transition-duration: 1ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  /* Lenis (subset of lenis/dist/lenis.css). */
+  html.lenis,
+  html.lenis body {
+    height: auto;
+  }
+  .lenis.lenis-stopped {
+    overflow: clip;
+  }
+  .lenis [data-lenis-prevent] {
+    overscroll-behavior: contain;
+  }
+  .lenis.lenis-smooth iframe {
+    pointer-events: none;
+  }
+
+  /* Signature moment 1, letters-assemble: plays once per visit while <html data-intro> is set. */
+  html[data-intro] .wordmark[data-assemble] .wordmark-letter {
+    animation: letter-assemble var(--transition-duration-draw) var(--ease-out) both;
+    animation-delay: calc(var(--i) * 70ms + 160ms);
+  }
+  html[data-intro] .wordmark[data-assemble] .wordmark-rule {
+    animation:
+      rule-draw 900ms var(--ease-draw) 60ms both,
+      rule-fade 500ms var(--ease-in) 1500ms forwards;
+  }
+
+  /* Accordion height animation where ::details-content is supported; elsewhere it opens at once. */
+  .accordion-item::details-content {
+    block-size: 0;
+    overflow-y: clip;
+    transition:
+      block-size var(--transition-duration-slow) var(--ease-in-out),
+      content-visibility var(--transition-duration-slow) allow-discrete;
+  }
+  .accordion-item[open]::details-content {
+    block-size: auto;
+  }
+
+  /*
+   * Scroll reveals. The motion components set these attributes from JavaScript, and only on elements
+   * that were below the viewport when they mounted (src/components/motion/reveal-observer.ts).
+   * "pending" hides without a transition; "shown" transitions back to the resting state.
+   */
+  [data-reveal] {
+    transition-property: opacity, translate;
+    transition-duration: var(--transition-duration-reveal);
+    transition-timing-function: var(--ease-out);
+    transition-delay: var(--reveal-delay, 0ms);
+  }
+  [data-reveal="pending"] {
+    opacity: 0;
+    translate: 0 1.5rem;
+    transition: none;
+  }
+  [data-reveal="pending"][data-reveal-variant="fade"] {
+    translate: none;
+  }
+
+  /* ImageReveal: uncovered from one edge while settling from a slight zoom. */
+  [data-image-reveal] {
+    clip-path: inset(0);
+    transition: clip-path var(--transition-duration-draw) var(--ease-in-out) var(--reveal-delay, 0ms);
+  }
+  [data-image-reveal] [data-image-reveal-inner] {
+    transition: scale 1800ms var(--ease-out) var(--reveal-delay, 0ms);
+  }
+  [data-image-reveal="pending"] {
+    clip-path: inset(100% 0 0 0);
+    transition: none;
+  }
+  [data-image-reveal="pending"][data-from="top"] {
+    clip-path: inset(0 0 100% 0);
+  }
+  [data-image-reveal="pending"][data-from="left"] {
+    clip-path: inset(0 100% 0 0);
+  }
+  [data-image-reveal="pending"][data-from="right"] {
+    clip-path: inset(0 0 0 100%);
+  }
+  [data-image-reveal="pending"] [data-image-reveal-inner] {
+    scale: 1.12;
+    transition: none;
+  }
+
+  /* SplitReveal hides the heading until its lines sit in their masks; the masks spare descenders. */
+  [data-split-reveal="pending"] {
+    opacity: 0;
+  }
+  .split-line-mask {
+    padding-bottom: 0.12em;
+    margin-bottom: -0.12em;
+  }
+
+  /* Annotation: dot, then leader, then label. */
+  .annotation-dot {
+    transition: scale 500ms var(--ease-out) var(--reveal-delay, 0ms);
+  }
+  .annotation-leader {
+    transition: scale 700ms var(--ease-draw) calc(var(--reveal-delay, 0ms) + 120ms);
+  }
+  .annotation-label {
+    transition:
+      opacity 600ms var(--ease-out) calc(var(--reveal-delay, 0ms) + 480ms),
+      translate 600ms var(--ease-out) calc(var(--reveal-delay, 0ms) + 480ms);
+  }
+  [data-annotation="pending"] .annotation-dot {
+    scale: 0;
+    transition: none;
+  }
+  [data-annotation="pending"] .annotation-leader {
+    scale: 0 1;
+    transition: none;
+  }
+  [data-annotation="pending"] .annotation-label {
+    opacity: 0;
+    translate: 0 0.25rem;
+    transition: none;
+  }
+  [data-annotation="load"] .annotation-dot {
+    animation: annotation-dot 500ms var(--ease-out) var(--reveal-delay, 0ms) both;
+  }
+  [data-annotation="load"] .annotation-leader {
+    animation: draw-x 700ms var(--ease-draw) calc(var(--reveal-delay, 0ms) + 120ms) both;
+  }
+  [data-annotation="load"] .annotation-label {
+    animation: label-in 600ms var(--ease-out) calc(var(--reveal-delay, 0ms) + 480ms) both;
+  }
+
+  /* DimensionLine: label first, then both halves draw outward, then the end ticks. */
+  .dimension-label {
+    transition: opacity 500ms var(--ease-out) var(--reveal-delay, 0ms);
+  }
+  .dimension-rule {
+    transition: scale 900ms var(--ease-draw) calc(var(--reveal-delay, 0ms) + 150ms);
+  }
+  .dimension-tick {
+    transition: opacity 300ms var(--ease-out) calc(var(--reveal-delay, 0ms) + 950ms);
+  }
+  [data-dimension="pending"] .dimension-label,
+  [data-dimension="pending"] .dimension-tick {
+    opacity: 0;
+    transition: none;
+  }
+  [data-dimension="pending"] .dimension-rule {
+    scale: 0 1;
+    transition: none;
+  }
+  [data-dimension="pending"][data-orientation="vertical"] .dimension-rule {
+    scale: 1 0;
+  }
+  [data-dimension="load"] .dimension-label {
+    animation: label-in 500ms var(--ease-out) var(--reveal-delay, 0ms) both;
+  }
+  [data-dimension="load"] .dimension-rule {
+    animation: draw-x 900ms var(--ease-draw) calc(var(--reveal-delay, 0ms) + 150ms) both;
+  }
+  [data-dimension="load"][data-orientation="vertical"] .dimension-rule {
+    animation-name: draw-y;
+  }
+  [data-dimension="load"] .dimension-tick {
+    animation: tick-in 300ms var(--ease-out) calc(var(--reveal-delay, 0ms) + 950ms) both;
+  }
+
+  /* DrawLine is drawn in full when scripts are off: it cannot follow the scroll. */
+  @media (scripting: none) {
+    [data-draw-line] {
+      --draw: 1;
+    }
+  }
+
+  /* Printing never leaves a section hidden behind a reveal that was not reached. */
+  @media print {
+    [data-reveal],
+    [data-split-reveal],
+    [data-image-reveal],
+    [data-image-reveal] [data-image-reveal-inner] {
+      opacity: 1 !important;
+      translate: none !important;
+      scale: none !important;
+      clip-path: none !important;
+    }
+  }
+}
+
+@keyframes letter-assemble {
+  from {
+    opacity: 0;
+    transform: translate3d(var(--dx, 0), var(--dy, 0), 0);
+  }
+  55% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes rule-draw {
+  from {
+    opacity: 1;
+    transform: scaleX(0);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes rule-fade {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes annotation-dot {
+  from {
+    scale: 0;
+  }
+}
+
+@keyframes draw-x {
+  from {
+    scale: 0 1;
+  }
+}
+
+@keyframes draw-y {
+  from {
+    scale: 1 0;
+  }
+}
+
+@keyframes tick-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes label-in {
+  from {
+    opacity: 0;
+    translate: 0 0.25rem;
+  }
+}
+
+/* The hairline at the foot of a toast: its remaining time, drawn as a shrinking rule. */
+@keyframes toast-timer {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+/* Page transitions (React <ViewTransition> through <PageTransition>). */
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-old(.page-exit) {
+  animation: page-exit var(--transition-duration-fast) var(--ease-in) both;
+}
+::view-transition-new(.page-enter) {
+  animation: page-enter var(--transition-duration-slow) var(--ease-out) var(--transition-duration-fast) both;
+}
+::view-transition-group(site-header) {
+  animation: none;
+  z-index: 100;
+}
+::view-transition-old(site-header) {
+  display: none;
+}
+::view-transition-new(site-header) {
+  animation: none;
+}
+@keyframes page-exit {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 0.75rem, 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+  }
 }
