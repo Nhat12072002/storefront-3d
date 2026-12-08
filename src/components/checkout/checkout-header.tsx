@@ -1,4 +1,4 @@
-import { ArrowLeft, Lock } from "lucide-react";
+import { Lock } from "lucide-react";
 import Link from "next/link";
 
 import { ICON_PROPS } from "@/components/ui/icon";
@@ -7,11 +7,13 @@ import { Wordmark } from "@/components/ui/wordmark";
 import { routes } from "@/config/routes";
 import { STORE } from "@/config/store";
 
+import { CheckoutBackLink } from "./checkout-back-link";
+
 /**
  * Header of the focused checkout shell: the wordmark (home), a note that says what kind of checkout
- * this is, and the way back to the cart. No navigation and no mega menu: nothing competes with
- * finishing the order. The note says "demo store" rather than naming a payment method, because the
- * payment step states the exact mode the server chose.
+ * this is, and the way back (to the cart, or to the shop once the order is placed). No navigation
+ * and no mega menu: nothing competes with finishing the order. The note says "demo store" rather
+ * than naming a payment method, because the payment step states the exact mode the server chose.
  */
 export function CheckoutHeader() {
   return (
@@ -30,16 +32,7 @@ export function CheckoutHeader() {
           <span aria-hidden="true" className="h-3 w-px bg-line-strong" />
           <span>Demo store</span>
         </p>
-        <Link
-          href={routes.cart()}
-          className="group/back inline-flex min-h-11 items-center gap-2 justify-self-end text-small font-medium text-fg transition-colors duration-base hover:text-accent"
-        >
-          <ArrowLeft
-            {...ICON_PROPS}
-            className="size-4 transition-transform duration-base ease-out group-hover/back:-translate-x-0.5"
-          />
-          Back to cart
-        </Link>
+        <CheckoutBackLink />
       </Container>
     </header>
   );
