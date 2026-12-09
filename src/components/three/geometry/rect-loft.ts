@@ -1,6 +1,6 @@
 import { BufferGeometry, Float32BufferAttribute } from "three";
 
-import { addTangents } from "../../geometry/tangents";
+import { addTangents } from "./tangents";
 import { DEFAULT_CORNER_STEPS, insetOutline, sampleRectOutline, scaleOutline, type RectOutline, type SampledOutline } from "./rect-outline";
 
 /**

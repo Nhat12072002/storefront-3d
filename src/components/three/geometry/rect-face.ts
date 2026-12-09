@@ -1,6 +1,6 @@
 import { Path, Shape, ShapeGeometry, Vector2, type BufferGeometry } from "three";
 
-import { addTangents } from "../../geometry/tangents";
+import { addTangents } from "./tangents";
 import { DEFAULT_CORNER_STEPS, sampleRectOutline, type RectOutline } from "./rect-outline";
 
 /**

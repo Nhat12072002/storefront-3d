@@ -44,8 +44,11 @@ import {
 const KINDS = ["products", "og", "editorial"] as const;
 type Kind = (typeof KINDS)[number];
 
-/** Families with a finished model; the others are placeholders and get no photography yet. */
-const MODELLED_FAMILIES: ReadonlySet<string> = new Set(["over-ear", "earbuds"]);
+/**
+ * Families whose model is still a placeholder volume: they get no photography unless
+ * --all-families is passed. Every family is modelled now; list a family here while it is not.
+ */
+const PLACEHOLDER_FAMILIES: ReadonlySet<string> = new Set<string>();
 const WEBP_QUALITY = 0.92;
 const JPEG_QUALITY = 0.9;
 /** How much of the social card's height the product fills. */
@@ -158,7 +161,7 @@ function editorialJobs(options: Options): RenderJob[] {
 
 function planJobs(options: Options): RenderJob[] {
   const products = SEED_PRODUCTS.filter(
-    (product) => (options.allFamilies || MODELLED_FAMILIES.has(product.model.family)) && (!options.only || options.only.has(product.slug)),
+    (product) => (options.allFamilies || !PLACEHOLDER_FAMILIES.has(product.model.family)) && (!options.only || options.only.has(product.slug)),
   );
   return [
     ...(options.kinds.has("products") ? products.flatMap((product) => productJobs(product, options)) : []),

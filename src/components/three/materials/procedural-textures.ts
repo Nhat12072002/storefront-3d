@@ -1,4 +1,4 @@
-import { fbm, smoothstep, valueNoise, worley } from "./noise";
+import { fbm, smoothstep, tileFbm, tileNoise, valueNoise, worley } from "./noise";
 import { heightToNormalData, sampleField, type TextureRecipe } from "./texture-cache";
 
 /**
@@ -8,21 +8,28 @@ import { heightToNormalData, sampleField, type TextureRecipe } from "./texture-c
 
 const FULL = 255;
 
+// The packers write bytes in place (no array per texel): a 1024 px texture has a million texels.
 function packGray(values: Float32Array): Uint8Array {
   const data = new Uint8Array(values.length * 4);
-  values.forEach((value, index) => {
-    const byte = Math.round(Math.min(Math.max(value, 0), 1) * FULL);
-    data.set([byte, byte, byte, FULL], index * 4);
-  });
+  for (let index = 0; index < values.length; index += 1) {
+    const byte = Math.round(Math.min(Math.max(values[index], 0), 1) * FULL);
+    data[index * 4] = byte;
+    data[index * 4 + 1] = byte;
+    data[index * 4 + 2] = byte;
+    data[index * 4 + 3] = FULL;
+  }
   return data;
 }
 
 /** Occlusion / roughness / metalness packed the way three reads them (R / G / B). */
 function packOrm(roughness: Float32Array, metalness: Float32Array): Uint8Array {
   const data = new Uint8Array(roughness.length * 4);
-  roughness.forEach((value, index) => {
-    data.set([FULL, Math.round(value * FULL), Math.round(metalness[index] * FULL), FULL], index * 4);
-  });
+  for (let index = 0; index < roughness.length; index += 1) {
+    data[index * 4] = FULL;
+    data[index * 4 + 1] = Math.round(roughness[index] * FULL);
+    data[index * 4 + 2] = Math.round(metalness[index] * FULL);
+    data[index * 4 + 3] = FULL;
+  }
   return data;
 }
 
@@ -78,11 +85,11 @@ export const FABRIC_NORMAL: TextureRecipe = {
 const BRUSHED_SIZE = 512;
 
 function brushedStreaks(u: number, v: number): number {
-  // Streaks run along u (slow variation) and change quickly across v.
+  // Streaks run along u (slow variation) and change quickly across v: every row is its own streak.
   return (
-    valueNoise(u * 2, v * 160, 2, 41) * 0.5 +
-    valueNoise(u * 4, v * 320, 4, 43) * 0.3 +
-    valueNoise(u * 8, v * 512, 8, 47) * 0.2
+    tileNoise(u, v, 2, 160, 41) * 0.5 +
+    tileNoise(u, v, 4, 320, 43) * 0.3 +
+    tileNoise(u, v, 8, 512, 47) * 0.2
   );
 }
 
@@ -125,40 +132,54 @@ export const KNURL_NORMAL: TextureRecipe = {
 // ───────────────────────────── Wood ─────────────────────────────
 
 const WOOD_SIZE = 1024;
-const WOOD_RINGS = 26;
+/** Growth rings across one tile (0.2 m): about 6 mm apart, as in flat-cut walnut veneer. */
+const WOOD_RINGS = 32;
 
-function woodSample(u: number, v: number) {
-  const warp = (fbm(u * 3, v * 2, 3, 4, 61) - 0.5) * 0.32;
-  const phase = (u + warp) * WOOD_RINGS;
-  const band = Math.pow(0.5 + 0.5 * Math.sin(Math.PI * 2 * phase), 2.6);
-  const figure = fbm(u * 24, v * 3, 24, 3, 67);
-  const pores = smoothstep(0.72, 0.9, valueNoise(u * 420, v * 18, 420, 71));
-  return { band, figure, pores };
+/**
+ * Flat-cut veneer. Growth rings run along v, each a band of earlywood darkening into a thin line
+ * of latewood; the rings meander slowly along the board, sit at uneven spacing and differ in
+ * strength. Every term repeats exactly once per tile on both axes, so the grain has no seam.
+ */
+function woodRings(u: number, v: number) {
+  const meander = (tileFbm(u, v, 2, 2, 3, 61) - 0.5) * 2.4;
+  const spacing = (tileNoise(u, v, 8, 1, 75) - 0.5) * 3;
+  const jitter = (tileNoise(u, v, 12, 3, 63) - 0.5) * 0.5;
+  const phase = u * WOOD_RINGS + meander + spacing + jitter;
+  const ring = Math.floor(phase);
+  const t = phase - ring;
+  // At an integer lattice point the noise is one random value: a strength per ring.
+  const strength = 0.35 + 0.65 * valueNoise(ring, 0, WOOD_RINGS, 65);
+  const latewood = smoothstep(0.55, 0.9, t) * (1 - smoothstep(0.92, 1, t)) * strength;
+  // Open pores, mostly in the earlywood: short dark dashes along the grain.
+  const pores = smoothstep(0.8, 0.93, tileNoise(u, v, 520, 26, 71)) * (1 - t * 0.6);
+  return { latewood, pores };
 }
 
-/** Colour multiplier for wood (grain lines, figure and pores) on top of the swatch colour. */
+/** Colour multiplier for wood (rings, fibres, colour zones and pores) on top of the swatch colour. */
 export const WOOD_COLOR: TextureRecipe = {
   key: "wood-color",
   tileMetres: 0.2,
   create: () => {
     const field = sampleField(WOOD_SIZE, WOOD_SIZE, (u, v) => {
-      const { band, figure, pores } = woodSample(u, v);
-      return 1 - band * 0.34 - (1 - figure) * 0.16 - pores * 0.22;
+      const { latewood, pores } = woodRings(u, v);
+      const fibres = tileFbm(u, v, 180, 6, 2, 67);
+      const zones = tileFbm(u, v, 6, 2, 2, 73);
+      return 1 - latewood * 0.4 - (1 - fibres) * 0.08 - (1 - zones) * 0.3 - pores * 0.16;
     });
     return { data: packGray(field), width: WOOD_SIZE, height: WOOD_SIZE };
   },
 };
 
 /** Average of WOOD_COLOR, so materials can scale their colour back to the swatch. */
-export const WOOD_COLOR_MEAN = 0.74;
+export const WOOD_COLOR_MEAN = 0.75;
 
 export const WOOD_ORM: TextureRecipe = {
   key: "wood-orm",
   tileMetres: 0.2,
   create: () => {
     const roughness = sampleField(WOOD_SIZE / 2, WOOD_SIZE / 2, (u, v) => {
-      const { band, pores } = woodSample(u, v);
-      return 0.78 + pores * 0.22 - band * 0.08;
+      const { latewood, pores } = woodRings(u, v);
+      return 0.78 + pores * 0.22 - latewood * 0.08;
     });
     const metalness = new Float32Array(roughness.length);
     return { data: packOrm(roughness, metalness), width: WOOD_SIZE / 2, height: WOOD_SIZE / 2 };

@@ -1,26 +1,44 @@
 "use client";
 
-import { PlaceholderVolume, type PlaceholderBlock } from "./shared/placeholder-volume";
-import type { FamilyModelProps } from "./types";
+import { useEffect, useMemo } from "react";
+
+import { useColorwayMaterials } from "../materials/use-colorway-materials";
+import { useStage } from "../stage/stage-context";
+import { Can, canFocus } from "./portable-speaker/can";
+import { Lantern, lanternFocus } from "./portable-speaker/lantern";
+import { portableSize, type PortableShape, type PortableSize } from "./portable-speaker/layout";
+import { Pill, pillFocus } from "./portable-speaker/pill";
+import { Radio, radioFocus } from "./portable-speaker/radio";
+import { DetailFocus } from "./shared/detail-focus";
+import { PART_NAMES, type FamilyModelProps } from "./types";
 
 /**
- * PLACEHOLDER — portable speakers (cylinder, pill, lantern, brick) as rounded volumes at real
- * size. To be replaced by the modelled family (same props, same export name).
+ * Portable speakers at real-world scale: cylinder (Calder Can), lantern (Calder Lantern), brick
+ * (Sotto Radio) and pill (a capsule speaker lying on its side). `strap` adds each shape's carry
+ * strap, handle or wrist loop.
  */
-const SHAPES = {
-  cylinder: [0.075, 0.18, 0.075],
-  pill: [0.2, 0.07, 0.07],
-  lantern: [0.12, 0.22, 0.12],
-  brick: [0.25, 0.15, 0.1],
-} as const;
+function focusFor(shape: PortableShape, size: PortableSize) {
+  if (shape === "lantern") return lanternFocus(size);
+  if (shape === "brick") return radioFocus(size);
+  if (shape === "pill") return pillFocus(size);
+  return canFocus(size);
+}
 
-export function PortableSpeakerModel({ params, colorway }: FamilyModelProps<"portable-speaker">) {
-  const [width, height, depth] = SHAPES[params.shape];
-  const round = params.shape === "brick" ? 0.012 : Math.min(width, depth) * 0.45;
-  const blocks: PlaceholderBlock[] = [
-    { size: [width, height, depth], position: [0, height / 2, 0], slot: "soft", radius: round },
-    { size: [width * 0.7, 0.012, depth * 0.7], position: [0, height, 0], slot: "body", radius: 0.005 },
-  ];
-  if (params.strap) blocks.push({ size: [0.012, 0.05, 0.004], position: [width / 2, height * 0.8, 0], slot: "accent", radius: 0.0018 });
-  return <PlaceholderVolume colorway={colorway} blocks={blocks} />;
+export function PortableSpeakerModel({ params, colorway, dimensions }: FamilyModelProps<"portable-speaker">) {
+  const size = useMemo(() => portableSize(params.shape, dimensions), [params.shape, dimensions]);
+  const materials = useColorwayMaterials(colorway);
+  const { requestShadowUpdate } = useStage();
+  const focus = useMemo(() => focusFor(params.shape, size), [params.shape, size]);
+
+  useEffect(() => requestShadowUpdate(), [size, params, requestShadowUpdate]);
+
+  return (
+    <group name={PART_NAMES.root}>
+      {params.shape === "cylinder" && <Can size={size} strap={params.strap} materials={materials} />}
+      {params.shape === "lantern" && <Lantern size={size} handle={params.strap} materials={materials} />}
+      {params.shape === "brick" && <Radio size={size} handle={params.strap} materials={materials} />}
+      {params.shape === "pill" && <Pill size={size} strap={params.strap} materials={materials} />}
+      <DetailFocus center={focus.center} size={focus.size} />
+    </group>
+  );
 }

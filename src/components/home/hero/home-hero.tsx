@@ -60,7 +60,8 @@ function HeroFacts({ product }: { product: ProductDetailDTO }) {
 /**
  * 00 — The flagship. A very large light headline set against the Sotto One, with blueprint callouts
  * drawn onto the product, its measured size, a colourway switcher, and the first facts of its spec
- * sheet along the foot of the hero.
+ * sheet along the foot of the hero. The product paints as a still; capable devices then turn it
+ * into a live 3D view of the same pose (see HeroFigure).
  */
 export async function HomeHero() {
   const product = await loadSection("hero", () => getProductBySlug(HERO_PRODUCT_SLUG), null);
@@ -70,8 +71,9 @@ export async function HomeHero() {
     ? PREFERRED_COLOR_KEY
     : (colorways[0]?.key ?? PREFERRED_COLOR_KEY);
 
+  // The live canvas reaches past the product's square; clipping sideways keeps it off the page edge.
   return (
-    <section aria-labelledby={HEADING_ID} className="ground-stone relative">
+    <section aria-labelledby={HEADING_ID} className="ground-stone relative overflow-x-clip">
       <div className="mx-auto grid w-full max-w-page grid-cols-4 gap-x-gutter px-margin pt-8 md:grid-cols-8 lg:grid-cols-12 lg:pt-6">
         <div className="relative z-raised col-span-4 flex flex-col md:col-span-8 lg:col-span-6 lg:col-start-1 lg:row-start-1 lg:pt-10">
           <p className="flex items-center gap-3 type-label text-accent">
@@ -98,7 +100,7 @@ export async function HomeHero() {
           </div>
         </div>
         <div className="col-span-4 mt-10 md:col-span-6 md:col-start-2 lg:col-span-7 lg:col-start-6 lg:row-start-1 lg:mt-0">
-          <HeroProduct colorways={colorways} initialKey={initialKey} dimensions={product.dimensions} />
+          <HeroProduct colorways={colorways} initialKey={initialKey} dimensions={product.dimensions} model={product.model3d} />
         </div>
         <div className="col-span-4 mt-12 md:col-span-8 lg:col-span-12">
           <HeroFacts product={product} />

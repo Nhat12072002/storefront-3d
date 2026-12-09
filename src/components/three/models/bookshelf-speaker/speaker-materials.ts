@@ -1,11 +1,11 @@
-import { MeshPhysicalMaterial } from "three";
+import { DoubleSide, MeshPhysicalMaterial } from "three";
 
 import { createFinishMaterial } from "../../materials/finishes";
 import { FABRIC_NORMAL } from "../../materials/procedural-textures";
 import { getTexture } from "../../materials/texture-cache";
 
 /**
- * Colour-independent materials of loudspeakers (driver cones, domes, surrounds, display glass).
+ * Colour-independent materials of loudspeakers (driver cones, domes, surrounds, ports, plates).
  * Like the studio materials they never depend on the colourway, so one set serves every speaker
  * on the page (a page-lifetime cache: GPU programs belong to a renderer and go with it).
  */
@@ -18,10 +18,10 @@ export interface SpeakerMaterials {
   surround: MeshPhysicalMaterial;
   /** Woven silk or fabric tweeter dome. */
   silkDome: MeshPhysicalMaterial;
-  /** Black display glass and status windows. */
-  glass: MeshPhysicalMaterial;
-  /** Rubber feet and pads. */
-  footRubber: MeshPhysicalMaterial;
+  /** Moulded port tubes and slot walls, seen from inside and out. */
+  portWall: MeshPhysicalMaterial;
+  /** Black anodised connection plate on the back. */
+  terminalPlate: MeshPhysicalMaterial;
 }
 
 const CONE_FIBRE_SCALE = 0.18;
@@ -47,8 +47,11 @@ function createSilkDome(): MeshPhysicalMaterial {
   return material;
 }
 
-function createGlass(): MeshPhysicalMaterial {
-  return new MeshPhysicalMaterial({ name: "display-glass", color: "#060607", roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.03, specularIntensity: 0.6 });
+function createPortWall(): MeshPhysicalMaterial {
+  const material = createFinishMaterial("satin", "#151515", "port-wall");
+  material.roughness = 0.55;
+  material.side = DoubleSide;
+  return material;
 }
 
 export function getSpeakerMaterials(): SpeakerMaterials {
@@ -63,8 +66,8 @@ export function getSpeakerMaterials(): SpeakerMaterials {
     dustCap,
     surround,
     silkDome: createSilkDome(),
-    glass: createGlass(),
-    footRubber: createFinishMaterial("matte", "#1a1a1a", "foot-rubber"),
+    portWall: createPortWall(),
+    terminalPlate: createFinishMaterial("brushed-metal", "#232325", "terminal-plate"),
   };
   return shared;
 }
