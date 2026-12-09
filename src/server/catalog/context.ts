@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 import { CacheTags } from "@/server/cache-tags";
 
 import type { CardContext } from "./mappers";
-import { VISIBLE_PRODUCT_WHERE } from "./selects";
+import { BEST_SELLER_ORDER, VISIBLE_PRODUCT_WHERE } from "./selects";
 
 /**
  * Cache lifetime of every catalog read: `cacheLife("hours")`, restated in each cached function
@@ -29,7 +29,7 @@ async function getBestSellerIds(): Promise<string[]> {
 
   const rows = await db.product.findMany({
     where: { ...VISIBLE_PRODUCT_WHERE, salesCount: { gt: 0 } },
-    orderBy: [{ salesCount: "desc" }, { id: "asc" }],
+    orderBy: BEST_SELLER_ORDER,
     take: BEST_SELLER_RANK_LIMIT,
     select: { id: true },
   });
