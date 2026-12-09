@@ -9,7 +9,7 @@ import { routes } from "@/config/routes";
 import { cn } from "@/lib/utils";
 import type { ProductCardDTO } from "@/types/catalog";
 
-import { CardQuickAdd, CardTopRow } from "./product-card-overlay";
+import { CardCaption, CardQuickAdd, CardTopRow } from "./product-card-overlay";
 import { ProductCardMedia } from "./product-card-media";
 import { ProductCardSwatches } from "./product-card-swatches";
 import { RatingStars } from "./rating-stars";
@@ -78,6 +78,7 @@ export function ProductCard({
         <CardTopRow product={product} index={index} />
         {isSoldOut ? null : <CardQuickAdd product={product} />}
       </ProductCardMedia>
+      <CardCaption product={product} index={index} />
 
       <div className="mt-3 flex flex-col gap-1 @[16rem]:mt-4 @[16rem]:gap-1.5">
         <div className="flex min-h-5 items-center justify-between gap-3">

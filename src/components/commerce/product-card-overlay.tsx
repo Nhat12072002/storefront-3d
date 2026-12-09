@@ -12,30 +12,49 @@ interface OverlayProps {
   product: ProductCardDTO;
 }
 
-/** Top edge of the picture: the mono index and the badges on the left, the wishlist heart on the right. */
-export function CardTopRow({ product, index }: OverlayProps & { index?: number }) {
+type IndexedOverlayProps = OverlayProps & { index?: number };
+
+function CardIndex({ index }: { index: number }) {
+  return <span className="type-label type-figure text-fg-muted">{formatCardIndex(index)}</span>;
+}
+
+/**
+ * Top edge of the picture: the mono index and the badges on the left, the wishlist heart on the
+ * right. On a compact tile (a phone column) the index and badges move under the picture into
+ * CardCaption: the chips wrap onto a second line there and would cover a tall cut-out.
+ */
+export function CardTopRow({ product, index }: IndexedOverlayProps) {
   const badges = getCardBadges(product);
 
   return (
     <div className="absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-2 @[16rem]:p-3">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pt-2.5 pl-1 @[16rem]:pl-1.5">
-        {index !== undefined ? (
-          <span className="type-label type-figure text-fg-muted">{formatCardIndex(index)}</span>
-        ) : null}
-        {badges.map((badge, position) => (
-          <Badge
-            key={badge.label}
-            tone={badge.tone}
-            // The second badge waits for a wider card: two chips do not fit a phone column.
-            className={position > 0 ? "hidden @[15rem]:inline-flex" : undefined}
-          >
+      <div className="hidden min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pt-2.5 pl-1 @[15rem]:flex @[16rem]:pl-1.5">
+        {index !== undefined ? <CardIndex index={index} /> : null}
+        {badges.map((badge) => (
+          <Badge key={badge.label} tone={badge.tone}>
             {badge.label}
           </Badge>
         ))}
       </div>
-      <div className="relative z-raised">
+      <div className="relative z-raised ml-auto">
         <WishlistButton productId={product.id} productName={product.name} />
       </div>
+    </div>
+  );
+}
+
+/**
+ * The index and the first badge of a compact tile, on one line under the picture. Every card of a
+ * list has an index, so the line keeps the cards of a row aligned whether they carry a badge or not.
+ */
+export function CardCaption({ product, index }: IndexedOverlayProps) {
+  const [badge] = getCardBadges(product);
+  if (index === undefined && !badge) return null;
+
+  return (
+    <div className="mt-2 flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1 @[15rem]:hidden">
+      {index !== undefined ? <CardIndex index={index} /> : null}
+      {badge ? <Badge tone={badge.tone}>{badge.label}</Badge> : null}
     </div>
   );
 }
