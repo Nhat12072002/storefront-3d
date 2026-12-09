@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { getNewArrivalCutoff } from "@/domain/catalog/merchandising";
 import { db } from "@/lib/db";
 import {
   getAllProductSlugs,
@@ -75,9 +76,21 @@ describe.runIf(isCatalogSeeded)("merchandising rails", () => {
   });
 
   it("lists new arrivals, sale items and a collection in its curated order", async () => {
+    // Newest first and always full: the products inside the new-arrival window lead and say "New",
+    // then the rail continues with the next newest (the plan has only four new arrivals).
+    const now = new Date();
     const fresh = await getNewArrivals(12);
-    expect(fresh.every((card) => card.isNew)).toBe(true);
+    const newest = await db.product.findMany({
+      where: { publishedAt: { lte: now } },
+      orderBy: [{ publishedAt: "desc" }, { name: "asc" }],
+      take: 12,
+      select: { slug: true },
+    });
+    expect(fresh.map((card) => card.slug)).toEqual(newest.map((row) => row.slug));
     expect(fresh.map((card) => card.slug)).toEqual(expect.arrayContaining(["sotto-bud", "calder-lantern"]));
+    const inWindow = await db.product.count({ where: { publishedAt: { gte: getNewArrivalCutoff(now), lte: now } } });
+    const newCount = Math.min(inWindow, fresh.length);
+    expect(fresh.map((card) => card.isNew)).toEqual(fresh.map((_, index) => index < newCount));
 
     const onSale = await getOnSaleProducts(12);
     expect(onSale.map((card) => card.slug).sort()).toEqual(["calder-drift", "calder-pip", "sotto-radio"]);

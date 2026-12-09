@@ -67,9 +67,13 @@ describe.runIf(isCatalogSeeded)("listProducts with the seeded catalog", () => {
     expect(slugsOf(inStock)).not.toContain("halde-hook");
     expect(slugsOf(inStock)).toContain("calder-drift");
 
-    const wellRated = await listProducts({ ...ALL, minRating: 4.5 });
+    // Ratings filter in whole stars, as the shop offers them (4, 3 and 2 and up). The query normaliser
+    // drops any other value as malformed, like a hand-edited URL, so a fractional minimum filters nothing.
+    const wellRated = await listProducts({ ...ALL, minRating: 4 });
+    const rated = await db.product.findMany({ where: { ratingAverage: { gte: 4 } }, select: { slug: true } });
     expect(wellRated.total).toBeGreaterThan(0);
-    expect(wellRated.items.every((item) => item.ratingAverage >= 4.5)).toBe(true);
+    expect(slugsOf(wellRated)).toEqual(rated.map((row) => row.slug).sort());
+    expect((await listProducts({ ...ALL, minRating: 4.5 })).total).toBe((await listProducts(ALL)).total);
   });
 
   it("sorts by price, novelty and sales", async () => {
