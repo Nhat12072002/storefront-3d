@@ -8,12 +8,16 @@ import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { toFieldErrors } from "@/lib/validation/address";
 import { contactMessageSchema, getContactTopicLabel, type ContactMessageInput } from "@/lib/validation/engagement";
+import { CHECK_FIELDS_MESSAGE } from "@/lib/validation/messages";
 import { fail, ok, type ActionResult } from "@/types/action";
 
 type ContactMessage = z.output<typeof contactMessageSchema>;
 
-/** Says nothing about reply times: the store has not published one (see src/config/store.ts). */
-export const CONTACT_CONFIRMATION = "Your message was sent. We will reply by email.";
+/**
+ * Promises no reply: this is a demo store, and the note beside the contact form says no reply is sent.
+ * True for every sender, since a bot gets the same confirmation (see the action).
+ */
+export const CONTACT_CONFIRMATION = "Your message is in the studio’s inbox. This is a demo store, so no reply is sent.";
 
 function buildNotificationText(message: ContactMessage, reference: string): string {
   return [
@@ -38,7 +42,7 @@ function buildNotificationText(message: ContactMessage, reference: string): stri
 export async function submitContactMessage(input: ContactMessageInput): Promise<ActionResult<{ id: string }>> {
   const parsed = contactMessageSchema.safeParse(input);
   if (!parsed.success) {
-    return fail("VALIDATION", "Check the highlighted fields and try again.", toFieldErrors(parsed.error));
+    return fail("VALIDATION", CHECK_FIELDS_MESSAGE, toFieldErrors(parsed.error));
   }
   const message = parsed.data;
 
