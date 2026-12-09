@@ -23,10 +23,33 @@ export interface DimensionLineProps {
   className?: string;
 }
 
+/** A space a line never breaks at (U+00A0). */
+const NO_BREAK_SPACE = "\u00A0";
+
+/**
+ * The spaces a measurement never breaks at: between a figure and its unit ("230 mm"), around a times
+ * sign ("280 × 175") and after the word or colon that qualifies a figure ("Large 240", "in: 280", "Ø 96").
+ */
+const FIGURE_JOINS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/(\d)\s+(mm|cm|m|in)\b/g, `$1${NO_BREAK_SPACE}$2`],
+  [/\s+×/g, `${NO_BREAK_SPACE}×`],
+  [/×\s+/g, `×${NO_BREAK_SPACE}`],
+  [/([A-Za-zØ:])\s+(\d)/g, `$1${NO_BREAK_SPACE}$2`],
+];
+
+/** A label that wraps only between whole figures: "280 × 175 × 230 mm" stays on one line. */
+function keepFiguresTogether(label: string): string {
+  return FIGURE_JOINS.reduce((text, [pattern, join]) => text.replace(pattern, join), label);
+}
+
 /**
  * A dimension line from a technical drawing: end ticks, a hairline in two halves and a centred mono
  * measurement. It draws outward from the label when reached or on load. Use it for real dimensions
  * only (product size, driver diameter), never as decoration around arbitrary content.
+ *
+ * A long horizontal measurement ("5.25 in: 280 × 175 × 230 mm; 6.5 in: …") wraps in balanced,
+ * centred lines and leaves the rules part of the width; a short one never wraps, even on a line
+ * shorter than itself (a scale line of 65 mm keeps "65 mm" whole).
  */
 export function DimensionLine({
   label,
@@ -61,13 +84,16 @@ export function DimensionLine({
     >
       <span className={tick} />
       <span className={cn(rule, isVertical ? "origin-bottom" : "origin-right")} />
+      {/* min-content beats the max width, so the label only narrows down to its longest whole figure. */}
       <span
         className={cn(
-          "dimension-label type-label shrink-0 text-fg-muted",
-          isVertical ? "rotate-180 py-2 [writing-mode:vertical-rl]" : "px-2",
+          "dimension-label type-label text-fg-muted",
+          isVertical
+            ? "shrink-0 rotate-180 py-2 [writing-mode:vertical-rl]"
+            : "max-w-[78%] min-w-min px-2 text-center text-balance",
         )}
       >
-        {label}
+        {keepFiguresTogether(label)}
       </span>
       <span className={cn(rule, isVertical ? "origin-top" : "origin-left")} />
       <span className={tick} />
