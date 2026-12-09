@@ -51,6 +51,10 @@ export const routes = {
   adminCoupons: () => "/admin/coupons",
   adminCouponNew: () => "/admin/coupons/new",
   adminCoupon: (couponId: string) => `/admin/coupons/${couponId}`,
+  adminReviews: () => "/admin/reviews",
+  adminMessages: () => "/admin/messages",
+  adminMessage: (messageId: string) => `/admin/messages/${messageId}`,
+  adminNewsletter: () => "/admin/newsletter",
 
   // API
   api: {
