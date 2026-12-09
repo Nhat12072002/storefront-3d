@@ -1,12 +1,12 @@
 "use client";
 
-import Image from "next/image";
 import { useId, useState } from "react";
 
-import { Annotation } from "@/components/ui/annotation";
 import { DimensionLine } from "@/components/ui/dimension-line";
 import { Swatch } from "@/components/ui/swatch";
-import { cn } from "@/lib/utils";
+import type { ModelDescriptor } from "@/lib/three/model-descriptor";
+
+import { HeroFigure } from "./hero-figure";
 
 export interface HeroColorway {
   key: string;
@@ -20,67 +20,22 @@ interface HeroProductProps {
   colorways: HeroColorway[];
   initialKey: string;
   dimensions: string;
+  /** The product's 3D descriptor; with one, capable devices get the live view over the stills. */
+  model: ModelDescriptor | null;
 }
 
-/** Callouts placed on the hero view of the Sotto One (percent of the square picture). */
-const CALLOUTS = [
-  { label: "Anodised aluminium", detail: "Cups and yokes", x: 27.5, y: 50, side: "left" },
-  { label: "Stainless steel core", detail: "Headband", x: 70, y: 21, side: "right" },
-  { label: "Volume dial", detail: "Right cup", x: 81.5, y: 69, side: "right" },
-  { label: "Memory-foam cushions", detail: "Magnetic, replaceable", x: 18.5, y: 71, side: "left" },
-] as const;
-
-const FIRST_CALLOUT_DELAY_MS = 900;
-const CALLOUT_STEP_MS = 220;
-
 /**
- * The flagship on the hero: the cut-out of each colourway is stacked and cross-faded, so switching is
- * instant; blueprint callouts draw in on load; the measured size runs under the picture; the swatches
- * choose the colourway.
+ * The flagship on the hero: its picture (stills, then a live 3D view where the device allows),
+ * the measured size under it and the swatches that choose the colourway.
  */
-export function HeroProduct({ colorways, initialKey, dimensions }: HeroProductProps) {
+export function HeroProduct({ colorways, initialKey, dimensions, model }: HeroProductProps) {
   const [activeKey, setActiveKey] = useState(initialKey);
   const groupId = useId();
   const active = colorways.find((colorway) => colorway.key === activeKey) ?? colorways[0];
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="@container relative aspect-square w-full">
-        {colorways.map((colorway) => {
-          const isActive = colorway.key === active?.key;
-          return (
-            <Image
-              key={colorway.key}
-              src={colorway.src}
-              alt={isActive ? colorway.alt : ""}
-              aria-hidden={isActive ? undefined : true}
-              fill
-              sizes="(min-width: 1024px) 56vw, 100vw"
-              quality={90}
-              preload={colorway.key === initialKey}
-              className={cn(
-                "object-contain transition-[opacity,scale] duration-slow ease-out",
-                isActive ? "scale-100 opacity-100" : "scale-[0.985] opacity-0",
-              )}
-            />
-          );
-        })}
-        <div className="absolute inset-0 hidden md:block">
-          {CALLOUTS.map((callout, index) => (
-            <Annotation
-              key={callout.label}
-              label={callout.label}
-              detail={callout.detail}
-              x={callout.x}
-              y={callout.y}
-              side={callout.side}
-              reveal="load"
-              delay={FIRST_CALLOUT_DELAY_MS + index * CALLOUT_STEP_MS}
-              leaderClassName="w-[7cqw]"
-            />
-          ))}
-        </div>
-      </div>
+      <HeroFigure colorways={colorways} activeKey={active?.key ?? initialKey} initialKey={initialKey} model={model} dimensions={dimensions} />
 
       <DimensionLine label={dimensions} description="Height, width and depth" tone="muted" reveal="load" delay={600} className="w-full" />
 
