@@ -26,8 +26,9 @@ export function FigureLabel({ index, title, aside, className }: FigureLabelProps
         className,
       )}
     >
+      {/* The space outside the hidden dash keeps "Fig. 01 Front view" apart for screen readers; on screen it collapses into the dash's own. */}
       <span className="truncate">
-        <span className="type-figure text-fg">Fig. {String(index).padStart(FIGURE_DIGITS, "0")}</span>
+        <span className="type-figure text-fg">Fig. {String(index).padStart(FIGURE_DIGITS, "0")}</span>{" "}
         <span aria-hidden="true"> — </span>
         <span>{title}</span>
       </span>
