@@ -1,9 +1,9 @@
 import type { FamilyParams } from "@/lib/three/model-descriptor";
 
+import { insetOutline, type RectOutline } from "../../geometry/rect-outline";
 import { plausibleDimensions } from "../dimensions";
 import type { ModelDimensions } from "../types";
 import { FORMAT_SPECS, type DriverKind, type FormatSpec } from "./format-specs";
-import type { RectOutline } from "./rect-outline";
 
 /**
  * Loudspeaker layout: every size and position of a cabinet and its drivers, from the family
@@ -31,6 +31,15 @@ export interface DriverPlacement {
   y: number;
 }
 
+/** Name badge on the baffle, metres. */
+export const BADGE = { width: 0.03, height: 0.0062, thickness: 0.0011 } as const;
+/** Clear space a badge needs above and below it before it is placed under the drivers. */
+const BADGE_CLEARANCE = 0.006;
+/** Height of the foot badge's centre above the bottom of a tower's baffle face. */
+const FOOT_BADGE_RISE = 0.06;
+/** Status light: distance from the side of the baffle face. */
+const STATUS_LIGHT_INSET = 0.013;
+
 export interface SpeakerPlacement {
   side: SpeakerSide;
   x: number;
@@ -53,7 +62,16 @@ export interface BookshelfLayout {
   outline: RectOutline;
   /** Front of the side wrap = back of the baffle. */
   baffleBack: number;
+  /** Baffle face (z = depth / 2) and back panel (z = −depth / 2). */
+  front: number;
+  back: number;
+  /** Flat part of the baffle face, inside the chamfer. */
+  face: RectOutline;
   drivers: DriverPlacement[];
+  /** Centre of the name badge on the baffle, or null. */
+  badgeY: number | null;
+  /** Status light on the baffle face, or null. */
+  statusLight: { x: number; y: number } | null;
   /** Front slot port (monitor) or rear round port centre height. */
   portY: number;
   speakers: SpeakerPlacement[];
@@ -82,6 +100,15 @@ function placeDrivers(spec: FormatSpec, width: number, cabinetHeight: number, dr
   return placements;
 }
 
+function placeBadge(spec: FormatSpec, face: RectOutline, drivers: readonly DriverPlacement[]): number | null {
+  if (spec.badge === "foot") return -face.halfHeight + FOOT_BADGE_RISE;
+  if (spec.badge !== "under-drivers") return null;
+  const lowest = drivers[drivers.length - 1];
+  const top = lowest.y - lowest.radius;
+  const bottom = -face.halfHeight;
+  return top - bottom >= BADGE.height + BADGE_CLEARANCE * 2 ? (top + bottom) / 2 : null;
+}
+
 function placeSpeakers(params: BookshelfParams, spec: FormatSpec, width: number): SpeakerPlacement[] {
   const isActive = (side: SpeakerSide) => spec.activeSides.includes(side);
   if (!params.pair) return [{ side: "left", x: 0, rotationY: 0, isActive: isActive("left") }];
@@ -98,6 +125,8 @@ export function computeBookshelfLayout(params: BookshelfParams, dimensions?: Mod
   const cabinetHeight = height - spec.standHeight;
   const drivers = placeDrivers(spec, width, cabinetHeight, params.drivers);
   const lowest = drivers[drivers.length - 1];
+  const outline: RectOutline = { halfWidth: width / 2, halfHeight: cabinetHeight / 2, radius: spec.edgeRadius };
+  const face = insetOutline(outline, spec.chamferInset);
   const portY =
     spec.port === "front-slot"
       ? clamp(lowest.y - lowest.radius - spec.portSlot.gap - spec.portSlot.halfHeight, -cabinetHeight / 2 + spec.chamferInset + 0.01, 0)
@@ -109,9 +138,14 @@ export function computeBookshelfLayout(params: BookshelfParams, dimensions?: Mod
     depth,
     cabinetHeight,
     centerY: spec.standHeight + cabinetHeight / 2,
-    outline: { halfWidth: width / 2, halfHeight: cabinetHeight / 2, radius: spec.edgeRadius },
+    outline,
     baffleBack: depth / 2 - spec.baffleThickness,
+    front: depth / 2,
+    back: -depth / 2,
+    face,
     drivers,
+    badgeY: placeBadge(spec, face, drivers),
+    statusLight: spec.statusLight ? { x: face.halfWidth - STATUS_LIGHT_INSET, y: spec.port === "front-slot" ? portY : lowest.y - lowest.radius - STATUS_LIGHT_INSET } : null,
     portY,
     speakers: placeSpeakers(params, spec, width),
   };

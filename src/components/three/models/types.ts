@@ -1,8 +1,9 @@
 import type { Colorway, FamilyParams, ProceduralFamily } from "@/lib/three/model-descriptor";
 
 /**
- * Overall size of a product in metres, in the order the catalog lists it (see
- * docs/3D-ASSETS.md for how each family reads the three numbers).
+ * Overall size of a product in metres, in the order the catalog lists it. Each family's layout
+ * reads the three numbers in its own axis order (a turntable's are width × depth × height, a
+ * loudspeaker's height × width × depth): see the family's layout.ts.
  */
 export type ModelDimensions = readonly [number, number, number];
 
