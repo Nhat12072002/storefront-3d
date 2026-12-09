@@ -1,7 +1,7 @@
 "use server";
 
 import { updateTag } from "next/cache";
-import { redirect } from "next/navigation";
+import { RedirectType, redirect } from "next/navigation";
 
 import { routes } from "@/config/routes";
 import { getCurrentUser } from "@/lib/auth";
@@ -17,6 +17,7 @@ import {
   signUpSchema,
 } from "@/lib/validation/account";
 import { toFieldErrors } from "@/lib/validation/address";
+import { CHECK_FIELDS_MESSAGE } from "@/lib/validation/messages";
 import {
   endCustomerSession,
   registerCustomer,
@@ -30,9 +31,9 @@ import { ok, type ActionResult, type FormState } from "@/types/action";
  * Authentication actions. The form ones follow `useActionState(action, IDLE_FORM_STATE)`: they echo the
  * typed values back (never a password) and put each problem under its field. Signing in and signing up
  * end with a redirect to the page the visitor came from (`next`, same-origin paths only) or the account.
+ * Those redirects replace the form's page in the history instead of pushing (the default in actions),
+ * so Back skips it: a sign-in page reached again would only send the signed-in visitor on.
  */
-
-const CHECK_FIELDS_MESSAGE = "Check the fields marked below.";
 
 function invalid(values: Record<string, string>, fieldErrors: Record<string, string[]>): FormState {
   return { status: "error", message: CHECK_FIELDS_MESSAGE, fieldErrors, values };
@@ -48,7 +49,7 @@ export async function signInAction(_previous: FormState, formData: FormData): Pr
   const result = await signInWithPassword(parsed.data);
   if (!result.ok) return { status: "error", message: result.error.message, values };
   updateTag(sessionUserTag(result.data.id));
-  redirect(nextPath);
+  redirect(nextPath, RedirectType.replace);
 }
 
 /** Fields: firstName, lastName, email, password, marketingOptIn (checkbox), next (hidden). */
@@ -66,7 +67,7 @@ export async function signUpAction(_previous: FormState, formData: FormData): Pr
     return { status: "error", message, fieldErrors, values };
   }
   updateTag(sessionUserTag(result.data.id));
-  redirect(nextPath);
+  redirect(nextPath, RedirectType.replace);
 }
 
 /**
@@ -101,5 +102,6 @@ export async function resetPasswordAction(_previous: FormState, formData: FormDa
 
   const result = await resetPassword(parsed.data);
   if (!result.ok) return { status: "error", message: result.error.message };
-  redirect(signInAfterPasswordResetPath());
+  // The link is spent: Back from the sign-in page must not reopen its form.
+  redirect(signInAfterPasswordResetPath(), RedirectType.replace);
 }
