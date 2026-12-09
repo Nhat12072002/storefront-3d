@@ -3,7 +3,6 @@
 import { useEffect } from "react";
 
 import { Button } from "@/components/ui/button";
-import { MAIN_CONTENT_ID } from "@/components/ui/skip-link";
 import { TextLink } from "@/components/ui/text-link";
 import { routes } from "@/config/routes";
 
@@ -12,14 +11,17 @@ interface StoreErrorProps {
   retry: () => void;
 }
 
-/** Error boundary of the store pages: the shell stays, the page offers a retry and a way home. */
+/**
+ * Error boundary of the store pages: the shell stays, the page offers a retry and a way home. It
+ * renders in place of the page, inside the shell's <main>, so it adds no landmark of its own.
+ */
 export default function StoreError({ error, retry }: StoreErrorProps) {
   useEffect(() => {
     console.error("store page failed", error);
   }, [error]);
 
   return (
-    <main id={MAIN_CONTENT_ID} className="mx-auto flex w-full max-w-page flex-1 flex-col gap-8 px-margin py-section">
+    <div className="mx-auto flex w-full max-w-page flex-col gap-8 px-margin py-section">
       <p className="type-label text-error">Something went wrong</p>
       <h1 className="max-w-[16ch] text-headline">This page could not be loaded.</h1>
       <p className="max-w-[48ch] text-lead text-fg-muted">
@@ -31,6 +33,6 @@ export default function StoreError({ error, retry }: StoreErrorProps) {
           Browse the shop
         </TextLink>
       </div>
-    </main>
+    </div>
   );
 }

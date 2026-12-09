@@ -50,7 +50,9 @@ export const viewport: Viewport = {
 
 /**
  * Root document. It owns the fonts, the design tokens (globals.css), the skip link and the
- * app-wide providers. The header and footer belong to the (store) layout, not here.
+ * app-wide providers. The header and footer belong to the (store) layout, not here, and so does the
+ * skip link's target: each route group's layout renders the one <main> (MainLandmark) around its
+ * pages, and the root not-found.tsx renders its own for unknown URLs.
  *
  * `suppressHydrationWarning` on <html>: the intro script in <head> sets and later removes
  * `data-intro` before React hydrates, and Lenis adds its classes after.

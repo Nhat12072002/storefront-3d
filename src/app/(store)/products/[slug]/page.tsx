@@ -14,7 +14,6 @@ import { ReviewsSection } from "@/components/product/sections/reviews-section";
 import { SpecsSection } from "@/components/product/sections/specs-section";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
 import { Container, Section } from "@/components/ui/layout";
-import { MAIN_CONTENT_ID } from "@/components/ui/skip-link";
 import { routes } from "@/config/routes";
 import { getAllProductSlugs, getProductBySlug } from "@/server/catalog";
 import type { ProductDetailDTO } from "@/types/catalog";
@@ -90,11 +89,9 @@ async function ProductContent({ params }: Pick<ProductPageProps, "params">) {
 export default function ProductPage({ params }: ProductPageProps) {
   return (
     <PageTransition>
-      <main id={MAIN_CONTENT_ID} className="flex-1">
-        <Suspense fallback={<div aria-hidden="true" className="min-h-[90svh]" />}>
-          <ProductContent params={params} />
-        </Suspense>
-      </main>
+      <Suspense fallback={<div aria-hidden="true" className="min-h-[90svh]" />}>
+        <ProductContent params={params} />
+      </Suspense>
     </PageTransition>
   );
 }

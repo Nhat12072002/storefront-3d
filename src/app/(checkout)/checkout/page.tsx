@@ -5,7 +5,6 @@ import { CheckoutView } from "@/components/checkout/checkout-view";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Container } from "@/components/ui/layout";
 import { Skeleton } from "@/components/ui/skeleton";
-import { MAIN_CONTENT_ID } from "@/components/ui/skip-link";
 import { routes } from "@/config/routes";
 import { getCheckoutContext } from "@/server/checkout";
 
@@ -56,12 +55,10 @@ async function CheckoutContent() {
 /** The focused checkout: one page, five numbered steps, the summary beside them. */
 export default function CheckoutPage() {
   return (
-    <main id={MAIN_CONTENT_ID} className="flex-1">
-      <Container className="pt-8 pb-section-sm md:pt-12">
-        <Suspense fallback={<CheckoutSkeleton />}>
-          <CheckoutContent />
-        </Suspense>
-      </Container>
-    </main>
+    <Container className="pt-8 pb-section-sm md:pt-12">
+      <Suspense fallback={<CheckoutSkeleton />}>
+        <CheckoutContent />
+      </Suspense>
+    </Container>
   );
 }

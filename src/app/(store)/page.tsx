@@ -6,7 +6,6 @@ import { HomeHero } from "@/components/home/hero/home-hero";
 import { BestSellersSection, FeaturedProductsSection } from "@/components/home/rails/home-rails";
 import { CategoryIndex } from "@/components/home/range/category-index";
 import { PageTransition } from "@/components/motion/page-transition";
-import { MAIN_CONTENT_ID } from "@/components/ui/skip-link";
 import { editorialImage } from "@/config/editorial-images";
 import { routes } from "@/config/routes";
 import { STORE } from "@/config/store";
@@ -34,14 +33,12 @@ export const metadata: Metadata = {
 export default function HomePage() {
   return (
     <PageTransition>
-      <main id={MAIN_CONTENT_ID} className="flex-1">
-        <HomeHero />
-        <CategoryIndex />
-        <BestSellersSection index={2} />
-        <CollectionLineups index={3} />
-        <CraftDetail index={4} />
-        <FeaturedProductsSection index={5} />
-      </main>
+      <HomeHero />
+      <CategoryIndex />
+      <BestSellersSection index={2} />
+      <CollectionLineups index={3} />
+      <CraftDetail index={4} />
+      <FeaturedProductsSection index={5} />
     </PageTransition>
   );
 }

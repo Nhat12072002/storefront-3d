@@ -7,7 +7,6 @@ import { ListingBody, ListingSkeleton } from "@/components/shop/listing-body";
 import { ListingHero } from "@/components/shop/listing-hero";
 import { categoryPictureId } from "@/components/shop/listing-pictures";
 import { summarizeListing, titleLines } from "@/components/shop/listing-summary";
-import { MAIN_CONTENT_ID } from "@/components/ui/skip-link";
 import { routes } from "@/config/routes";
 import { padFigure } from "@/lib/utils";
 import { getCategories, getCategoryBySlug } from "@/server/catalog";
@@ -77,11 +76,9 @@ async function CategoryContent({ params, searchParams }: CategoryPageProps) {
 export default function CategoryPage(props: CategoryPageProps) {
   return (
     <PageTransition>
-      <main id={MAIN_CONTENT_ID} className="flex-1">
-        <Suspense fallback={<ListingSkeleton />}>
-          <CategoryContent {...props} />
-        </Suspense>
-      </main>
+      <Suspense fallback={<ListingSkeleton />}>
+        <CategoryContent {...props} />
+      </Suspense>
     </PageTransition>
   );
 }

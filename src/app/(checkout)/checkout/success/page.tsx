@@ -5,7 +5,6 @@ import { OrderTrackingView } from "@/components/orders";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Container } from "@/components/ui/layout";
 import { Skeleton } from "@/components/ui/skeleton";
-import { MAIN_CONTENT_ID } from "@/components/ui/skip-link";
 import { TextLink } from "@/components/ui/text-link";
 import { routes } from "@/config/routes";
 import { STORE } from "@/config/store";
@@ -68,12 +67,10 @@ async function Confirmation({ searchParams }: Pick<SuccessPageProps, "searchPara
 /** After the order: the thanks, then the order exactly as it will be followed. */
 export default function CheckoutSuccessPage({ searchParams }: SuccessPageProps) {
   return (
-    <main id={MAIN_CONTENT_ID} className="flex-1">
-      <Container className="pt-8 pb-section-sm md:pt-12">
-        <Suspense fallback={<Skeleton className="h-[60svh]" />}>
-          <Confirmation searchParams={searchParams} />
-        </Suspense>
-      </Container>
-    </main>
+    <Container className="pt-8 pb-section-sm md:pt-12">
+      <Suspense fallback={<Skeleton className="h-[60svh]" />}>
+        <Confirmation searchParams={searchParams} />
+      </Suspense>
+    </Container>
   );
 }

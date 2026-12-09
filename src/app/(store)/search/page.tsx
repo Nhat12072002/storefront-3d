@@ -5,7 +5,6 @@ import { PageTransition } from "@/components/motion/page-transition";
 import { ListingBody, ListingSkeleton } from "@/components/shop/listing-body";
 import { SearchHeader } from "@/components/shop/search-header";
 import { SearchStart } from "@/components/shop/search-start";
-import { MAIN_CONTENT_ID } from "@/components/ui/skip-link";
 
 const HEADING_ID = "search-title";
 
@@ -38,11 +37,9 @@ async function SearchContent({ searchParams }: Pick<SearchPageProps, "searchPara
 export default function SearchPage({ searchParams }: SearchPageProps) {
   return (
     <PageTransition>
-      <main id={MAIN_CONTENT_ID} className="flex-1">
-        <Suspense fallback={<SearchHeader headingId={HEADING_ID} query="" />}>
-          <SearchContent searchParams={searchParams} />
-        </Suspense>
-      </main>
+      <Suspense fallback={<SearchHeader headingId={HEADING_ID} query="" />}>
+        <SearchContent searchParams={searchParams} />
+      </Suspense>
     </PageTransition>
   );
 }

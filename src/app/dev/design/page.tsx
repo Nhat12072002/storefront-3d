@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 
 import { PageTransition } from "@/components/motion/page-transition";
-import { MAIN_CONTENT_ID } from "@/components/ui/skip-link";
 
 import { ActionsSection } from "./_components/actions-section";
 import { ColourSection } from "./_components/colour-section";
@@ -31,22 +30,20 @@ export const metadata: Metadata = {
 export default function DesignSystemPage() {
   return (
     <PageTransition>
-      <main id={MAIN_CONTENT_ID} className="flex-1">
-        <DesignHero />
-        <PrinciplesSection />
-        <ColourSection />
-        <TypeSection />
-        <GridSection />
-        <ActionsSection />
-        <FormsSection />
-        <CommerceSection />
-        <OverlaysSection />
-        <MotionSection />
-        <DrawingSection />
-        <InkBand />
-        <NewsletterBand />
-        <TitleBlock />
-      </main>
+      <DesignHero />
+      <PrinciplesSection />
+      <ColourSection />
+      <TypeSection />
+      <GridSection />
+      <ActionsSection />
+      <FormsSection />
+      <CommerceSection />
+      <OverlaysSection />
+      <MotionSection />
+      <DrawingSection />
+      <InkBand />
+      <NewsletterBand />
+      <TitleBlock />
     </PageTransition>
   );
 }

@@ -7,7 +7,6 @@ import { ListingBody, ListingSkeleton } from "@/components/shop/listing-body";
 import { ListingHero } from "@/components/shop/listing-hero";
 import { collectionPictureId } from "@/components/shop/listing-pictures";
 import { summarizeListing, titleLines } from "@/components/shop/listing-summary";
-import { MAIN_CONTENT_ID } from "@/components/ui/skip-link";
 import { routes } from "@/config/routes";
 import { padFigure } from "@/lib/utils";
 import { getCollectionBySlug, getCollections } from "@/server/catalog";
@@ -74,11 +73,9 @@ async function CollectionContent({ params, searchParams }: CollectionPageProps) 
 export default function CollectionPage(props: CollectionPageProps) {
   return (
     <PageTransition>
-      <main id={MAIN_CONTENT_ID} className="flex-1">
-        <Suspense fallback={<ListingSkeleton />}>
-          <CollectionContent {...props} />
-        </Suspense>
-      </main>
+      <Suspense fallback={<ListingSkeleton />}>
+        <CollectionContent {...props} />
+      </Suspense>
     </PageTransition>
   );
 }
