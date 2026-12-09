@@ -72,14 +72,17 @@ export function CheckoutForm({ context, checkoutQuote, className }: CheckoutForm
   const errors = state.status === "error" ? state.fieldErrors : undefined;
   useFocusFirstProblem(formRef, messageRef, state);
 
+  const quoteFor = (next: ShippingDestination) => requestQuote({ destination: next, shippingMethodCode: selectedMethodCode });
+
   const repriceFor = (next: ShippingDestination) => {
     setDestination(next);
-    requestQuote({ destination: next, shippingMethodCode: selectedMethodCode });
+    quoteFor(next);
   };
 
   // The quote may be for another place than the address the form opens with (an estimate made in the cart).
+  // The form already shows that destination, so the mount effect only asks the server; it sets no state.
   const syncQuoteWithForm = useEffectEvent(() => {
-    if (!isQuotedFor(quote, destination)) repriceFor(destination);
+    if (!isQuotedFor(quote, destination)) quoteFor(destination);
   });
   useEffect(() => {
     syncQuoteWithForm();
