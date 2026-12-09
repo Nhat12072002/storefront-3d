@@ -14,7 +14,6 @@ import { AccountHeading } from "./account-heading";
 import { AddressCard } from "./address-card";
 import { AddressDialog } from "./address-dialog";
 import { AddressRemoveDialog } from "./address-remove-dialog";
-import { useCloseDialogsOnHide } from "./use-close-dialogs-on-hide";
 
 const OFFLINE_MESSAGE = "Check your connection and try again.";
 
@@ -94,9 +93,7 @@ export function AddressBook({ addresses, maxAddresses, labelMaxLength, newAddres
   // Removing an address or making it the default takes its button away with it.
   const { headingRef, focusHeading } = useHeadingFocus();
   const { setDefault, pendingId } = useSetDefault(focusHeading);
-  const hostRef = useRef<HTMLDivElement>(null);
   const fullNoteId = useId();
-  useCloseDialogsOnHide(hostRef);
 
   const isFull = addresses.length >= maxAddresses;
   const openEditor = (address: AddressDTO | null) =>
@@ -116,7 +113,7 @@ export function AddressBook({ addresses, maxAddresses, labelMaxLength, newAddres
   );
 
   return (
-    <div ref={hostRef}>
+    <div>
       {/* Phones read heading, lead, then the button; from md the button sits at the end of the heading. */}
       <div className="grid items-end gap-x-8 md:grid-cols-[minmax(0,1fr)_auto]">
         <AccountHeading
