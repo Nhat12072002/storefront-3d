@@ -25,34 +25,56 @@ function smootherstep(t: number): number {
   return t * t * t * (t * (t * 6 - 15) + 10);
 }
 
-/** Periodic value noise in [0, 1]; `x`, `y` in lattice units, repeating every `period` units. */
-export function valueNoise(x: number, y: number, period: number, seed: number): number {
+function lattice(x: number, y: number, periodX: number, periodY: number, seed: number): number {
   const x0 = Math.floor(x);
   const y0 = Math.floor(y);
   const fx = smootherstep(x - x0);
   const fy = smootherstep(y - y0);
-  const ax = wrap(x0, period);
-  const ay = wrap(y0, period);
-  const bx = wrap(x0 + 1, period);
-  const by = wrap(y0 + 1, period);
+  const ax = wrap(x0, periodX);
+  const ay = wrap(y0, periodY);
+  const bx = wrap(x0 + 1, periodX);
+  const by = wrap(y0 + 1, periodY);
   const top = hash2(ax, ay, seed) + (hash2(bx, ay, seed) - hash2(ax, ay, seed)) * fx;
   const bottom = hash2(ax, by, seed) + (hash2(bx, by, seed) - hash2(ax, by, seed)) * fx;
   return top + (bottom - top) * fy;
 }
 
-/** Fractal sum of periodic value noise, normalised to [0, 1]. */
-export function fbm(x: number, y: number, period: number, octaves: number, seed: number): number {
+function fractal(x: number, y: number, periodX: number, periodY: number, octaves: number, seed: number): number {
   let sum = 0;
   let amplitude = 1;
   let total = 0;
   let frequency = 1;
   for (let octave = 0; octave < octaves; octave += 1) {
-    sum += valueNoise(x * frequency, y * frequency, period * frequency, seed + octave * 31) * amplitude;
+    sum += lattice(x * frequency, y * frequency, periodX * frequency, periodY * frequency, seed + octave * 31) * amplitude;
     total += amplitude;
     amplitude *= 0.5;
     frequency *= 2;
   }
   return sum / total;
+}
+
+/** Periodic value noise in [0, 1]; `x`, `y` in lattice units, repeating every `period` units. */
+export function valueNoise(x: number, y: number, period: number, seed: number): number {
+  return lattice(x, y, period, period, seed);
+}
+
+/** Fractal sum of periodic value noise, normalised to [0, 1]. */
+export function fbm(x: number, y: number, period: number, octaves: number, seed: number): number {
+  return fractal(x, y, period, period, octaves, seed);
+}
+
+/**
+ * Value noise over one texture tile (`u`, `v` in [0, 1)) with `cellsU` × `cellsV` lattice
+ * cells. Stretched patterns (grain, brushing) need different counts per axis: with one shared
+ * period, noise sampled at `u * a, v * b` either seams at the tile edge or repeats every few rows.
+ */
+export function tileNoise(u: number, v: number, cellsU: number, cellsV: number, seed: number): number {
+  return lattice(u * cellsU, v * cellsV, cellsU, cellsV, seed);
+}
+
+/** Fractal sum of {@link tileNoise}, normalised to [0, 1]; each octave doubles the cells. */
+export function tileFbm(u: number, v: number, cellsU: number, cellsV: number, octaves: number, seed: number): number {
+  return fractal(u * cellsU, v * cellsV, cellsU, cellsV, octaves, seed);
 }
 
 /**
