@@ -23,7 +23,7 @@ export const routes = {
 
   // Account
   signIn: (next?: string) => (next ? `/account/sign-in?next=${encodeURIComponent(next)}` : "/account/sign-in"),
-  signUp: () => "/account/sign-up",
+  signUp: (next?: string) => (next ? `/account/sign-up?next=${encodeURIComponent(next)}` : "/account/sign-up"),
   forgotPassword: () => "/account/forgot-password",
   resetPassword: (token: string) => `/account/reset-password?token=${encodeURIComponent(token)}`,
   account: () => "/account",
