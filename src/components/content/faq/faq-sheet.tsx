@@ -8,6 +8,8 @@ import { padFigure } from "@/lib/utils";
 
 import { SectionIndex } from "../section-index";
 
+import { OpenLinkedQuestion } from "./open-linked-question";
+
 export const FAQ_HEADING_ID = "faq-title";
 
 function AnswerPart({ part }: { part: FaqAnswerPart }) {
@@ -70,7 +72,8 @@ function FaqGroupSection({ group, index }: { group: FaqGroup; index: number }) {
 
 /**
  * The questions page: the title with the number of answers, then the groups as accordions beside
- * an index that follows the reading (sticky on wide screens). Each question is an anchor.
+ * an index that follows the reading (sticky on wide screens). Each question is an anchor, and a
+ * link to one opens it (OpenLinkedQuestion).
  */
 export function FaqSheet({ groups }: { groups: readonly FaqGroup[] }) {
   const total = countFaqEntries(groups);
@@ -115,6 +118,7 @@ export function FaqSheet({ groups }: { groups: readonly FaqGroup[] }) {
             {groups.map((group, index) => (
               <FaqGroupSection key={group.id} group={group} index={index} />
             ))}
+            <OpenLinkedQuestion />
           </div>
         </Grid>
       </Container>

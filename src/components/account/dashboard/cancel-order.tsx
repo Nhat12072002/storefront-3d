@@ -9,7 +9,6 @@ import { Dialog } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast-store";
 import { cn } from "@/lib/utils";
 
-import { useCloseDialogsOnHide } from "./use-close-dialogs-on-hide";
 
 const OFFLINE_MESSAGE = "The order could not be cancelled. Check your connection and try again.";
 
@@ -30,8 +29,6 @@ export function CancelOrder({ orderNumber, paymentNote, className }: CancelOrder
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const keepRef = useRef<HTMLButtonElement>(null);
-  const hostRef = useRef<HTMLDivElement>(null);
-  useCloseDialogsOnHide(hostRef);
 
   const open = () => {
     setError(null);
@@ -57,7 +54,6 @@ export function CancelOrder({ orderNumber, paymentNote, className }: CancelOrder
 
   return (
     <div
-      ref={hostRef}
       className={cn(
         "flex flex-col items-start gap-4 border-t border-line pt-5 sm:flex-row sm:items-center sm:justify-between sm:gap-8",
         className,
