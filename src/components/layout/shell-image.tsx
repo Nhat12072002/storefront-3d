@@ -16,7 +16,7 @@ type LoadState = "loading" | "loaded" | "failed";
  * its box shows instead of a broken-image icon. Pictures fade in once decoded. Only use it for pictures
  * that appear after an interaction (menus, overlays): before hydration they are transparent.
  */
-export function ShellImage({ className, onLoad, onError, ...props }: ImageProps) {
+export function ShellImage({ alt, className, onLoad, onError, ...props }: ImageProps) {
   const [state, setState] = useState<LoadState>("loading");
 
   const handleLoad = (event: SyntheticEvent<HTMLImageElement>) => {
@@ -32,6 +32,8 @@ export function ShellImage({ className, onLoad, onError, ...props }: ImageProps)
   return (
     <Image
       {...props}
+      // Named here, not only spread: the alt-text lint rule reads the element's own attributes.
+      alt={alt}
       data-state={state}
       onLoad={handleLoad}
       onError={handleError}
