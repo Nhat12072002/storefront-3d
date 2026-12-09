@@ -360,6 +360,17 @@
     outline: none;
   }
 
+  /*
+   * A control that focus scrolls into view (the first invalid field after a refused submit, Shift+Tab up
+   * the page) stops with its label in sight: the html scroll-padding clears the sticky header, and this
+   * margin clears the Field label above the control (one text-small line and a 0.5rem gap) plus 1.5rem.
+   */
+  input,
+  select,
+  textarea {
+    scroll-margin-top: calc(var(--text-small) * var(--text-small--line-height) + 2rem);
+  }
+
   ::selection {
     background-color: var(--color-blueprint);
     color: var(--color-paper);

@@ -74,3 +74,8 @@ export function assertNever(value: never, message = "Unexpected value"): never {
 export function isDefined<T>(value: T | null | undefined): value is T {
   return value !== null && value !== undefined;
 }
+
+/** A count or a position as the drawings print it: at least two digits, so 5 becomes "05". */
+export function padFigure(value: number): string {
+  return String(value).padStart(2, "0");
+}

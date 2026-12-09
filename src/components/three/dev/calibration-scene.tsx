@@ -1,6 +1,6 @@
 "use client";
 
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Canvas, useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import { NeutralToneMapping, PCFShadowMap, PerspectiveCamera, SRGBColorSpace, Vector3, type MeshPhysicalMaterial } from "three";
 
@@ -89,8 +89,6 @@ function sampleTiles(canvas: HTMLCanvasElement, points: ReadonlyArray<readonly [
 }
 
 function CalibrationContent() {
-  const camera = useThree((state) => state.camera);
-  const gl = useThree((state) => state.gl);
   const rigYaw = useRef(0);
   const preset = resolveViewPreset("hero");
   const frames = useRef(0);
@@ -109,7 +107,9 @@ function CalibrationContent() {
     materials.forEach(disposeFinishMaterial);
   }, [geometry, materials]);
 
-  useFrame(() => {
+  // The camera is aimed from the frame state, where R3F hands it over to be changed; a camera read
+  // with useThree belongs to render and must stay untouched.
+  useFrame(({ camera, gl }) => {
     if (!(camera instanceof PerspectiveCamera)) return;
     rigYaw.current = (preset.azimuth * Math.PI) / 180;
     camera.fov = preset.fov;

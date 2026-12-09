@@ -32,6 +32,8 @@ export interface AnnotationProps {
    * `@container` on the picture) keep a label clear of the drawing at every width.
    */
   leaderClassName?: string;
+  /** Sets the label on a small plate of the current ground, so it reads over a dark part of a picture. */
+  isLabelBoxed?: boolean;
   className?: string;
 }
 
@@ -49,6 +51,7 @@ export function Annotation({
   reveal = "scroll",
   delay = 0,
   leaderClassName,
+  isLabelBoxed = false,
   className,
 }: AnnotationProps) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -83,7 +86,13 @@ export function Annotation({
           leaderClassName ?? DEFAULT_LEADER_CLASSES,
         )}
       />
-      <span className={cn("annotation-label flex flex-col whitespace-nowrap", isLeft ? "pr-2 text-right" : "pl-2")}>
+      <span
+        className={cn(
+          "annotation-label flex flex-col whitespace-nowrap",
+          isLeft && "text-right",
+          isLabelBoxed ? "bg-ground px-2.5 py-1.5" : isLeft ? "pr-2" : "pl-2",
+        )}
+      >
         <span className="type-label">{label}</span>
         {detail ? <span className="type-label text-fg-muted">{detail}</span> : null}
       </span>

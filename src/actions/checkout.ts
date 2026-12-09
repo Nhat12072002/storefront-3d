@@ -1,11 +1,12 @@
 "use server";
 
 import { refresh, updateTag } from "next/cache";
-import { redirect } from "next/navigation";
+import { RedirectType, redirect } from "next/navigation";
 
 import { getCurrentUser } from "@/lib/auth";
 import { toFieldErrors } from "@/lib/validation/address";
 import { placeOrderSchema, readPlaceOrderForm } from "@/lib/validation/checkout";
+import { CHECK_FIELDS_MESSAGE } from "@/lib/validation/messages";
 import { CacheTags, productTags } from "@/server/cache-tags";
 import { placeOrder } from "@/server/checkout";
 import type { FormState } from "@/types/action";
@@ -27,7 +28,7 @@ export async function placeOrderAction(
   const parsed = placeOrderSchema.safeParse(input);
   if (!parsed.success) {
     const fieldErrors = toFieldErrors(parsed.error);
-    return { status: "error", message: "Check the highlighted fields and try again.", fieldErrors, values };
+    return { status: "error", message: CHECK_FIELDS_MESSAGE, fieldErrors, values };
   }
 
   // Actions are public endpoints: the session is read here, whatever the page showed.
@@ -42,5 +43,8 @@ export async function placeOrderAction(
   const { outcome, productSlugs } = result.data;
   updateTag(CacheTags.orders);
   for (const slug of productSlugs) productTags(slug).forEach((tag) => updateTag(tag));
-  redirect(outcome.kind === "confirmed" ? outcome.confirmationPath : outcome.redirectUrl);
+  // The confirmation replaces the spent checkout, whose cart is gone, so Back does not reopen it.
+  if (outcome.kind === "confirmed") redirect(outcome.confirmationPath, RedirectType.replace);
+  // The hosted payment page is pushed: Back from it returns to the checkout, as its cancel link does.
+  redirect(outcome.redirectUrl, RedirectType.push);
 }

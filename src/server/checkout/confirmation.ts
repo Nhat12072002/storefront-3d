@@ -4,7 +4,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 import { cookies } from "next/headers";
 
-import { baseCookieOptions } from "@/lib/cookies";
+import { COOKIE_MAX_AGE, baseCookieOptions } from "@/lib/cookies";
 
 /**
  * Proof that this browser placed an order, so the confirmation page can show a guest's order without
@@ -13,8 +13,6 @@ import { baseCookieOptions } from "@/lib/cookies";
  */
 export const ORDER_CONFIRMATION_COOKIE = "sotto_order_confirmation";
 
-/** Long enough to come back from a hosted payment page and reload the confirmation, short enough to expire. */
-const CONFIRMATION_MAX_AGE_SECONDS = 24 * 60 * 60;
 const MIN_SECRET_LENGTH = 32;
 const SIGNATURE_PURPOSE = "order-confirmation";
 const VALUE_SEPARATOR = ".";
@@ -45,7 +43,7 @@ function sign(orderNumber: string): string {
 export async function rememberPlacedOrder(orderNumber: string): Promise<void> {
   const cookieStore = await cookies();
   const value = `${orderNumber}${VALUE_SEPARATOR}${sign(orderNumber)}`;
-  cookieStore.set(ORDER_CONFIRMATION_COOKIE, value, baseCookieOptions(CONFIRMATION_MAX_AGE_SECONDS));
+  cookieStore.set(ORDER_CONFIRMATION_COOKIE, value, baseCookieOptions(COOKIE_MAX_AGE.orderConfirmation));
 }
 
 /** True when this browser placed `orderNumber` (a valid, unexpired confirmation cookie names it). */

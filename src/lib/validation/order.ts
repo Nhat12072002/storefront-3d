@@ -8,7 +8,7 @@ import { STORE } from "@/config/store";
 import { isOrderNumber, normalizeOrderNumber } from "@/domain/orders";
 import { FulfillmentStatus, OrderStatus } from "@/generated/prisma/enums";
 
-import { checkoutEmailSchema } from "./checkout";
+import { emailAddressSchema } from "./email";
 
 const ORDER_NUMBER_MESSAGE = `Enter the order number from your confirmation email, for example ${STORE.orderNumberPrefix}-7K4P2Q`;
 const CARRIER_MAX_LENGTH = 60;
@@ -24,7 +24,7 @@ export const orderNumberSchema = z
 
 export const trackOrderSchema = z.object({
   orderNumber: orderNumberSchema,
-  email: checkoutEmailSchema,
+  email: emailAddressSchema,
 });
 export type TrackOrderInput = z.infer<typeof trackOrderSchema>;
 

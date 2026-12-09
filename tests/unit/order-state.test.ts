@@ -65,7 +65,6 @@ const TYPICAL_FULFILLMENT: Record<OrderStatus, FulfillmentStatus> = {
   REFUNDED: "UNFULFILLED",
 };
 
-const PLACED_AT = new Date("2026-12-01T09:00:00Z");
 const PAID_AT = new Date("2026-12-01T09:01:00Z");
 const NOW = new Date("2026-12-08T12:00:00Z");
 

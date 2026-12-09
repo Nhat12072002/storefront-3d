@@ -8,12 +8,15 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-/** Development-only board of swatch tiles used to tune the studio lighting (see docs/3D-ASSETS.md). */
+/**
+ * Development-only board of swatch tiles used to tune the studio lighting (see docs/3D-ASSETS.md).
+ * It renders inside the dev layout's <main>.
+ */
 export default function CalibrationPage() {
   if (process.env.NODE_ENV === "production") notFound();
   return (
-    <main className="bg-stone p-0">
+    <div className="bg-stone p-0">
       <CalibrationClient />
-    </main>
+    </div>
   );
 }
