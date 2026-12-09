@@ -10,24 +10,17 @@
 import { z } from "zod";
 
 import { addressSchema, phoneSchema } from "./address";
+import { emailAddressSchema } from "./email";
 
 export const PASSWORD_MIN_LENGTH = 10;
 export const PASSWORD_MAX_LENGTH = 128;
 export const NAME_MAX_LENGTH = 60;
 export const ADDRESS_LABEL_MAX_LENGTH = 40;
-const EMAIL_MAX_LENGTH = 254;
 const ID_MAX_LENGTH = 64;
 /** Reset tokens are 43 characters; anything far longer is junk and is not sent to the database. */
 const TOKEN_MAX_LENGTH = 128;
 
 export const RESET_LINK_INVALID_MESSAGE = "This reset link is no longer valid. Ask for a new one.";
-
-/** Stored lowercase (see prisma/schema.prisma), so "Mira@Example.com" finds its account. */
-export const accountEmailSchema = z
-  .string({ error: "Enter your email address" })
-  .trim()
-  .toLowerCase()
-  .pipe(z.email("Enter a valid email address").max(EMAIL_MAX_LENGTH, "Enter a valid email address"));
 
 const newPasswordSchema = z
   .string({ error: "Choose a password" })
@@ -51,20 +44,20 @@ const optionalPhoneSchema = z
   .transform((value) => (value ? value : null));
 
 export const signInSchema = z.object({
-  email: accountEmailSchema,
+  email: emailAddressSchema,
   password: existingPasswordSchema("Enter your password"),
 });
 
 export const signUpSchema = z.object({
   firstName: nameSchema("first name"),
   lastName: nameSchema("last name"),
-  email: accountEmailSchema,
+  email: emailAddressSchema,
   password: newPasswordSchema,
   marketingOptIn: z.boolean(),
 });
 export type SignUpInput = z.infer<typeof signUpSchema>;
 
-export const forgotPasswordSchema = z.object({ email: accountEmailSchema });
+export const forgotPasswordSchema = z.object({ email: emailAddressSchema });
 
 export const resetPasswordSchema = z.object({
   token: z.string().min(1, RESET_LINK_INVALID_MESSAGE).max(TOKEN_MAX_LENGTH, RESET_LINK_INVALID_MESSAGE),

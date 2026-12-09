@@ -2,6 +2,7 @@
 
 import { toFieldErrors } from "@/lib/validation/address";
 import { contactMessageSchema, type EngagementFormState } from "@/lib/validation/engagement";
+import { CHECK_FIELDS_MESSAGE } from "@/lib/validation/messages";
 import {
   CONTACT_CONFIRMATION,
   CONTACT_RATE_LIMIT,
@@ -43,7 +44,7 @@ export async function submitContactMessageAction(
     return {
       status: "error",
       code: "VALIDATION",
-      message: "Check the highlighted fields and try again.",
+      message: CHECK_FIELDS_MESSAGE,
       fieldErrors: toFieldErrors(parsed.error),
       values,
     };

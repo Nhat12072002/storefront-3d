@@ -7,6 +7,8 @@ import { z } from "zod";
 import { STORE } from "@/config/store";
 import type { ActionErrorCode, FormState } from "@/types/action";
 
+import { emailAddressSchema } from "./email";
+
 /**
  * Name of the honeypot input both forms carry. People never see it (it is visually hidden and out
  * of the tab order); bots that fill every field give themselves away.
@@ -30,8 +32,6 @@ export const CONTACT_NAME_MAX_LENGTH = 80;
 export const CONTACT_MESSAGE_MIN_LENGTH = 10;
 export const CONTACT_MESSAGE_MAX_LENGTH = 2000;
 
-/** Longest address the email standards allow. */
-const EMAIL_MAX_LENGTH = 254;
 const ORDER_NUMBER_MAX_LENGTH = 24;
 const ORDER_NUMBER_PATTERN = /^[A-Za-z0-9-]+$/;
 const ORDER_NUMBER_MESSAGE = `Enter the order number from your confirmation email, for example ${STORE.orderNumberPrefix}-7K4P2Q`;
@@ -39,15 +39,11 @@ const WHITESPACE_RUN = /\s+/g;
 
 const CONTACT_TOPIC_VALUES = CONTACT_TOPICS.map((topic) => topic.value);
 
-/** Addresses are stored lowercase (see prisma/schema.prisma), so they are lowercased before validation. */
-export const emailSchema = z
-  .string()
-  .trim()
-  .toLowerCase()
-  .pipe(z.email("Enter a valid email address").max(EMAIL_MAX_LENGTH, "Enter a valid email address"));
+/** The shared email rule (src/lib/validation/email.ts), under the name the seed script imports. */
+export const emailSchema = emailAddressSchema;
 
 export const newsletterSchema = z.object({
-  email: emailSchema,
+  email: emailAddressSchema,
   // The source is a hidden field; an unknown value is not the visitor's mistake, so it is dropped.
   source: z.enum(NEWSLETTER_SOURCES).nullable().catch(null),
 });
@@ -63,7 +59,7 @@ export const contactMessageSchema = z.object({
         .min(CONTACT_NAME_MIN_LENGTH, "Enter your name")
         .max(CONTACT_NAME_MAX_LENGTH, `Keep your name to ${CONTACT_NAME_MAX_LENGTH} characters or fewer`),
     ),
-  email: emailSchema,
+  email: emailAddressSchema,
   topic: z.enum(CONTACT_TOPIC_VALUES, "Choose a topic"),
   // Optional: an empty field, null and undefined all mean "no order number".
   orderNumber: z

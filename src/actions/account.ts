@@ -18,6 +18,7 @@ import {
   type DefaultAddressInput,
 } from "@/lib/validation/account";
 import { toFieldErrors } from "@/lib/validation/address";
+import { CHECK_FIELDS_MESSAGE } from "@/lib/validation/messages";
 import {
   changePassword,
   deleteAddress,
@@ -36,7 +37,6 @@ import { fail, type ActionResult, type FormState } from "@/types/action";
  * session user (`sessionUserTag`) behind the header greeting.
  */
 
-const CHECK_FIELDS_MESSAGE = "Check the fields marked below.";
 const SIGNED_OUT_MESSAGE = "Your session has ended. Sign in again to continue.";
 
 function signedOut<TData>(values?: Record<string, string>): FormState<TData> {
