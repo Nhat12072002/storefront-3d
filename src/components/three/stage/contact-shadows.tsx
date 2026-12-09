@@ -3,14 +3,17 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import {
+  Box3,
   Color,
   Group,
+  InstancedMesh,
   Mesh,
-  MeshBasicMaterial,
   MeshDepthMaterial,
   OrthographicCamera,
   PlaneGeometry,
   ShaderMaterial,
+  Vector2,
+  Vector4,
   WebGLRenderTarget,
   type Scene,
   type WebGLRenderer,
@@ -18,67 +21,126 @@ import {
 import { HorizontalBlurShader } from "three/examples/jsm/shaders/HorizontalBlurShader.js";
 import { VerticalBlurShader } from "three/examples/jsm/shaders/VerticalBlurShader.js";
 
+import { SHADOW_TAIL_CUTOFF, shadowBlurStep, shadowHeight, shadowReach, STUDIO_SHADOW_LAYERS, type ShadowLayer } from "./shadow-extent";
 import { useStage } from "./stage-context";
 
 /**
  * Soft contact shadows on an invisible ground (y = 0), rendered from below as a blurred depth
  * map. Two layers read like studio photography: a tight, dark core where the product touches the
- * table and a wide, faint penumbra. The planes are transparent, so on a transparent canvas the
- * shadow is baked into the alpha channel of the image.
+ * table and a wide, faint penumbra (STUDIO_SHADOW_LAYERS). The planes are transparent, so on a
+ * transparent canvas the shadow is baked into the alpha channel of the image.
+ *
+ * The shadow always fades out into nothing, never into an edge:
+ * - the planes are fitted around the footprint of whatever casts shadow, with room for the whole
+ *   penumbra, every time the shadows render (an exploding model takes its shadow along);
+ * - the faintest stretch of the blur's tail fades to zero (SHADOW_TAIL_CUTOFF), so the shadow
+ *   ends at a known distance from the footprint (shadow-extent.ts), which the framing keeps in frame;
+ * - a band along the edges of each plane, and on request along the edges of the frame
+ *   (`frameFade`), clears whatever might still reach them.
  *
  * Shadows re-render only when the stage reports movement (`requestShadowUpdate`), not on camera
  * moves, because they do not depend on the camera.
  */
 
-export interface ShadowLayer {
-  /** Height above the ground that still casts shadow, metres. */
-  far: number;
-  /** Blur in texels of a 256 px map. */
-  blur: number;
-  opacity: number;
-}
-
-export const STUDIO_SHADOW_LAYERS: readonly ShadowLayer[] = [
-  { far: 0.035, blur: 1.4, opacity: 0.75 },
-  { far: 0.22, blur: 5.5, opacity: 0.42 },
-];
-
 interface LayerResources {
+  layer: ShadowLayer;
   target: WebGLRenderTarget;
   blurTarget: WebGLRenderTarget;
   camera: OrthographicCamera;
-  mesh: Mesh<PlaneGeometry, MeshBasicMaterial>;
-  layer: ShadowLayer;
+  mesh: Mesh<PlaneGeometry, ShaderMaterial>;
 }
 
 const SHADOW_COLOR = new Color("#0b0a09");
+/** Width of the band along a plane's edges that fades to zero, as a share of the shadow's reach. */
+const PLANE_EDGE_BAND = 0.25;
+/** Share of a frame-fade band, nearest the edge, where the shadow is fully clear. */
+const FRAME_CLEAR = 0.4;
+/** The second blur pass runs at this share of the first one's step (smooths the first's taps). */
+const SECOND_PASS = 0.4;
 
+/** No fade toward the frame's edges. Shared: never mutate it. */
+export const NO_FRAME_FADE = new Vector4(0, 0, 0, 0);
+
+const PLANE_VERTEX_SHADER = /* glsl */ `
+varying vec2 vUv;
+varying vec4 vClip;
+
+void main() {
+  vUv = uv;
+  vClip = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
+  gl_Position = vClip;
+}
+`;
+
+const PLANE_FRAGMENT_SHADER = /* glsl */ `
+uniform sampler2D map;
+uniform vec3 color;
+uniform float strength;
+uniform float cutoff;
+uniform vec2 planeSize;
+uniform float edgeBand;
+uniform vec4 frameFade;
+varying vec2 vUv;
+varying vec4 vClip;
+
+float edgeFade( float distanceToEdge, float band ) {
+  return band > 0.0 ? smoothstep( band * ${FRAME_CLEAR.toFixed(2)}, band, distanceToEdge ) : 1.0;
+}
+
+void main() {
+  float shade = texture2D( map, vUv ).a;
+  // The faintest stretch of the blur's tail fades to nothing: the shadow ends at a known reach.
+  shade *= smoothstep( cutoff, 2.0 * cutoff, shade );
+  // Nothing reaches the edges of the plane (metres from them).
+  vec2 inside = min( vUv, 1.0 - vUv ) * planeSize;
+  shade *= smoothstep( 0.0, edgeBand, inside.x ) * smoothstep( 0.0, edgeBand, inside.y );
+  // Nor, on request, the edges of the frame: top, right, bottom, left.
+  vec2 ndc = vClip.xy / vClip.w;
+  shade *= edgeFade( 1.0 - ndc.y, frameFade.x ) * edgeFade( 1.0 - ndc.x, frameFade.y );
+  shade *= edgeFade( 1.0 + ndc.y, frameFade.z ) * edgeFade( 1.0 + ndc.x, frameFade.w );
+  gl_FragColor = vec4( color, shade * strength );
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+/** Renders height as alpha: 1 on the ground, 0 at the layer's `far` (the camera looks up). */
 function createDepthMaterial(): MeshDepthMaterial {
   const material = new MeshDepthMaterial();
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.shadowColor = { value: SHADOW_COLOR };
-    shader.fragmentShader = shader.fragmentShader
-      .replace("void main() {", "uniform vec3 shadowColor;\nvoid main() {")
-      .replace("vec4( vec3( 1.0 - fragCoordZ ), opacity );", "vec4( shadowColor, ( 1.0 - fragCoordZ ) );");
+    shader.fragmentShader = shader.fragmentShader.replace("vec4( vec3( 1.0 - fragCoordZ ), opacity );", "vec4( vec3( 0.0 ), 1.0 - fragCoordZ );");
   };
   return material;
 }
 
-function createLayer(layer: ShadowLayer, width: number, depth: number, resolution: number): LayerResources {
+function createLayer(layer: ShadowLayer, resolution: number, geometry: PlaneGeometry): LayerResources {
   const target = new WebGLRenderTarget(resolution, resolution);
   const blurTarget = new WebGLRenderTarget(resolution, resolution);
   target.texture.generateMipmaps = false;
   blurTarget.texture.generateMipmaps = false;
-  const camera = new OrthographicCamera(-width / 2, width / 2, depth / 2, -depth / 2, 0, layer.far);
-  // Looks straight up from the ground plane.
+  // Sized and placed on every render (placeLayers); looks straight up from the ground plane.
+  const camera = new OrthographicCamera(-0.5, 0.5, 0.5, -0.5, 0, layer.far);
   camera.rotation.x = Math.PI / 2;
-  const geometry = new PlaneGeometry(width, depth).rotateX(-Math.PI / 2);
-  const material = new MeshBasicMaterial({ map: target.texture, transparent: true, opacity: layer.opacity, depthWrite: false });
+  const material = new ShaderMaterial({
+    uniforms: {
+      map: { value: target.texture },
+      color: { value: SHADOW_COLOR },
+      strength: { value: layer.opacity },
+      cutoff: { value: SHADOW_TAIL_CUTOFF },
+      planeSize: { value: new Vector2(1, 1) },
+      edgeBand: { value: 1 },
+      frameFade: { value: NO_FRAME_FADE },
+    },
+    vertexShader: PLANE_VERTEX_SHADER,
+    fragmentShader: PLANE_FRAGMENT_SHADER,
+    transparent: true,
+    depthWrite: false,
+  });
   const mesh = new Mesh(geometry, material);
-  mesh.scale.set(1, 1, -1);
   mesh.renderOrder = -1;
+  mesh.visible = false;
   mesh.userData.excludeFromFit = true;
-  return { target, blurTarget, camera, mesh, layer };
+  return { layer, target, blurTarget, camera, mesh };
 }
 
 /** Full-screen quad and camera for the separable blur passes (UVs map 1:1 to the target). */
@@ -100,79 +162,166 @@ function createBlurPass(): BlurPass {
   return { quad, camera: new OrthographicCamera(-1, 1, 1, -1, 0, 1), horizontal, vertical };
 }
 
-function blur(gl: WebGLRenderer, layer: LayerResources, pass: BlurPass, amount: number) {
+/** One separable blur, `stepU` and `stepV` in texture coordinates per tap. */
+function blur(gl: WebGLRenderer, layer: LayerResources, pass: BlurPass, stepU: number, stepV: number) {
   pass.quad.material = pass.horizontal;
   pass.horizontal.uniforms.tDiffuse.value = layer.target.texture;
-  pass.horizontal.uniforms.h.value = amount / 256;
+  pass.horizontal.uniforms.h.value = stepU;
   gl.setRenderTarget(layer.blurTarget);
   gl.render(pass.quad, pass.camera);
   pass.quad.material = pass.vertical;
   pass.vertical.uniforms.tDiffuse.value = layer.blurTarget.texture;
-  pass.vertical.uniforms.v.value = amount / 256;
+  pass.vertical.uniforms.v.value = stepV;
   gl.setRenderTarget(layer.target);
   gl.render(pass.quad, pass.camera);
 }
 
+interface ShadowResources {
+  layers: LayerResources[];
+  group: Group;
+  geometry: PlaneGeometry;
+  blurPass: BlurPass;
+  depthMaterial: MeshDepthMaterial;
+  /** Highest point that still casts shadow. */
+  ceiling: number;
+}
+
+function createResources(layers: readonly ShadowLayer[], resolution: number): ShadowResources {
+  // A unit plane in XZ; the meshes scale it (z mirrored, so texture v runs along +Z like the camera's up).
+  const geometry = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const created = layers.map((layer) => createLayer(layer, resolution, geometry));
+  const group = new Group();
+  created.forEach((layer) => group.add(layer.mesh, layer.camera));
+  return { layers: created, group, geometry, blurPass: createBlurPass(), depthMaterial: createDepthMaterial(), ceiling: shadowHeight(layers) };
+}
+
+function disposeResources(resources: ShadowResources) {
+  for (const layer of resources.layers) {
+    layer.target.dispose();
+    layer.blurTarget.dispose();
+    layer.mesh.material.dispose();
+  }
+  resources.geometry.dispose();
+  resources.blurPass.quad.geometry.dispose();
+  resources.blurPass.horizontal.dispose();
+  resources.blurPass.vertical.dispose();
+  resources.depthMaterial.dispose();
+}
+
+const meshBox = new Box3();
+
+/** World-space box around every visible mesh low enough to cast shadow (the shadow planes aside). */
+function measureFootprint(scene: Scene, ceiling: number, out: Box3): Box3 {
+  out.makeEmpty();
+  scene.traverseVisible((object) => {
+    if (!(object instanceof Mesh) || object.userData.excludeFromFit) return;
+    if (object instanceof InstancedMesh) {
+      if (object.boundingBox === null) object.computeBoundingBox();
+      if (object.boundingBox) meshBox.copy(object.boundingBox);
+    } else {
+      if (object.geometry.boundingBox === null) object.geometry.computeBoundingBox();
+      if (object.geometry.boundingBox) meshBox.copy(object.geometry.boundingBox);
+    }
+    meshBox.applyMatrix4(object.matrixWorld);
+    if (!meshBox.isEmpty() && meshBox.min.y <= ceiling) out.union(meshBox);
+  });
+  return out;
+}
+
+/**
+ * Fits the shadow cameras and planes around the footprint, with the shadow's reach and the fading
+ * band beyond it on every side. Returns the plane's size (metres along x and z).
+ */
+function placeLayers(layers: LayerResources[], footprint: Box3, radius: number): { width: number; depth: number } {
+  const reach = shadowReach(radius, layers.map((resource) => resource.layer));
+  const band = reach * PLANE_EDGE_BAND;
+  const width = footprint.max.x - footprint.min.x + (reach + band) * 2;
+  const depth = footprint.max.z - footprint.min.z + (reach + band) * 2;
+  const x = (footprint.min.x + footprint.max.x) / 2;
+  const z = (footprint.min.z + footprint.max.z) / 2;
+  for (const { camera, mesh } of layers) {
+    camera.left = -width / 2;
+    camera.right = width / 2;
+    camera.top = depth / 2;
+    camera.bottom = -depth / 2;
+    camera.position.set(x, 0, z);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    mesh.position.set(x, 0, z);
+    mesh.scale.set(width, 1, -depth);
+    mesh.material.uniforms.planeSize.value.set(width, depth);
+    mesh.material.uniforms.edgeBand.value = band;
+  }
+  return { width, depth };
+}
+
 export interface ContactShadowsProps {
-  /** Ground area covered by the shadow map, metres (x by z). */
-  width: number;
-  depth: number;
+  /** Radius of everything on the stage, metres: sets how soft the shadow is and how far it reaches. */
+  radius: number;
+  /** Resolution of each layer's shadow map. */
   resolution?: number;
   layers?: readonly ShadowLayer[];
+  /**
+   * Fade toward the edges of the frame, for each edge (x top, y right, z bottom, w left): the width
+   * of the band, in normalised device units from that edge (2 spans the frame), over which the
+   * shadow fades out; it is fully clear in the outer 40% of the band. 0 leaves an edge alone.
+   * Read every frame (the object may be changed in place).
+   */
+  frameFade?: Vector4;
 }
 
 const DEFAULT_RESOLUTION = 1024;
 
-export function ContactShadows({ width, depth, resolution = DEFAULT_RESOLUTION, layers = STUDIO_SHADOW_LAYERS }: ContactShadowsProps) {
+export function ContactShadows({ radius, resolution = DEFAULT_RESOLUTION, layers = STUDIO_SHADOW_LAYERS, frameFade = NO_FRAME_FADE }: ContactShadowsProps) {
   const gl = useThree((state) => state.gl);
   const scene = useThree((state) => state.scene);
+  const invalidate = useThree((state) => state.invalidate);
   const { shadowEpoch, deterministic } = useStage();
   const renderedEpoch = useRef(-1);
+  const resources = useMemo(() => createResources(layers, resolution), [layers, resolution]);
 
-  const resources = useMemo(() => {
-    const created = layers.map((layer) => createLayer(layer, width, depth, resolution));
-    const group = new Group();
-    created.forEach((layer) => group.add(layer.mesh, layer.camera));
-    return { layers: created, group, blurPass: createBlurPass(), depthMaterial: createDepthMaterial() };
-  }, [layers, width, depth, resolution]);
+  useEffect(() => () => disposeResources(resources), [resources]);
 
+  // New maps, or a new stage size (softness and reach follow it): render the shadows again.
   useEffect(() => {
     renderedEpoch.current = -1;
-    return () => {
-      for (const layer of resources.layers) {
-        layer.target.dispose();
-        layer.blurTarget.dispose();
-        layer.mesh.geometry.dispose();
-        layer.mesh.material.dispose();
-      }
-      resources.blurPass.quad.geometry.dispose();
-      resources.blurPass.horizontal.dispose();
-      resources.blurPass.vertical.dispose();
-      resources.depthMaterial.dispose();
-    };
-  }, [resources]);
+    invalidate();
+  }, [resources, radius, invalidate]);
 
   useFrame(() => {
+    applyFrameFade(resources, frameFade);
     if (!deterministic && renderedEpoch.current === shadowEpoch.current) return;
     renderedEpoch.current = shadowEpoch.current;
-    renderShadows(gl, scene, resources);
+    renderShadows(gl, scene, resources, radius);
   });
 
   return <primitive object={resources.group} />;
 }
 
-const scratchColor = new Color();
+function applyFrameFade(resources: ShadowResources, frameFade: Vector4) {
+  for (const layer of resources.layers) layer.mesh.material.uniforms.frameFade.value = frameFade;
+}
 
-function renderShadows(
-  gl: WebGLRenderer,
-  scene: Scene,
-  resources: { layers: LayerResources[]; blurPass: BlurPass; depthMaterial: MeshDepthMaterial },
-) {
+const scratchColor = new Color();
+const scratchFootprint = new Box3();
+
+function renderShadows(gl: WebGLRenderer, scene: Scene, resources: ShadowResources, radius: number) {
+  scene.updateMatrixWorld();
+  const footprint = measureFootprint(scene, resources.ceiling, scratchFootprint);
+  if (footprint.isEmpty()) {
+    resources.layers.forEach((layer) => (layer.mesh.visible = false));
+    return;
+  }
+  const { width, depth } = placeLayers(resources.layers, footprint, radius);
+
   const background = scene.background;
   const override = scene.overrideMaterial;
   const previousTarget = gl.getRenderTarget();
   const clearColor = gl.getClearColor(scratchColor).clone();
   const clearAlpha = gl.getClearAlpha();
+  // The depth passes need no key-light shadow map; the next frame of the scene renders it as usual.
+  const shadowMapAutoUpdate = gl.shadowMap.autoUpdate;
+  gl.shadowMap.autoUpdate = false;
   scene.background = null;
   resources.layers.forEach((layer) => (layer.mesh.visible = false));
   scene.overrideMaterial = resources.depthMaterial;
@@ -181,12 +330,14 @@ function renderShadows(
     gl.setRenderTarget(layer.target);
     gl.clear();
     gl.render(scene, layer.camera);
-    blur(gl, layer, resources.blurPass, layer.layer.blur);
-    blur(gl, layer, resources.blurPass, layer.layer.blur * 0.4);
+    const step = shadowBlurStep(layer.layer, radius);
+    blur(gl, layer, resources.blurPass, step / width, step / depth);
+    blur(gl, layer, resources.blurPass, (step * SECOND_PASS) / width, (step * SECOND_PASS) / depth);
   }
   scene.overrideMaterial = override;
   scene.background = background;
   resources.layers.forEach((layer) => (layer.mesh.visible = true));
+  gl.shadowMap.autoUpdate = shadowMapAutoUpdate;
   gl.setClearColor(clearColor, clearAlpha);
   gl.setRenderTarget(previousTarget);
 }

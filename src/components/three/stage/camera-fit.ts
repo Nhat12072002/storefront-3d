@@ -1,11 +1,13 @@
-import { Box3, Mesh, Vector3, type BufferAttribute, type InterleavedBufferAttribute, type Object3D } from "three";
+import { Box3, Mesh, Sphere, Vector3, type BufferAttribute, type InterleavedBufferAttribute, type Object3D } from "three";
 
 import type { ProductImageView } from "@/lib/product-images";
 
 /**
  * Camera presets and framing. A view is a direction (azimuth, elevation), a lens and how much of
  * the frame the subject fills. The distance and aim are solved from the actual silhouette of the
- * model (a sample of its vertices), so any model of any size is framed the same way.
+ * model (a sample of its vertices), so any model of any size is framed the same way. A sample may
+ * also carry the outline of the model's contact shadow (withShadowOutline): the subject keeps its
+ * fill, and the shadow is kept inside the frame, so it always fades out within the picture.
  */
 
 export interface ViewPreset {
@@ -74,6 +76,14 @@ export function collectFitPoints(root: Object3D): Float32Array {
   return new Float32Array(points);
 }
 
+/** Bounding-sphere radius of a sample of points (half the diagonal of their bounding box), metres. */
+export function pointsRadius(points: Float32Array): number {
+  const box = new Box3();
+  const point = new Vector3();
+  for (let index = 0; index < points.length; index += 3) box.expandByPoint(point.set(points[index], points[index + 1], points[index + 2]));
+  return box.isEmpty() ? 0 : box.getBoundingSphere(new Sphere()).radius;
+}
+
 /** Corners of the detail-focus box (world space), or null when the model defines none. */
 export function collectDetailPoints(root: Object3D): Float32Array | null {
   const focus = root.getObjectByName(DETAIL_FOCUS_NAME);
@@ -89,13 +99,14 @@ export function collectDetailPoints(root: Object3D): Float32Array | null {
   return new Float32Array(points);
 }
 
-/** Most ground points added for the shadow skirt (keeps framing cheap on dense models). */
+/** Most ground points added for the ground skirt (keeps framing cheap on dense models). */
 const MAX_SKIRT_POINTS = 1500;
 
 /**
- * Adds the model's footprint on the ground (y = 0), spread outwards from its centre by `spread`,
- * so the soft contact shadow stays inside the frame. Projecting the real points (not the corners
- * of a bounding box) keeps the margin tight in oblique views.
+ * Adds the model's footprint on the ground (y = 0), spread outwards from its centre by `spread`:
+ * the room around the product's base that counts as part of the subject, so the base never sits
+ * on the edge of the fill. Projecting the real points (not the corners of a bounding box) keeps
+ * the margin tight in oblique views. (The shadow itself is kept in frame by withShadowOutline.)
  */
 export function withGroundMargin(points: Float32Array, spread: number): Float32Array {
   const count = points.length / 3;
@@ -121,14 +132,46 @@ export function withGroundMargin(points: Float32Array, spread: number): Float32A
   return result;
 }
 
-interface Bounds {
+/**
+ * How far from the centre of the frame the outline of the contact shadow may reach, in normalised
+ * device coordinates (1 = the edge): the last 2% of the frame on every side stays clear of it,
+ * 32 px of a 1600 px still.
+ */
+export const SHADOW_FRAME_LIMIT = 0.96;
+
+/** Framing samples made by withShadowOutline, with the index of their first outline coordinate. */
+const outlineStarts = new WeakMap<Float32Array, number>();
+
+/**
+ * Appends the outline of the contact shadow (ground points, see shadowOutline) to a framing sample.
+ * fitView holds those points inside SHADOW_FRAME_LIMIT rather than the view's fill: the subject is
+ * framed exactly as before, and only moves or shrinks when its shadow would otherwise leave the
+ * picture. The returned array is an ordinary sample to every other reader.
+ */
+export function withShadowOutline(points: Float32Array, outline: Float32Array): Float32Array {
+  const result = new Float32Array(points.length + outline.length);
+  result.set(points);
+  result.set(outline, points.length);
+  outlineStarts.set(result, points.length);
+  return result;
+}
+
+/** Extent of a set of points on screen, in normalised device coordinates. */
+export interface Bounds {
   minX: number;
   maxX: number;
   minY: number;
   maxY: number;
 }
 
-function projectBounds(points: Float32Array, camera: { position: Vector3; right: Vector3; up: Vector3; forward: Vector3 }, tanHalf: number, aspect: number): Bounds {
+interface ViewCamera {
+  position: Vector3;
+  right: Vector3;
+  up: Vector3;
+  forward: Vector3;
+}
+
+function projectBounds(points: Float32Array, camera: ViewCamera, tanHalf: number, aspect: number): Bounds {
   const bounds: Bounds = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
   const relative = new Vector3();
   for (let index = 0; index < points.length; index += 3) {
@@ -152,35 +195,69 @@ function viewBasis(azimuth: number, elevation: number) {
   return { direction, forward, right, up };
 }
 
-/** Solves distance and aim so the points fill `preset.fill` of a frame with the given aspect. */
+/**
+ * Where the frame's centre should sit on one axis, as an offset from where it is (normalised
+ * device coordinates), or null when no offset works at this distance. The subject spans at most
+ * `fill` either side of its preferred centre (`-lift`); the shadow outline stays within `limit`
+ * of the frame's centre. The subject keeps its preferred place unless the shadow needs the room.
+ */
+function axisShift(subjectMin: number, subjectMax: number, outlineMin: number, outlineMax: number, fill: number, lift: number): number | null {
+  let low = subjectMax - fill + lift;
+  let high = subjectMin + fill + lift;
+  if (outlineMin <= outlineMax) {
+    low = Math.max(low, outlineMax - SHADOW_FRAME_LIMIT);
+    high = Math.min(high, outlineMin + SHADOW_FRAME_LIMIT);
+  }
+  if (low > high + 1e-9) return null;
+  const preferred = (subjectMin + subjectMax) / 2 + lift;
+  return Math.min(Math.max(preferred, low), Math.max(low, high));
+}
+
+/** Rounds of distance search and re-aiming; the aim moves less each round. */
+const FIT_ROUNDS = 5;
+
+/**
+ * Solves distance and aim so the points fill `preset.fill` of a frame with the given aspect (and a
+ * shadow outline carried by the sample stays inside SHADOW_FRAME_LIMIT).
+ */
 export function fitView(points: Float32Array, preset: ViewPreset, aspect: number): CameraPose {
+  const split = outlineStarts.get(points) ?? points.length;
+  const subject = points.subarray(0, split);
+  const outline = points.subarray(split);
   const azimuth = preset.azimuth * DEG;
   const elevation = preset.elevation * DEG;
   const { direction, forward, right, up } = viewBasis(azimuth, elevation);
   const tanHalf = Math.tan((preset.fov * DEG) / 2);
+  const lift = preset.lift ?? 0;
   const box = new Box3();
-  for (let index = 0; index < points.length; index += 3) box.expandByPoint(new Vector3(points[index], points[index + 1], points[index + 2]));
+  for (let index = 0; index < subject.length; index += 3) box.expandByPoint(new Vector3(subject[index], subject[index + 1], subject[index + 2]));
   const target = box.getCenter(new Vector3());
   const radius = Math.max(box.getSize(new Vector3()).length() / 2, 1e-3);
+  const camera: ViewCamera = { position: new Vector3(), right, up, forward };
+
+  /** Offset of the frame's centre that fits everything from `distance`, or null if nothing does. */
+  const placement = (distance: number): { x: number; y: number } | null => {
+    camera.position.copy(target).addScaledVector(direction, distance);
+    const body = projectBounds(subject, camera, tanHalf, aspect);
+    const shadow = projectBounds(outline, camera, tanHalf, aspect);
+    const x = axisShift(body.minX, body.maxX, shadow.minX, shadow.maxX, preset.fill, 0);
+    const y = axisShift(body.minY, body.maxY, shadow.minY, shadow.maxY, preset.fill, lift);
+    return x === null || y === null ? null : { x, y };
+  };
 
   let distance = radius / Math.sin(Math.atan(tanHalf));
-  for (let iteration = 0; iteration < 4; iteration += 1) {
+  for (let round = 0; round < FIT_ROUNDS; round += 1) {
     let low = radius * 0.2;
     let high = radius * 60;
     for (let step = 0; step < 32; step += 1) {
       const mid = (low + high) / 2;
-      const position = target.clone().addScaledVector(direction, mid);
-      const bounds = projectBounds(points, { position, right, up, forward }, tanHalf, aspect);
-      const span = Math.max((bounds.maxX - bounds.minX) / 2, (bounds.maxY - bounds.minY) / 2);
-      if (span > preset.fill) low = mid;
-      else high = mid;
+      if (placement(mid)) high = mid;
+      else low = mid;
     }
     distance = high;
-    const position = target.clone().addScaledVector(direction, distance);
-    const bounds = projectBounds(points, { position, right, up, forward }, tanHalf, aspect);
-    const shiftX = ((bounds.minX + bounds.maxX) / 2) * distance * tanHalf * aspect;
-    const shiftY = ((bounds.minY + bounds.maxY) / 2 + (preset.lift ?? 0)) * distance * tanHalf;
-    target.addScaledVector(right, shiftX).addScaledVector(up, shiftY);
+    const shift = placement(distance);
+    if (!shift) break;
+    target.addScaledVector(right, shift.x * distance * tanHalf * aspect).addScaledVector(up, shift.y * distance * tanHalf);
   }
 
   const position = target.clone().addScaledVector(direction, distance);
@@ -194,4 +271,10 @@ export function fitView(points: Float32Array, preset: ViewPreset, aspect: number
     azimuth,
     elevation,
   };
+}
+
+/** Extent of world-space points on screen from a solved pose (normalised device coordinates). */
+export function projectExtent(points: Float32Array, pose: CameraPose, aspect: number): Bounds {
+  const { forward, right, up } = viewBasis(pose.azimuth, pose.elevation);
+  return projectBounds(points, { position: pose.position, right, up, forward }, Math.tan((pose.fov * DEG) / 2), aspect);
 }
