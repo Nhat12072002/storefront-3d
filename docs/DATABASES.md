@@ -106,7 +106,8 @@ On PostgreSQL the setup (`tests/setup/global-setup.ts`) creates the database if 
 `prisma/postgres/migrations`, fails the run when they do not build exactly `prisma/postgres/schema.prisma`,
 and seeds it. `tests/integration/database-concurrency.test.ts` sends the same requests at the same moment
 (checkouts, coupon uses, cancellations, reviews, moderation, address books, cart and wishlist merges): it
-passes on SQLite trivially and is the one that matters on PostgreSQL.
+passes on SQLite trivially and is the one that matters on PostgreSQL. `tests/integration/admin-pictures.test.ts`
+does the same with two saves of one product's pictures.
 
 End-to-end tests run against a production build on a fresh database, whichever the provider: sign-in is
 rate limited (8 attempts per email per 15 minutes) and the counts live in the database.
@@ -158,6 +159,7 @@ do not build the schema. `npm run db:schema:postgres -- --check` is the drift ch
 | Sorting text | byte order (`BINARY`) | the database's collation (`en_US`: case and punctuation sort differently) | Lists sorted by name may order mixed-case or punctuated names differently. Nothing relies on byte order; ties are broken by id. |
 | NULLs in `ORDER BY` | first when ascending | last when ascending | Sorts on a nullable column say where NULLs go (the customer list's last-order sort). |
 | `Json` columns | text | `jsonb`: object keys are reordered, arrays keep their order | Nothing relies on key order. |
+| `Bytes` columns (rendered pictures) | `BLOB` | `bytea` | Both clients return a `Uint8Array`. |
 | Concurrency | one writer; the libSQL adapter runs one transaction at a time per process | transactions run side by side (READ COMMITTED) | See below. |
 
 ### Concurrency
@@ -176,9 +178,12 @@ read-then-write in `src/server` was checked to hold on its own. The patterns, in
    one cart and one wishlist per account, one review per customer and product, slugs, SKUs, coupon codes,
    newsletter addresses (a native `INSERT … ON CONFLICT` upsert), wishlist merges sent twice (retried).
 3. **Row locks before a read-then-write that a condition cannot express.** `lockRowsForUpdate()`
-   (`SELECT … FOR UPDATE` on PostgreSQL, nothing on SQLite) on the product before a review changes and its
-   rating is recounted, on the coupon before an email's earlier uses are counted against a per-customer
-   limit, and on the account before its address book's defaults move.
+   (`SELECT … FOR NO KEY UPDATE` on PostgreSQL, nothing on SQLite) takes the product before a review
+   changes and its rating is recounted, and before a rendered picture set replaces its pictures (the
+   product, its fingerprint and the set's files are read after the lock: the save or sheet edit before
+   may have changed them); the coupon before an email's earlier uses are counted against a
+   per-customer limit; and the account before its address book's defaults move. The lock does not hold
+   up inserts that only point at the row, such as an order's items.
 4. **One lock order.** Transactions that write several rows take inventory by variant id, then products
    by id, then the coupon (checkout, order cancellation, a product sheet's stock edits), so they queue
    instead of deadlocking. A deadlock or serialization failure that still happens is error `P2034` on
