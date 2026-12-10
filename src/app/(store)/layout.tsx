@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 
 import { CartHydrator, WishlistHydrator } from "@/components/commerce";
-import { AccountLink, AccountLinkFallback } from "@/components/layout/account-link";
+import { AccountLink, AccountLinkFallback, AdminMenuLink } from "@/components/layout/account-link";
 import { AnnouncementBar } from "@/components/layout/announcement-bar";
 import { CartDrawer } from "@/components/layout/cart-drawer";
 import { MobileNav } from "@/components/layout/mobile-nav";
@@ -40,7 +40,14 @@ export default async function StoreLayout({ children }: LayoutProps<"/">) {
 
       <CartDrawer />
       <SearchOverlay popularProducts={navigation.popularProducts} />
-      <MobileNav navigation={navigation} />
+      <MobileNav
+        navigation={navigation}
+        adminLinkSlot={
+          <Suspense fallback={null}>
+            <AdminMenuLink />
+          </Suspense>
+        }
+      />
       <Suspense fallback={null}>
         <CartHydrator />
       </Suspense>

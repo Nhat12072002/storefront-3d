@@ -2,10 +2,16 @@ import { UserRound } from "lucide-react";
 import Link from "next/link";
 
 import { ICON_PROPS } from "@/components/ui/icon";
+import type { NavLink } from "@/config/navigation";
 import { routes } from "@/config/routes";
+import { Role } from "@/generated/prisma/enums";
 import { getCurrentUser } from "@/lib/auth";
+import { cn } from "@/lib/utils";
 
 import { HEADER_ACTION_CLASSES } from "./header-styles";
+import { MenuLinkList } from "./menu-parts";
+
+const ADMIN_MENU_LINKS: readonly NavLink[] = [{ label: "Admin", href: routes.admin() }];
 
 /** Header account action while the session streams in: the sign-in link, the same size. */
 export function AccountLinkFallback() {
@@ -17,19 +23,39 @@ export function AccountLinkFallback() {
 }
 
 /**
- * The account action of the header: "Sign in" for visitors, the first name for customers. Reads the
- * session (request data), so the store layout renders it inside <Suspense>.
+ * The account action of the header: "Sign in" for visitors, the first name for customers. An
+ * administrator also gets the way into the admin, labelled like the admin's own wordmark; nobody
+ * else ever sees it. Reads the session (request data), so the store layout renders it inside
+ * <Suspense>.
  */
 export async function AccountLink() {
   const user = await getCurrentUser();
   if (!user) return <AccountLinkFallback />;
 
   return (
-    <Link href={routes.account()} className={HEADER_ACTION_CLASSES} aria-label={`Account of ${user.firstName}`}>
-      <UserRound {...ICON_PROPS} className="size-5" />
-      <span aria-hidden="true" className="hidden max-w-24 truncate text-small xl:inline">
-        {user.firstName}
-      </span>
-    </Link>
+    <>
+      {user.role === Role.ADMIN ? (
+        <Link href={routes.admin()} className={cn(HEADER_ACTION_CLASSES, "type-label text-accent")}>
+          Admin
+        </Link>
+      ) : null}
+      <Link href={routes.account()} className={HEADER_ACTION_CLASSES} aria-label={`Account of ${user.firstName}`}>
+        <UserRound {...ICON_PROPS} className="size-5" />
+        <span aria-hidden="true" className="hidden max-w-24 truncate text-small xl:inline">
+          {user.firstName}
+        </span>
+      </Link>
+    </>
   );
+}
+
+/**
+ * The admin's way in on phones and tablets, under the account links of the navigation sheet (the
+ * header keeps its account action for wider screens). Renders nothing for anyone but an
+ * administrator. Reads the session, so the store layout renders it inside <Suspense>.
+ */
+export async function AdminMenuLink() {
+  const user = await getCurrentUser();
+  if (user?.role !== Role.ADMIN) return null;
+  return <MenuLinkList links={ADMIN_MENU_LINKS} />;
 }

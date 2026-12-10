@@ -14,7 +14,7 @@ import { expect, test as base, type Locator, type Page } from "@playwright/test"
 export const FIRST_VISIT_TIMEOUT_MS = 30_000;
 
 /** A private-range address, different for every test. */
-function randomClientAddress(): string {
+export function randomClientAddress(): string {
   return `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`;
 }
 
@@ -150,4 +150,50 @@ export async function signUp(page: Page, customer: Customer): Promise<void> {
   await expect(
     page.getByRole("main").getByRole("heading", { level: 1, name: new RegExp(`\\b${customer.firstName}\\b`) }),
   ).toBeVisible({ timeout: FIRST_VISIT_TIMEOUT_MS });
+}
+
+/** The address a guest checks out with. */
+export const GUEST_SHOPPER = {
+  firstName: "Guest",
+  lastName: "Shopper",
+  street: "1 Market Street",
+  postalCode: "94105",
+  city: "San Francisco",
+  state: "California",
+} as const;
+
+export interface PlacedOrder {
+  orderNumber: string;
+  email: string;
+}
+
+/**
+ * Adds `product` to the cart and places a guest order with the demo payment, the way a shopper does.
+ * Returns the order number from the confirmation page and the email the order was placed with.
+ */
+export async function placeGuestOrder(page: Page, product: ProductRef): Promise<PlacedOrder> {
+  const email = uniqueEmail("order");
+  const drawer = await addToCartFromProductPage(page, product);
+  await drawer.getByRole("link", { name: /check out/i }).click();
+  await expect(page).toHaveURL(/\/checkout$/);
+
+  const main = page.getByRole("main");
+  await main.getByRole("textbox", { name: "Email", exact: true }).fill(email, { timeout: FIRST_VISIT_TIMEOUT_MS });
+  await main.getByRole("textbox", { name: "First name", exact: true }).fill(GUEST_SHOPPER.firstName);
+  await main.getByRole("textbox", { name: "Last name", exact: true }).fill(GUEST_SHOPPER.lastName);
+  await main.getByRole("textbox", { name: "Street address", exact: true }).fill(GUEST_SHOPPER.street);
+  await main.getByRole("textbox", { name: "Postal code", exact: true }).fill(GUEST_SHOPPER.postalCode);
+  await main.getByRole("textbox", { name: "City", exact: true }).fill(GUEST_SHOPPER.city);
+  await main.getByRole("combobox", { name: "State" }).selectOption({ label: GUEST_SHOPPER.state });
+
+  // The state prices shipping and tax: wait for the methods of this address, one of them chosen.
+  const methods = main.getByRole("group", { name: /shipping method/i });
+  await expect(methods.getByRole("radio", { checked: true })).toHaveCount(1, { timeout: FIRST_VISIT_TIMEOUT_MS });
+  await main.getByRole("checkbox", { name: /accept the terms/i }).check();
+  await main.getByRole("button", { name: /place order/i }).click();
+  await expect(page).toHaveURL(/\/checkout\/success\?order=/, { timeout: FIRST_VISIT_TIMEOUT_MS });
+
+  const orderNumber = new URL(page.url()).searchParams.get("order") ?? "";
+  expect(orderNumber).toMatch(/^SOT-[A-Z0-9]+$/);
+  return { orderNumber, email };
 }
