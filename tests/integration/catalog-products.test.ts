@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { getNewArrivalCutoff } from "@/domain/catalog/merchandising";
 import { db } from "@/lib/db";
@@ -27,6 +27,7 @@ import { hasSeededDatabase } from "../setup/test-db";
 /** Product pages, rails, search suggestions and the taxonomy, read from the seeded catalog. */
 const isCatalogSeeded = hasSeededDatabase && (await db.product.count()) === 26;
 const PLAN_BEST_SELLERS = ["sotto-one", "sotto-bud", "nordhavn-b2", "calder-can"];
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 describe.runIf(isCatalogSeeded)("product detail", () => {
   it("returns the Sotto One with its variants, images, specs and 3D model", async () => {
@@ -49,10 +50,23 @@ describe.runIf(isCatalogSeeded)("product detail", () => {
   });
 
   it("shows the sold-out hook and the new earbuds on their cards", async () => {
-    const cards = await getProductCardsBySlugs(["halde-hook", "sotto-bud"]);
-    const bySlug = new Map(cards.map((card) => [card.slug, card]));
-    expect(bySlug.get("halde-hook")?.stockStatus).toBe("out_of_stock");
-    expect(bySlug.get("sotto-bud")).toMatchObject({ isNew: true, isBestSeller: true });
+    // "New" depends on the clock and the seed dates follow the day the database was seeded, so the
+    // cards are read a week after the earbuds came out, however long ago the seed ran.
+    const { publishedAt } = await db.product.findUniqueOrThrow({
+      where: { slug: "sotto-bud" },
+      select: { publishedAt: true },
+    });
+    if (!publishedAt) throw new Error("The seeded sotto-bud has no publication date.");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(publishedAt.getTime() + WEEK_MS);
+      const cards = await getProductCardsBySlugs(["halde-hook", "sotto-bud"]);
+      const bySlug = new Map(cards.map((card) => [card.slug, card]));
+      expect(bySlug.get("halde-hook")?.stockStatus).toBe("out_of_stock");
+      expect(bySlug.get("sotto-bud")).toMatchObject({ isNew: true, isBestSeller: true });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("compares products side by side", async () => {

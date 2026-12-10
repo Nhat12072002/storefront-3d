@@ -17,6 +17,8 @@ const eslintConfig = defineConfig([
     "public/**",
     "playwright-report/**",
     "test-results/**",
+    // Git-ignored runtime an editor extension writes into the checkout.
+    ".github/modernize/**",
   ]),
 ]);
 
