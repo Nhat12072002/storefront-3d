@@ -4,6 +4,7 @@ import { updateTag } from "next/cache";
 
 import { getCurrentUser } from "@/lib/auth";
 import { toFieldErrors } from "@/lib/validation/address";
+import { CHECK_FIELDS_MESSAGE } from "@/lib/validation/messages";
 import { reviewInputSchema, type ReviewFormState } from "@/lib/validation/review";
 import { CacheTags, productTags } from "@/server/cache-tags";
 import { submitReview } from "@/server/reviews";
@@ -33,7 +34,7 @@ export async function submitReviewAction(
     return {
       status: "error",
       code: "VALIDATION",
-      message: "Check the highlighted fields and try again.",
+      message: CHECK_FIELDS_MESSAGE,
       fieldErrors: toFieldErrors(parsed.error),
       values,
     };

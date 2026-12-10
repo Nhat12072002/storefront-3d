@@ -4,9 +4,9 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { Object3D } from "three";
 
-import { collectFitPoints, withGroundMargin } from "./camera-fit";
-import { SHADOW_MARGIN } from "./frame-model";
-import { hasRenderableMesh, measureRadius } from "./use-model-bounds";
+import { collectFitPoints, pointsRadius } from "./camera-fit";
+import { framingPoints } from "./frame-model";
+import { hasRenderableMesh } from "./use-model-bounds";
 
 /**
  * Measures a model twice before anyone sees it: fully exploded, then assembled. Cameras frame any
@@ -17,9 +17,9 @@ import { hasRenderableMesh, measureRadius } from "./use-model-bounds";
 export type MeasurePhase = "exploded" | "assembled" | "done";
 
 export interface FitPoints {
-  /** World-space silhouette sample plus the shadow skirt, assembled. */
+  /** Framing sample (silhouette, ground margin and shadow outline, see framingPoints), assembled. */
   assembled: Float32Array;
-  /** Same, fully exploded. */
+  /** Same, fully exploded (its shadow outline sized for the assembled radius, as the stage is). */
   exploded: Float32Array;
   /** Bounding-sphere radius of the assembled model (sizes shadows and clip planes). */
   radius: number;
@@ -60,15 +60,17 @@ export function useFitMeasure(root: RefObject<Object3D | null>, key: string): Fi
   useFrame(() => {
     const object = root.current;
     if (state.phase === "done" || committedPhase.current !== state.phase || !object || !hasRenderableMesh(object)) return;
-    const points = withGroundMargin(collectFitPoints(object), SHADOW_MARGIN);
+    const points = collectFitPoints(object);
     committedPhase.current = null;
     if (state.phase === "exploded") {
       explodedPoints.current = points;
       setState((current) => ({ ...current, phase: "assembled" }));
       return;
     }
-    const exploded = explodedPoints.current ?? points;
-    setState((current) => ({ ...current, phase: "done", points: { assembled: points, exploded, radius: measureRadius(object) } }));
+    const radius = pointsRadius(points);
+    const assembled = framingPoints(points, radius);
+    const exploded = explodedPoints.current ? framingPoints(explodedPoints.current, radius) : assembled;
+    setState((current) => ({ ...current, phase: "done", points: { assembled, exploded, radius } }));
   });
 
   const measuringExplode = state.phase === "done" ? null : PHASE_EXPLODE[state.phase];

@@ -15,7 +15,7 @@ import { loadCardContext } from "./context";
 import { loadListingScope } from "./listing-scope";
 import { toProductCardDTO } from "./mappers";
 import { getProductCardsByIds } from "./products";
-import { VISIBLE_PRODUCT_WHERE, productCardSelect } from "./selects";
+import { BEST_SELLER_ORDER, VISIBLE_PRODUCT_WHERE, productCardSelect } from "./selects";
 
 // Product rails for the homepage and product pages. Lifetime of every read: see the note in ./context.ts.
 
@@ -59,7 +59,7 @@ export async function getBestSellers(limit: number): Promise<ProductCardDTO[]> {
   cacheLife("hours");
   cacheTag(CacheTags.products);
 
-  return findCards({ where: { salesCount: { gt: 0 } }, orderBy: [{ salesCount: "desc" }, { name: "asc" }], limit });
+  return findCards({ where: { salesCount: { gt: 0 } }, orderBy: BEST_SELLER_ORDER, limit });
 }
 
 /**

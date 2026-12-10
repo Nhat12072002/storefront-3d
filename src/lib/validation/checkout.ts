@@ -18,6 +18,7 @@ import { z } from "zod";
 import { addressSchema, phoneSchema, type AddressInput } from "@/lib/validation/address";
 
 import { shippingMethodCodeSchema } from "./cart";
+import { emailAddressSchema } from "./email";
 
 export const ADDRESS_FIELDS = [
   "firstName",
@@ -34,15 +35,7 @@ export const ADDRESS_FIELDS = [
 
 export const SAME_BILLING_ADDRESS = "same";
 export const CUSTOMER_NOTE_MAX_LENGTH = 500;
-const EMAIL_MAX_LENGTH = 254;
 const CHECKED_VALUES: ReadonlySet<string> = new Set(["on", "true", "1"]);
-
-/** Addresses are stored lowercase (see prisma/schema.prisma). */
-export const checkoutEmailSchema = z
-  .string({ error: "Enter your email address" })
-  .trim()
-  .toLowerCase()
-  .pipe(z.email("Enter a valid email address").max(EMAIL_MAX_LENGTH, "Enter a valid email address"));
 
 /**
  * "same", or a full address. Validated field by field so every billing error is reported under
@@ -59,7 +52,7 @@ const billingAddressSchema = z.unknown().transform((value, context): AddressInpu
 });
 
 export const placeOrderSchema = z.object({
-  email: checkoutEmailSchema,
+  email: emailAddressSchema,
   phone: z
     .union([phoneSchema, z.literal("")])
     .nullish()

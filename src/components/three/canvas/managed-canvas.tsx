@@ -1,9 +1,10 @@
 "use client";
 
 import { Canvas, useThree } from "@react-three/fiber";
-import { Suspense, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NeutralToneMapping, PCFShadowMap, SRGBColorSpace } from "three";
 
+import { PrecompileScene } from "./precompile-scene";
 import { ThreeErrorBoundary } from "./three-error-boundary";
 import type { StageFailure } from "./use-live-stage";
 import type { StageQuality } from "./use-stage-quality";
@@ -13,10 +14,14 @@ import type { StageQuality } from "./use-stage-quality";
  *
  * - frameloop "demand": nothing renders unless something asks (a camera move, a colour fade);
  *   "never" while the stage is offscreen, so a paused canvas costs no GPU time at all.
+ * - no frame before the scene's shaders have compiled (PrecompileScene), so mounting a stage
+ *   never freezes the page while its programs link.
  * - the device pixel ratio is clamped to the stage's quality tier.
  * - a lost WebGL context or an error anywhere in the scene reports a failure; the stage then
  *   unmounts the canvas and keeps its still.
- * - unmounting disposes the renderer and releases the context (React Three Fiber does it).
+ * - unmounting disposes the renderer and releases the context (React Three Fiber does it). That
+ *   release is never reported as a failure, so a stage that scrolls far away, closes or hides
+ *   with its route goes live again on its return.
  *
  * Same renderer settings as the image pipeline (render-scene), so a live view and its still match.
  */
@@ -57,28 +62,28 @@ function ResumeOnActivate({ isActive }: { isActive: boolean }) {
 
 export function ManagedCanvas({ isActive, quality, fov, onFailure, className, children }: ManagedCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const isTearingDown = useRef(false);
   // A new camera object on every render would make React Three Fiber re-apply it mid-animation.
   const camera = useMemo(() => ({ fov, near: 0.01, far: 20, position: [0, 0.1, 1] as [number, number, number] }), [fov]);
   const failureRef = useRef(onFailure);
+  const [isCompiled, setIsCompiled] = useState(false);
+  const handleCompiled = useCallback(() => setIsCompiled(true), []);
+  const isRendering = isActive && isCompiled;
 
   useEffect(() => {
     failureRef.current = onFailure;
   }, [onFailure]);
 
-  // React Three Fiber forces a context loss when it unmounts; only an unexpected loss is a failure.
-  useEffect(() => {
-    isTearingDown.current = false;
+  // Only a loss nobody asked for is a failure. React Three Fiber forces one itself when the canvas
+  // goes: <Canvas> starts that teardown from an insertion-effect cleanup and the browser fires
+  // the event a task or two later, often before React gets to passive cleanups. A layout cleanup
+  // runs while the canvas is being removed, parent first (ahead of Canvas's own cleanup), and also
+  // when <Activity> hides the route, so the listener is always gone before that event arrives.
+  useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const handleLost = () => {
-      if (!isTearingDown.current) failureRef.current("context-lost");
-    };
+    const handleLost = () => failureRef.current("context-lost");
     canvas.addEventListener("webglcontextlost", handleLost);
-    return () => {
-      isTearingDown.current = true;
-      canvas.removeEventListener("webglcontextlost", handleLost);
-    };
+    return () => canvas.removeEventListener("webglcontextlost", handleLost);
   }, []);
 
   return (
@@ -86,7 +91,7 @@ export function ManagedCanvas({ isActive, quality, fov, onFailure, className, ch
       <Canvas
         ref={canvasRef}
         aria-hidden="true"
-        frameloop={isActive ? "demand" : "never"}
+        frameloop={isRendering ? "demand" : "never"}
         dpr={quality.dpr}
         gl={GL_OPTIONS}
         shadows={SHADOW_OPTIONS}
@@ -94,8 +99,12 @@ export function ManagedCanvas({ isActive, quality, fov, onFailure, className, ch
         camera={camera}
         className={className}
       >
-        <ResumeOnActivate isActive={isActive} />
-        <Suspense fallback={null}>{children}</Suspense>
+        <ResumeOnActivate isActive={isRendering} />
+        {/* After the scene, in its boundary: it compiles once the whole scene exists (a model still loading suspends both). */}
+        <Suspense fallback={null}>
+          {children}
+          <PrecompileScene onCompiled={handleCompiled} />
+        </Suspense>
       </Canvas>
     </ThreeErrorBoundary>
   );

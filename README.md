@@ -4,8 +4,9 @@
 
 **A premium audio storefront with real-time 3D product staging.**
 
-Every product in the catalogue is modelled procedurally in three.js, and the same models render the shop's product photography.
+Every product in the catalogue is modelled procedurally in three.js. The same models render the shop's product photography and turn live on the product page and the home page.
 
+![Version](https://img.shields.io/badge/version-0.2.0-2456d6)
 ![Next.js](https://img.shields.io/badge/Next.js-16.5-000000?logo=nextdotjs&logoColor=white)
 ![React](https://img.shields.io/badge/React-19.3-149eca?logo=react&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)
@@ -13,75 +14,98 @@ Every product in the catalogue is modelled procedurally in three.js, and the sam
 ![Prisma](https://img.shields.io/badge/Prisma-7-2d3748?logo=prisma&logoColor=white)
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-38bdf8?logo=tailwindcss&logoColor=white)
 ![Stripe](https://img.shields.io/badge/Stripe-test_mode-635bff?logo=stripe&logoColor=white)
-![Status](https://img.shields.io/badge/status-work_in_progress-d6a024)
 
 </div>
 
-![Product renders generated from the procedural 3D models](docs/screenshots/products.png)
+![The SOTTO home page: a live 3D hero of the Sotto One headphones on a technical-drawing sheet](docs/screenshots/home.webp)
 
 > [!NOTE]
-> **Work in progress.** The data layer, commerce backend, design system and 3D render pipeline are in place. The storefront pages are being built on the [`feature/storefront-ui`](../../tree/feature/storefront-ui) branch. SOTTO is a fictional brand: no real products are sold.
+> SOTTO is a fictional brand and a demo store. Payments run through a built-in demo flow (or Stripe in test mode), no order is ever fulfilled, and every product, customer, review and order in the seed data is generated.
 
 ## Contents
 
 - [Overview](#overview)
-- [Project status](#project-status)
 - [Screenshots](#screenshots)
+- [Features](#features)
 - [Tech stack](#tech-stack)
 - [Getting started](#getting-started)
 - [Scripts](#scripts)
 - [Environment variables](#environment-variables)
-- [Product imagery pipeline](#product-imagery-pipeline)
+- [3D: live views and product imagery](#3d-live-views-and-product-imagery)
+- [Accessibility and performance](#accessibility-and-performance)
 - [Project structure](#project-structure)
-- [Branches and commits](#branches-and-commits)
+- [Branches, commits and releases](#branches-commits-and-releases)
 - [Testing](#testing)
 - [Known issues](#known-issues)
 - [Roadmap](#roadmap)
 
 ## Overview
 
-SOTTO sells headphones, earbuds, speakers, hi-fi and accessories from five fictional houses: Sotto, Nordhavn, Okuri, Calder and Halde. The project is a full-stack store:
+SOTTO sells headphones, earbuds, speakers, hi-fi and accessories from five fictional houses: Sotto, Nordhavn, Okuri, Calder and Halde. It is a complete, full-stack store:
 
-- **Catalogue** with categories, collections, faceted listings, search suggestions and verified reviews.
-- **Commerce**: cart and wishlist for guests and signed-in customers, coupons, shipping methods, tax, checkout through Stripe (test mode) or a built-in demo payment flow, order tracking and cancellation, and transactional email.
-- **3D**: a studio stage with physically based materials, procedural product models driven by a typed descriptor, and a headless render route that produces the catalogue imagery.
+- **Storefront**: a home page with a live 3D hero, shop and category listings with filters, collections, search, product pages with a live 3D viewer, cart, checkout, order confirmation and tracking, a wishlist, a customer account, and help and content pages.
+- **Commerce**: carts and wishlists for guests and signed-in customers (merged at sign-in), coupons, shipping methods, tax, checkout through Stripe (test mode) or a demo payment flow, order tracking and cancellation, and transactional email.
+- **Admin**: a dashboard with sales figures and a daily revenue chart, and the work of running the store: orders from payment to delivery (cancellations and refunds included), products and stock, categories, coupons, customers, review moderation, the contact inbox and the newsletter list.
+- **3D**: a studio stage with physically based materials and procedural models for nine product families, driven by a typed descriptor. A headless render route produces every catalogue image from the same models.
 
-**Design direction, "Measured sound":** warm stone surfaces (`#dfdedb`), ink type (`#26251e`) and a single blueprint-blue accent (`#2456d6`), set in Reddit Sans and Reddit Mono. Technical-drawing details, such as dimension lines and annotations, carry the product story.
-
-## Project status
-
-| Area | Status |
-| --- | --- |
-| Database schema, migrations and seed data (26 products, 62 customers, 332 orders) | ✅ Done |
-| Domain rules: money, pricing, tax, shipping, coupons, inventory, order state machine | ✅ Done, unit tested |
-| Catalogue services: listings, facets, search, reviews, newsletter, contact | ✅ Done |
-| Commerce backend: cart, wishlist, checkout, payments, orders, email | ✅ Done, integration tested |
-| Design system: tokens, UI primitives, motion, smooth scroll | ✅ Done, see `/dev/design` |
-| 3D pipeline: stage, materials, models, render script | 🟡 Headphones and earbuds finished; speakers, hi-fi and accessories still use placeholder geometry |
-| Storefront pages: home, shop, product, cart, checkout, account | 🚧 In progress on `feature/storefront-ui` |
+**Design direction, "Measured sound":** the store reads like a technical drawing sheet. Warm stone surfaces (`#dfdedb`), ink type (`#26251e`) and a single blueprint-blue accent (`#2456d6`) are set in Reddit Sans and Reddit Mono. Sheet rules, figure labels, crop marks, dimension lines and numbered annotations carry the product story.
 
 ## Screenshots
 
-| Design system playground | 3D material calibration |
-| :---: | :---: |
-| ![Design system playground at /dev/design](docs/screenshots/design-system.png) | ![Studio and material calibration scene at /dev/three/calibration](docs/screenshots/materials.png) |
-| `/dev/design` | `/dev/three/calibration` |
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/shop.webp" alt="The shop listing with filter chips, sorting and product cards"><br><sub><b>Shop</b>: filter chips, sorting and cards with colour swatches</sub></td>
+    <td width="50%"><img src="docs/screenshots/product.webp" alt="The Sotto One product page with its gallery and buying column"><br><sub><b>Product page</b>: rendered gallery, variants and stock</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/product-3d.webp" alt="The live 3D viewer open on the Nordhavn B2 speakers"><br><sub><b>Live 3D viewer</b>: orbit, explode and switch colourways</sub></td>
+    <td width="50%"><img src="docs/screenshots/about.webp" alt="The studio page drawn as a technical sheet"><br><sub><b>Studio page</b>: the brand story as a drawing sheet</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/account.webp" alt="The customer account overview with recent orders"><br><sub><b>Account</b>: overview, orders, addresses and settings</sub></td>
+    <td width="50%"><img src="docs/screenshots/admin-dashboard.webp" alt="The admin overview with revenue, orders and work waiting"><br><sub><b>Admin overview</b>: revenue, orders and the work waiting</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/admin-orders.webp" alt="The admin order list with status filters"><br><sub><b>Admin orders</b>: filter, open and move orders through their states</sub></td>
+    <td width="50%"><img src="docs/screenshots/admin-products.webp" alt="The admin product list with stock and status"><br><sub><b>Admin products</b>: catalogue, stock and publishing</sub></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/screenshots/mobile-home.webp" alt="The home page on a phone" width="260">&nbsp;&nbsp;
+  <img src="docs/screenshots/mobile-product.webp" alt="The Calder Can product page on a phone" width="260"><br>
+  <sub><b>On a phone</b>: the home page and a product page at 390 px</sub>
+</p>
+
+## Features
+
+| Area | What is included |
+| --- | --- |
+| Home | Live 3D hero with colourway switcher and callouts (still image first, live view on capable devices), best sellers, featured collections drawn as line-up sheets, a detail section with callouts, category index |
+| Shop | Shop, category and collection listings with filter chips, sorting, pagination and product cards with swatches and quick actions |
+| Search | Header search overlay with suggestions, and a search page with a start sheet |
+| Product page | Gallery of rendered stills, live 3D viewer (orbit, explode, colour switch, keyboard controls), buying column with variants and stock, specifications, measurements, reviews and related products |
+| Cart and checkout | Cart drawer and cart page with coupons; single-page checkout with live shipping and tax quotes; demo or Stripe payment; confirmation page with the tracking view |
+| Account | Sign in, sign up, password reset; overview, order history and order detail with cancellation, address book, profile, password and signed-in devices |
+| Help and content | Order tracking, contact form, questions and answers, store policies, the studio (about) page, sitemap and robots rules |
+| Admin | Dashboard (sales against the previous period, daily revenue, best sellers, work waiting, recent orders); orders with search, filters and every step from packing to delivery, plus cancellations, refunds, returns and internal notes; products with variants, prices, stock and publishing; categories; coupons; customers with sign-out from every device; review moderation with undo; the contact inbox; the newsletter list with CSV export |
+| Design system | Tokens, typography, UI kit, motion primitives and drawing pieces, shown at `/dev/design` |
 
 ## Tech stack
 
 | Layer | Tools |
 | --- | --- |
-| Framework | Next.js 16.5 (App Router, Cache Components, Turbopack), React 19.3, TypeScript 5.9 in strict mode |
+| Framework | Next.js 16.5 (App Router, Cache Components, Partial Prefetching, Turbopack), React 19.3, TypeScript 5.9 in strict mode |
 | Styling and motion | Tailwind CSS 4.3, GSAP 3.15, Motion 15, Lenis |
 | 3D | three.js 0.187, React Three Fiber 9.8, drei 10.7 |
 | Data | Prisma 7.10 with the libSQL adapter, SQLite for local development |
 | Validation and state | Zod 4, Zustand 5 |
 | Payments and email | Stripe or a demo provider; console or Resend email |
-| Testing | Vitest 5, Playwright |
+| Testing | Vitest 5, Playwright 1.65 |
 
 ## Getting started
 
-**Requirements:** Node.js 22.12 or newer and npm. The image render script also needs Google Chrome installed.
+**Requirements:** Node.js 22.12 or newer and npm. The end-to-end tests and the image render script also need Google Chrome installed.
 
 ```bash
 git clone https://github.com/Nhat12072002/storefront-3d.git
@@ -99,18 +123,25 @@ Open <http://localhost:3000>.
 
 | Route | What it shows |
 | --- | --- |
-| `/` | Storefront home: a placeholder on `main`, the page in progress on `feature/storefront-ui` |
-| `/dev/design` | Design system playground: colour, type, components and motion |
+| `/` | Home page with the live 3D hero |
+| `/shop`, `/shop/headphones`, `/collections/studio-reference` | Listings with filters and sorting |
+| `/products/sotto-one` | Product page; open the 3D thumbnail for the live viewer |
+| `/search?q=walnut` | Search results |
+| `/cart`, `/checkout` | Cart and checkout (add a product first) |
+| `/account/sign-in`, `/account` | Sign in, then the account overview, orders, addresses and settings |
+| `/track-order` | Order tracking by order number and email |
+| `/about`, `/faq`, `/contact`, `/policies/shipping` | Studio, help and policy pages |
+| `/admin` | The admin; sign in with the seeded admin account first |
+| `/dev/design` | Design system playground |
 | `/dev/three/calibration` | Studio lighting and material calibration (development only) |
-| `/render/product?input=…` | Headless product render used by the image pipeline (development only) |
-| `/api/health` | Health check, including the product count |
-| `/api/search/suggest?q=one` | Search suggestions as JSON |
+| `/api/health`, `/api/search/suggest?q=one` | Health check and search suggestions as JSON |
 
 ### Demo data
 
-- **Accounts:** `npm run db:seed` creates one admin and one customer account from the `SEED_ADMIN_*` and `SEED_CUSTOMER_*` values in `.env`. Change them before you deploy anywhere.
+- **Accounts:** `npm run db:seed` creates one admin and one customer account from the `SEED_ADMIN_*` and `SEED_CUSTOMER_*` values in `.env`. Change them before you deploy anywhere. You can also create your own account at `/account/sign-up`.
 - **Coupons:** `WELCOME10`, `WINTER20`, `FIFTYOFF` and `FREESHIP` are valid. `EXPIRED15` and `MAXEDOUT` exist to show the error states.
 - **Payments:** with empty Stripe keys, checkout uses a clearly labelled demo flow and no money moves. With Stripe test keys (`sk_test_…`), checkout redirects to Stripe Checkout. To receive webhooks locally, run `stripe listen --forward-to localhost:3000/api/webhooks/stripe`.
+- **Email:** with `EMAIL_PROVIDER=console`, password reset links and order emails are printed to the server log.
 
 ## Scripts
 
@@ -121,7 +152,7 @@ Open <http://localhost:3000>.
 | `npm run lint` | ESLint |
 | `npm run typecheck` | TypeScript type check |
 | `npm test` | Unit and integration tests (Vitest) |
-| `npm run test:e2e` | End-to-end tests (Playwright) |
+| `npm run test:e2e` | End-to-end tests (Playwright, against a running server) |
 | `npm run db:setup` | Apply migrations and seed the database |
 | `npm run db:reset` | Drop, migrate and reseed the database |
 | `npm run db:studio` | Browse the data in Prisma Studio |
@@ -134,7 +165,7 @@ Copy `.env.example` to `.env`. Never commit `.env`.
 | Variable | Purpose |
 | --- | --- |
 | `DATABASE_URL` | SQLite file, `file:./prisma/dev.db` by default |
-| `NEXT_PUBLIC_SITE_URL` | Public URL for canonical links, Open Graph and Stripe redirects |
+| `NEXT_PUBLIC_SITE_URL` | Public URL for canonical links, the sitemap, Open Graph and Stripe redirects |
 | `AUTH_SECRET` | Secret that signs sessions and short-lived tokens |
 | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | Admin account created by the seed |
 | `SEED_CUSTOMER_EMAIL`, `SEED_CUSTOMER_PASSWORD` | Customer account created by the seed |
@@ -142,82 +173,216 @@ Copy `.env.example` to `.env`. Never commit `.env`.
 | `EMAIL_PROVIDER` | `console` prints emails to the server log; `resend` sends them |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Resend settings, used only when `EMAIL_PROVIDER=resend` |
 
-## Product imagery pipeline
+## 3D: live views and product imagery
 
-Each product has a typed model descriptor: its family, dimensions and colourways. The same seed data feeds the database and the renderer, so every image matches its product.
+![Catalogue line-up: all 26 products, each rendered from its procedural three.js model](docs/screenshots/catalogue.webp)
 
-`npm run assets:render` opens `/render/product` in Chrome through Playwright, once per product, colour and view, and writes:
+There are no photographs and no downloaded 3D files in this store. Every product is built in code from a typed descriptor, and the same model serves three purposes:
 
-- `public/images/products/<slug>/<colour>-<view>.webp`: 1600 × 1600 cut-outs with transparency, in four views (hero, angle, side and detail)
-- `public/images/og/<slug>.jpg`: 1200 × 630 Open Graph cards
+1. **Catalogue images.** `npm run assets:render` opens a development-only render route (`/render/product`) in headless Chrome for each product, colourway and view. It saves transparent WebP cut-outs (hero, angle, side and detail) and JPEG Open Graph cards: 210 images for 26 products.
+2. **The live product viewer.** On the product page, the 3D thumbnail opens a live view in the gallery stage. You can orbit, zoom, explode the parts and switch colourways, with the mouse, by touch or with the keyboard. three.js is downloaded only when the viewer opens, or on hover where the browser has hardware 3D.
+3. **The live home hero.** The flagship headphones drift on the studio stage, turn toward the pointer and open their cups as the hero scrolls away. The framing, lens and light match the hero still, so the switch from the picture to 3D is not visible.
 
-By default it skips families whose model is still a placeholder. Use `--all-families` to render them as well, or `--only <slug>` to render a single product.
+| Piece | Where | What it does |
+| --- | --- | --- |
+| Descriptor | `src/lib/three/model-descriptor.ts` | Zod schema of each family's parameters (shape, size, colours, parts) stored with the product |
+| Models | `src/components/three/models/` | Nine families: over-ear, earbuds, bookshelf speaker, soundbar, portable speaker, turntable, amplifier, headphone stand and carry case |
+| Geometry and materials | `src/components/three/geometry/`, `materials/` | Shared lofts, wells, knobs and grain UVs; physically based materials with seamless procedural textures |
+| Studio stage | `src/components/three/stage/` | Key, fill and rim lights, a two-layer contact shadow that fades out before the edge of its plane, and camera framing that keeps the whole product and its shadow in view |
+| Canvas toolkit | `src/components/three/canvas/` | At most two live WebGL canvases at a time; each one pauses off screen, caps its pixel ratio per device class and compiles its shaders before the first frame |
+
+Live 3D is an enhancement: the server-rendered still is always the first paint and the largest contentful paint. A device without WebGL, with reduced motion or Save-Data turned on, or with a lost WebGL context keeps the still and the store works as before.
+
+## Accessibility and performance
+
+**Accessibility**
+
+- A skip link and exactly one `<main>` landmark per page, even while Next.js keeps a page you left mounted in a hidden `<Activity>`.
+- Native elements first: `<details>` accordions, `<dialog>` modals and drawers, and forms that post to Server Actions, so they work before the page hydrates.
+- Forms keep what you typed after a refused submit, put each message under its field and move focus to the first field to fix. That field scrolls into view with its label visible.
+- Visible focus on every control and touch targets of at least 44 px.
+- `prefers-reduced-motion` turns off smooth scrolling, reveals, page transitions and live 3D.
+
+**Performance**
+
+- Cache Components and Partial Prefetching: each page sends a static shell at once and streams its personal parts (session, cart, wishlist) inside `<Suspense>`.
+- Catalogue reads are cached and tagged. A change to an order, a review or a product expires only the tags that read it.
+- Product images are rendered ahead of time by the render script and served through `next/image`. Three.js, React Three Fiber and the models load only when a live view needs them.
+- The live views follow the canvas rules in the 3D section: a budget of two live canvases, a paused frame loop off screen and shaders compiled before the first frame.
 
 ## Project structure
 
 ```text
 src/
-├── app/           Routes: (store), (checkout), api, render, dev
-├── actions/       Server Actions: cart, checkout, orders, wishlist, reviews, newsletter…
+├── app/           Routes: (store), (checkout), (admin), api, render, dev; sitemap and robots
+├── actions/       Server Actions: auth, account, cart, checkout, orders, wishlist, contact, admin…
 ├── components/
-│   ├── ui/        Design-system primitives
+│   ├── ui/        Design-system primitives and drawing pieces
 │   ├── motion/    Reveal, split text, parallax, page transitions
-│   ├── three/     Stage, materials, geometry, procedural models, render scene
-│   └── …          Storefront sections (in progress)
-├── config/        Store settings, routes, regions, tax
+│   ├── three/     Canvas toolkit, stage, materials, geometry, models, viewer, hero, render scene
+│   ├── layout/    Header, mega menu, search overlay, cart drawer, mobile menu, footer
+│   ├── admin/     Admin kit (tables, filters, forms, dialogs), shell and the admin pages' sections
+│   └── …          Home, shop, product, cart, checkout, orders, account, support and content sections
+├── config/        Store settings, routes, navigation, regions, tax
+├── content/       Copy and facts for the help, policy and studio pages
 ├── domain/        Pure business rules: pricing, tax, shipping, coupons, orders
 ├── lib/           Database, auth, payments, email, validation, money
-├── server/        Data access and services: catalogue, cart, checkout, orders
+├── server/        Data access and services: catalogue, cart, checkout, orders, account, admin
 └── stores/        Client state (Zustand)
 prisma/            Schema, migrations, seed script and seed data
 scripts/           Render pipeline and development helpers
-tests/             Unit and integration tests
-docs/              Conventions, Next.js 16 notes and the catalogue plan
+tests/             Unit, integration and end-to-end tests
+docs/              Conventions, Next.js 16 notes, the catalogue plan and screenshots
 ```
 
 Further reading:
 
+- [CHANGELOG.md](CHANGELOG.md): what changed in each release
 - [docs/CONVENTIONS.md](docs/CONVENTIONS.md): code conventions and file ownership
 - [docs/NEXT16-NOTES.md](docs/NEXT16-NOTES.md): Next.js 16 rules this codebase follows (Cache Components, `proxy.ts`, caching)
 - [docs/CATALOG-PLAN.md](docs/CATALOG-PLAN.md): products, colourways, coupons and shipping scenarios
 
-## Branches and commits
+## Branches, commits and releases
 
-The repository follows a Git Flow layout:
+The repository follows Git Flow:
 
 | Branch | Role |
 | --- | --- |
-| `main` | Stable foundation; receives `develop` when a milestone is reached |
+| `main` | Released versions only; every merge is tagged (`v0.1.0`, `v0.2.0`) |
 | `develop` | Integration branch; finished work arrives through merge commits |
-| `chore/*`, `docs/*`, `feature/*` | One branch per area of work, kept after merging for history |
-| `feature/storefront-ui` | Storefront pages in progress, not merged yet |
+| `feature/*`, `fix/*`, `docs/*`, `chore/*` | One branch per area of work, merged into `develop` and kept for history |
+| `release/*` | Version bump and changelog, merged into `main` and back into `develop` |
 
-Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/), for example `feat(cart): …`, `test(domain): …` or `docs: …`.
+The graph below is condensed: each branch is drawn as one dot labelled with its number of commits.
+
+```mermaid
+%%{init: { 'gitGraph': { 'mainBranchName': 'main', 'rotateCommitLabel': true } } }%%
+gitGraph
+  commit id: "create next app"
+  branch develop
+  checkout develop
+  branch chore/project-setup
+  commit id: "setup · 3"
+  checkout develop
+  merge chore/project-setup
+  branch docs/engineering-guides
+  commit id: "guides · 2"
+  checkout develop
+  merge docs/engineering-guides
+  branch feature/database-schema
+  commit id: "schema · 2"
+  checkout develop
+  merge feature/database-schema
+  branch feature/core-domain
+  commit id: "domain · 5"
+  checkout develop
+  merge feature/core-domain
+  branch feature/platform-services
+  commit id: "platform · 3"
+  checkout develop
+  merge feature/platform-services
+  branch feature/seed-data
+  commit id: "seed data · 5"
+  checkout develop
+  merge feature/seed-data
+  branch feature/catalog-services
+  commit id: "catalogue · 5"
+  checkout develop
+  merge feature/catalog-services
+  branch feature/commerce-backend
+  commit id: "commerce · 5"
+  checkout develop
+  merge feature/commerce-backend
+  branch feature/design-system
+  commit id: "design system · 6"
+  checkout develop
+  merge feature/design-system
+  branch feature/3d-product-pipeline
+  commit id: "3D pipeline · 6"
+  checkout develop
+  merge feature/3d-product-pipeline
+  branch docs/readme
+  commit id: "readme · 1"
+  checkout develop
+  merge docs/readme
+  checkout main
+  merge develop tag: "v0.1.0"
+  checkout develop
+  branch feature/storefront-ui
+  commit id: "storefront · 61"
+  branch feature/3d-product-families
+  commit id: "3D families · 17"
+  checkout develop
+  merge feature/storefront-ui
+  merge feature/3d-product-families
+  branch fix/storefront-polish
+  commit id: "polish · 7"
+  checkout develop
+  branch feature/admin-dashboard
+  commit id: "admin · 31"
+  checkout develop
+  merge fix/storefront-polish
+  checkout feature/admin-dashboard
+  merge develop
+  checkout develop
+  merge feature/admin-dashboard
+  branch docs/readme-0.2.0
+  commit id: "readme 0.2.0 · 2"
+  checkout develop
+  merge docs/readme-0.2.0
+  branch release/0.2.0
+  commit id: "release · 2"
+  checkout main
+  merge release/0.2.0 tag: "v0.2.0"
+  checkout develop
+  merge release/0.2.0
+```
+
+To see the full history locally:
+
+```bash
+git log --graph --oneline --decorate --all
+git log --first-parent --oneline develop   # one line per merged branch
+```
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/), for example `feat(account): add the address book` or `fix(3d): fade contact shadows before the frame edge`. Each commit carries a body that explains what changed for the shopper or the developer, and why.
 
 ## Testing
 
 ```bash
 npm run db:setup   # integration tests copy the seeded database to prisma/test.db
-npm test
+npm test           # unit and integration tests
+npm run dev        # in another terminal, then:
+npm run test:e2e   # end-to-end tests in Chrome, desktop and mobile
 ```
 
-The suite has 467 tests: unit tests for the domain rules, and integration tests for the seed, catalogue, cart, wishlist, checkout, Stripe webhook and order services. At the moment 464 pass. The 3 failures are listed under [Known issues](#known-issues).
+| Suite | Files | Tests | What it covers |
+| --- | --- | --- | --- |
+| Unit | 12 | 386 | Money, pricing, tax, shipping, coupons, inventory, catalogue rules and the order state machine |
+| Integration | 17 | 203 | Seed, catalogue, cart, wishlist, checkout, the Stripe webhook and orders on a copy of the seeded database, and every admin area: access, lists, writes, cache tags and races |
+| End to end | 10 | 33 | Browsing, search, cart, checkout and tracking, the account, wishlist, support pages, 3D, phones, and the admin from sign-in to a delivered order |
+
+All 589 unit and integration tests and all 33 end-to-end tests pass. The end-to-end run for this release used a production build (`npm run build`, then `npm start`) with its own copy of the database, because the tests place orders and create accounts.
+
+The admin tests sign in as the seeded admin. They read `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` from `.env` (or `E2E_ADMIN_EMAIL` and `E2E_ADMIN_PASSWORD`) and are skipped when neither is set.
 
 ## Known issues
 
-- 3 catalogue integration tests fail: the new-arrival and listing rails return products outside the expected set.
-- `npm run lint` reports 3 errors: one in the checkout form (in progress) and two in the 3D calibration scene.
-- Speakers, hi-fi and accessories still use placeholder geometry, so only headphones and earbuds have rendered images.
-- The storefront pages are not finished. On `main`, `/` shows a placeholder.
+- **Rate limits live in one server process.** Sign-in, sign-up, password reset and change, order placement, order tracking and the contact and newsletter forms are limited in memory. The counts reset when the server restarts and are not shared between instances. `src/lib/rate-limit.ts` explains how to back them with Redis.
+- **Client addresses come from proxy headers.** Per-address limits read `X-Forwarded-For`, then `X-Real-IP`. Run the store behind a reverse proxy that overwrites both headers. Sign-in is also limited per email address, so a forged header alone does not lift that limit.
+- **Only tested with a local SQLite file.** The Prisma schema and the libSQL adapter have not yet been run against a hosted database.
+- **Admin pages answer customers with HTTP 200.** A signed-in customer who opens an admin page sees the not-found page and no data, but the status is 200 and the tab keeps the admin title, because the admin check streams inside `<Suspense>`. Signed-out visitors are redirected to sign in.
+- **New products have no pictures** until `npm run assets:render` renders them, and a product's 3D family is fixed once it is created.
+- **Stripe edge case.** If the database refuses every write in the moment after a Stripe refund, the refund is written to the server log but not recorded on the order.
+- **Stale development cache.** If `npm run dev` keeps reloading on an error you have already fixed (this can happen after switching branches), stop the server, delete `.next/dev` and start it again.
 
 ## Roadmap
 
-1. Store layout: announcement bar, header with mega menu, footer
-2. Home page with a 3D hero and editorial sections
-3. Shop listings, and a product page with a live 3D viewer
-4. Cart drawer, checkout and account pages
-5. Remaining 3D product families
-6. Design, accessibility and performance audit, then a verified production build
+1. **Continuous integration:** lint, type check, unit and integration tests and a production build on every pull request, then the end-to-end suite against a preview deployment.
+2. **Deployment:** a hosted database, a shared rate-limit store and a deployment guide.
+3. **Admin:** render a new product's pictures from its sheet, keep an audit log of staff actions, and add staff roles with narrower rights.
+4. **3D in the room:** export the procedural models as glTF and USDZ, so phones can place a product in the room with AR.
+5. **Performance budgets:** Lighthouse checks in CI and real-user Core Web Vitals.
 
 ---
 

@@ -100,7 +100,12 @@ async function expireCheckoutSession(stripe: Stripe, sessionId: string): Promise
       return { ok: true };
     }
     if (session.status === SESSION_STATUS_COMPLETE && session.payment_status === "paid") {
-      return { ok: false, reason: "The customer has just paid this order. Refund it instead of cancelling it." };
+      return {
+        ok: false,
+        reason:
+          "This order has just been paid, so its payment can no longer be stopped. Once the payment is recorded, " +
+          "cancelling the order refunds it.",
+      };
     }
     return { ok: true };
   } catch (error) {

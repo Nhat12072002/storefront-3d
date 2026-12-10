@@ -7,6 +7,10 @@
  * - bookshelf: contrasting baffle (accent) with detail-coloured trim rings;
  * - monitor: baffle and moulded waveguide in one finish (accent), detail only on the status light;
  * - tower: veneer or lacquer all round (the baffle is body) with metal faceplates (accent).
+ *
+ * Bookshelf trim rings are anodised aluminium in the detail colour; the badge under the drivers
+ * (bookshelf) or near the foot (tower) is the same metal. The monitor carries no badge, only a
+ * status light in the detail colour.
  */
 export type DriverKind = "tweeter" | "midrange" | "woofer";
 export type MaterialRole = "body" | "accent" | "detail";
@@ -41,6 +45,10 @@ export interface FormatSpec {
   toeIn: number;
   activeSides: ReadonlyArray<"left" | "right">;
   roles: { baffle: MaterialRole; waveguide: MaterialRole; trim: MaterialRole };
+  /** Metal name badge on the baffle: under the lowest driver, near the foot, or none. */
+  badge: "under-drivers" | "foot" | null;
+  /** Status light on the baffle of an active speaker. */
+  statusLight: boolean;
 }
 
 const DEG = Math.PI / 180;
@@ -67,6 +75,8 @@ export const FORMAT_SPECS: Record<"bookshelf" | "monitor" | "tower", FormatSpec>
     toeIn: 4 * DEG,
     activeSides: ["left"],
     roles: { baffle: "accent", waveguide: "accent", trim: "detail" },
+    badge: "under-drivers",
+    statusLight: false,
   },
   monitor: {
     edgeRadius: 0.0035,
@@ -89,6 +99,8 @@ export const FORMAT_SPECS: Record<"bookshelf" | "monitor" | "tower", FormatSpec>
     toeIn: 4 * DEG,
     activeSides: ["left", "right"],
     roles: { baffle: "accent", waveguide: "accent", trim: "accent" },
+    badge: null,
+    statusLight: true,
   },
   tower: {
     edgeRadius: 0.008,
@@ -111,5 +123,7 @@ export const FORMAT_SPECS: Record<"bookshelf" | "monitor" | "tower", FormatSpec>
     toeIn: 4 * DEG,
     activeSides: [],
     roles: { baffle: "body", waveguide: "accent", trim: "accent" },
+    badge: "foot",
+    statusLight: false,
   },
 };

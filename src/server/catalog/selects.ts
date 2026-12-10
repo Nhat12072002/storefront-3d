@@ -12,6 +12,13 @@ export const VISIBLE_PRODUCT_WHERE = {
   variants: { some: {} },
 } satisfies Prisma.ProductWhereInput;
 
+/**
+ * The best-seller ranking: units sold, then name, then id. The "Best seller" flag and the best-seller
+ * rail both read it, so they break ties the same way and the rail's first cards are the flagged ones.
+ */
+export const BEST_SELLER_ORDER = [{ salesCount: "desc" }, { name: "asc" }, { id: "asc" }] satisfies
+  Prisma.ProductOrderByWithRelationInput[];
+
 const VARIANT_ORDER = [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }] satisfies
   Prisma.ProductVariantOrderByWithRelationInput[];
 

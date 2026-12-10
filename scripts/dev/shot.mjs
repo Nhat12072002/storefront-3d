@@ -15,6 +15,8 @@
  *   --full              Capture the full page instead of the viewport
  *   --selector <css>    Capture only this element (scrolled into view)
  *   --scroll-y <px>     Scroll to this offset before capturing
+ *   --scroll-through    Scroll down the whole page first, so lazy images load and scroll reveals
+ *                       play, then return to the top (use with --full)
  *   --wait <ms>         Extra settle time after load (default 1200)
  *   --click <css>       Click an element before capturing (repeatable)
  *   --reduced-motion    Emulate prefers-reduced-motion: reduce
@@ -41,7 +43,7 @@ function parseArgs(argv) {
       continue;
     }
     const key = arg.slice(2);
-    const isFlag = ["full", "mobile", "reduced-motion", "no-webgl", "software-gl"].includes(key);
+    const isFlag = ["full", "mobile", "reduced-motion", "no-webgl", "software-gl", "scroll-through"].includes(key);
     const value = isFlag ? true : argv[(index += 1)];
     if (Array.isArray(options[key])) options[key].push(value);
     else options[key] = value;
@@ -121,6 +123,18 @@ try {
   for (const selector of options.click) {
     await page.click(String(selector), { timeout: 10_000 });
     await page.waitForTimeout(400);
+  }
+  if (options["scroll-through"]) {
+    // One viewport at a time, slow enough for IntersectionObserver reveals and lazy images to fire.
+    await page.evaluate(async (stepMs) => {
+      const step = Math.round(window.innerHeight * 0.75);
+      for (let y = 0; y < document.documentElement.scrollHeight; y += step) {
+        window.scrollTo({ top: y, behavior: "instant" });
+        await new Promise((resolve) => setTimeout(resolve, stepMs));
+      }
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }, 350);
+    await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
   }
   if (options["scroll-y"] !== undefined) {
     await page.evaluate((y) => window.scrollTo({ top: y, behavior: "instant" }), Number(options["scroll-y"]));

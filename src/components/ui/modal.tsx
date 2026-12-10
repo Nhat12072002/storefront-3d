@@ -32,7 +32,8 @@ export interface ModalProps {
  * Base of Dialog and Drawer, on the native modal <dialog>: the browser puts it in the top layer and
  * makes the page behind inert. On top of that: Tab wraps inside, Escape and a press on the backdrop
  * close, focus returns to the opener, and the page stops scrolling (useLockBodyScroll, which also
- * pauses Lenis). The `open` prop is the single source of truth.
+ * pauses Lenis). The `open` prop is the single source of truth. A modal whose route is hidden or
+ * unmounted while it is open closes itself.
  */
 export function Modal({ open, onOpenChange, labelledBy, describedBy, initialFocusRef, className, children }: ModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -57,9 +58,16 @@ export function Modal({ open, onOpenChange, labelledBy, describedBy, initialFocu
   }, [open, initialFocusRef]);
 
   useEffect(() => {
+    const dialog = dialogRef.current;
     const returnFocus = returnFocusRef;
-    // Unmounted while open (a route change): give focus back instead of leaving it on <body>.
-    return () => returnFocus.current?.focus({ preventScroll: true });
+    return () => {
+      // Next keeps a route the visitor left mounted in a hidden <Activity>: its effects clean up but
+      // its DOM stays. A modal <dialog> still open there would keep the next page inert (the cart
+      // drawer's Check out link), so it closes here, and its `close` event tells the owner.
+      if (dialog?.open) dialog.close();
+      // Unmounted or hidden while open (a route change): give focus back instead of leaving it on <body>.
+      returnFocus.current?.focus({ preventScroll: true });
+    };
   }, []);
 
   const handleCancel = (event: SyntheticEvent<HTMLDialogElement>) => {

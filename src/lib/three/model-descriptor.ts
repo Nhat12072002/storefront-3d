@@ -88,7 +88,8 @@ export const familyParamSchemas = {
     strap: z.boolean().default(true),
   }),
   soundbar: z.object({
-    length: z.enum(["compact", "full"]).default("full"),
+    /** Defaults to the compact bar: the catalog lists it first and sells it at the base price. */
+    length: z.enum(["compact", "full"]).default("compact"),
     fabric: z.boolean().default(true),
   }),
   turntable: z.object({
