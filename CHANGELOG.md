@@ -1,0 +1,103 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.2.0] - 2026-12-10
+
+The storefront, the customer account, the help pages, live 3D and the admin.
+Every product family is modelled, so every product has its photography.
+
+### Added
+
+- Home page: a live 3D hero that fades in over the hero still on capable devices,
+  best sellers, collection line-ups, a craft detail section and the category index.
+- Shop, category and collection listings with filter chips, sorting and pagination,
+  and a search page with a start sheet.
+- Product page: the gallery of rendered stills, a live 3D viewer (orbit, explode,
+  colourways, keyboard controls), the buying column, specifications, measurements,
+  reviews and related products.
+- Cart page and drawer with coupons, a single-page checkout with live shipping and
+  tax quotes, demo or Stripe payment, the confirmation page and order tracking.
+- Wishlist page for guests and signed-in customers.
+- Customer account: sign in, sign up, forgotten and reset password, the overview,
+  order history and order pages with cancellation, the address book and settings
+  (profile, password and signed-in devices).
+- Help and content: order tracking, the contact form, questions and answers, the
+  store policies, the studio page, and the sitemap and robots rules.
+- 3D models for seven more families: bookshelf speakers, soundbar, portable speakers,
+  turntables, amplifiers, headphone stands and the carry case, with shared geometry
+  builders, and 126 new images (110 cut-outs and 16 Open Graph cards).
+- Admin at `/admin`, for administrators only: a dashboard (sales against the
+  previous period, daily revenue, best sellers, work waiting and recent orders);
+  orders with search, filters, every step from packing to delivery, cancellations,
+  refunds, returns and internal notes; products with variants, prices, stock and
+  publishing; categories; coupons; customers with sign-out from every device;
+  review moderation with undo; the contact inbox; and the newsletter list with a
+  CSV export.
+- An Admin link in the store header and the phone menu for administrators.
+- End-to-end tests in Chrome for the shopper's main paths, phones and the admin.
+
+### Changed
+
+- Each route group layout renders the page's one `<main>` landmark; pages no longer
+  render their own.
+- Every form shares one email rule and one summary message, and a redirect after
+  sign-in, sign-up, password reset or a confirmed order replaces the form's page in
+  the browser history.
+- Every cookie lifetime is kept in one table that the privacy policy reads.
+- On narrow cards the index and badge sit under the product picture.
+
+### Fixed
+
+- The contact shadow fades out before the edge of its plane, so cut-outs no longer
+  show a straight cut; the headphone and earbud images are rendered again.
+- A live view no longer freezes the page while its shaders compile, and a canvas
+  that closes is no longer reported as a lost WebGL context.
+- Stretched procedural textures (brushed metal, wood grain) tile without seams.
+- The best-seller flag and the best-seller rail break ties the same way.
+- Measurement labels wrap only between whole figures, and figure labels read
+  correctly in screen readers.
+- A link to a question on the questions page opens its answer.
+- The search overlay and the mobile menu stay open when they are opened right after
+  the page loads.
+- A cart drawer or dialog left open on a page you leave no longer blocks the next
+  page, such as the checkout.
+- A refund or void sent to Stripe is recorded on the order, with a timeline line,
+  even when a change made at the same moment refuses the order's own update.
+- Smaller fixes to the checkout's first shipping quote, the calibration camera, an
+  image's alt text and a date-dependent test.
+
+## [0.1.0] - 2026-12-09
+
+The foundation: data, domain rules, services, the design system and the product
+render pipeline. No storefront pages yet.
+
+### Added
+
+- Project setup: Next.js 16 App Router with Cache Components, strict TypeScript,
+  Tailwind CSS v4, Vitest and Playwright.
+- Database: Prisma 7 schema and initial migration, connected through the libSQL adapter.
+- Domain rules: money, pricing, tax, shipping, coupons, inventory, catalogue rules
+  and the order state machine, with unit tests.
+- Platform services: password hashing, signed sessions, safe redirects, rate limiting,
+  and console and Resend email providers.
+- Seed data: a 26-product catalogue with brands, categories, collections and colours,
+  plus customers, reviews, orders, coupons and shipping methods.
+- Catalogue services: cached catalogue, listing and search queries, reviews,
+  newsletter sign-up, the contact form, and health and search-suggestion endpoints.
+- Commerce services: cart and wishlist with guest merge, demo and Stripe payment
+  providers, order placement, the Stripe webhook, and order tracking and cancellation.
+- Design system: tokens, typography, UI and motion primitives, client stores and a
+  playground at `/dev/design`.
+- 3D pipeline: a managed canvas, a studio stage, procedural materials and models,
+  a headless render route and script, rendered product images and Open Graph cards.
+- Documentation: the README, code conventions, Next.js 16 notes and the catalogue plan.
+
+[Unreleased]: https://github.com/Nhat12072002/storefront-3d/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Nhat12072002/storefront-3d/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/Nhat12072002/storefront-3d/releases/tag/v0.1.0
