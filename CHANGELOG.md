@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   save is refused while a colour pair is below WCAG AA, the last 20 saves can be
   restored, and an appearance can be exported and imported as a JSON file.
 - An appearance can reduce motion for every visitor, whatever their own settings.
+- Seasonal effects for seven holidays: Tết Nguyên Đán and Tết Trung Thu on the
+  Vietnamese lunar calendar, Christmas, New Year, Valentine's Day, Halloween and
+  Black Friday. Each season has an effect drawn over the page, a ribbon in the
+  announcement bar and an optional accent kept at AA. It also has a yearly window
+  and the pages it shows on. The admin sets them in Settings, Seasonal effects,
+  with a timeline, a date check and a preview on the store. Visitors can switch
+  the effects off.
 - PostgreSQL next to SQLite: the scheme of `DATABASE_URL` picks the database. The
   PostgreSQL schema and migrations are generated from the SQLite schema
   (`npm run db:schema:postgres`), and every test suite runs on both
