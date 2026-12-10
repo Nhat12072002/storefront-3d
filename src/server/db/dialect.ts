@@ -45,3 +45,13 @@ export function jsonTextContains(key: string, text: string): Prisma.JsonFilter {
 export function utcDayOf(column: Prisma.Sql): Prisma.Sql {
   return isPostgres ? Prisma.sql`to_char(${column}, 'YYYY-MM-DD')` : Prisma.sql`date(${column})`;
 }
+
+/**
+ * The one order in which transactions take rows of a table: by id, as plain code-unit comparison. Every
+ * transaction that writes several rows of a table (stock, sales counts) goes in this order, so two of
+ * them never wait for each other in a circle.
+ */
+export function compareLockOrder(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}

@@ -13,6 +13,7 @@ import {
   type ProductSheetInput,
 } from "@/lib/validation/admin/catalog";
 import { isValidEntityId } from "@/lib/validation/review";
+import { compareLockOrder } from "@/server/db/dialect";
 import { fail, ok, type ActionResult } from "@/types/action";
 
 import {
@@ -99,10 +100,12 @@ function checkProductRules(current: CurrentProduct, sheet: ProductSheetInput, fi
 /**
  * Units on the shelf, written only where the sheet changed them and only if they are still what the
  * sheet was drawn with: a checkout that took units in between makes the save stop rather than
- * silently overwrite the count.
+ * silently overwrite the count. Rows are written in variant id order, as checkout takes them (see
+ * writeOrder in src/server/checkout/order-transaction.ts), so a save and a checkout never deadlock.
  */
 async function writeStock(tx: Tx, variants: readonly SheetVariant[]): Promise<void> {
-  for (const [index, variant] of variants.entries()) {
+  const inLockOrder = [...variants.entries()].sort(([, a], [, b]) => compareLockOrder(a.id, b.id));
+  for (const [index, variant] of inLockOrder) {
     if (variant.stock === variant.stockWas) continue;
     const written = await tx.inventory.updateMany({
       where: { variantId: variant.id, quantity: variant.stockWas },

@@ -17,6 +17,7 @@ import {
   shippingMethodSelect,
   toShippingMethodRecord,
 } from "@/server/cart";
+import { compareLockOrder } from "@/server/db/dialect";
 import type { ActionErrorCode } from "@/types/action";
 
 import type { OrderDraft, OrderDraftLine } from "./order-draft";
@@ -38,9 +39,9 @@ export interface CreatedOrder {
   paymentId: string;
 }
 
-/** Order number collisions and SQLite write conflicts are retried with a fresh number. */
+/** Order number collisions, write conflicts and deadlocks are retried, with a fresh number. */
 const MAX_ORDER_ATTEMPTS = 3;
-/** Concurrent checkouts queue for the single SQLite writer; give them time instead of failing. */
+/** Concurrent checkouts queue for the rows they share (SQLite: for its single writer); give them time. */
 const TRANSACTION_OPTIONS = { maxWait: 10_000, timeout: 20_000 } as const;
 
 const variantCheckSelect = {
@@ -53,7 +54,8 @@ const variantCheckSelect = {
 /**
  * Re-check one line against the stored variant and take its units off the shelf. The decrement is
  * conditional (compare-and-swap on the stock that was read), so two checkouts can never sell the same
- * last unit, even from two server processes.
+ * last unit, even from two server processes: on PostgreSQL the second UPDATE waits for the first and
+ * re-checks its condition against the committed row.
  */
 async function takeStock(tx: Prisma.TransactionClient, line: OrderDraftLine): Promise<void> {
   const variant = await tx.productVariant.findUnique({ where: { id: line.variantId }, select: variantCheckSelect });
@@ -79,7 +81,15 @@ async function takeStock(tx: Prisma.TransactionClient, line: OrderDraftLine): Pr
   if (taken.count === 0) {
     throw new CheckoutRejection("OUT_OF_STOCK", `${line.itemName} sold out while you were checking out.`);
   }
-  await tx.product.updateMany({ where: { id: line.productId }, data: { salesCount: { increment: line.quantity } } });
+}
+
+/** The sale counts towards best sellers: one increment per product, in id order (see writeOrder). */
+async function countSales(tx: Prisma.TransactionClient, lines: readonly OrderDraftLine[]): Promise<void> {
+  const units = new Map<string, number>();
+  for (const line of lines) units.set(line.productId, (units.get(line.productId) ?? 0) + line.quantity);
+  for (const productId of [...units.keys()].sort(compareLockOrder)) {
+    await tx.product.updateMany({ where: { id: productId }, data: { salesCount: { increment: units.get(productId) } } });
+  }
 }
 
 /** Re-evaluate the code inside the transaction and count the redemption against its usage limit. */
@@ -178,12 +188,21 @@ function orderData(draft: OrderDraft, { number, couponId, provider }: OrderIdent
   } satisfies Prisma.OrderUncheckedCreateInput;
 }
 
+/**
+ * Every transaction that writes stock, sales counts or coupon uses takes those rows in one order:
+ * inventory by variant id, then products by id, then the coupon. Order cancellations (restoreStock) and
+ * product sheet stock edits (writeStock) take theirs in the same order. Concurrent checkouts on
+ * PostgreSQL then queue for a row instead of deadlocking on two; a deadlock that still happens is
+ * retried by createOrder.
+ */
 async function writeOrder(
   tx: Prisma.TransactionClient,
   draft: OrderDraft,
   provider: PaymentProviderKind,
 ): Promise<CreatedOrder> {
-  for (const line of draft.lines) await takeStock(tx, line);
+  const lines = [...draft.lines].sort((a, b) => compareLockOrder(a.variantId, b.variantId));
+  for (const line of lines) await takeStock(tx, line);
+  await countSales(tx, lines);
   const couponId = await redeemCoupon(tx, draft);
   await checkShipping(tx, draft);
   const order = await tx.order.create({
