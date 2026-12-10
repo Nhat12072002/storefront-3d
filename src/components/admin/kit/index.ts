@@ -37,6 +37,7 @@ export {
 } from "./filter-bar";
 export { formatCount, formatCountNoun, type CountNoun } from "./format";
 export { ListFooter, type ListFooterProps } from "./list-footer";
+export { AdminListSkeleton, type AdminListSkeletonProps } from "./list-skeleton";
 export {
   DEFAULT_PAGE_SIZES,
   defineAdminList,
