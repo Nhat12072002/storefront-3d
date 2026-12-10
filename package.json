@@ -3,7 +3,9 @@
   "version": "0.2.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/dev-cache-guard.mjs",
     "dev": "next dev",
+    "dev:fresh": "node scripts/dev-cache-guard.mjs --reset && next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
