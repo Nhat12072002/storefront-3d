@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 
-import { PrismaLibSql } from "@prisma/adapter-libsql";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { PrismaClient } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
+import { createDriverAdapter } from "@/lib/db-adapter";
 import { createDatabaseRateLimitStore, type RateLimitDatabase } from "@/lib/rate-limit/database-store";
 import { createMemoryRateLimitStore } from "@/lib/rate-limit/memory-store";
 import type { RateLimitStore } from "@/lib/rate-limit/sliding-window";
@@ -122,7 +122,7 @@ describe.skipIf(!hasSeededDatabase)("rate-limit stores", () => {
     it("shares one count between server instances with their own connections", async () => {
       const url = process.env.DATABASE_URL;
       if (!url) throw new Error("DATABASE_URL is not set.");
-      const second = new PrismaClient({ adapter: new PrismaLibSql({ url }) });
+      const second = new PrismaClient({ adapter: createDriverAdapter(url) });
       extraClients.push(second);
       const instances = [createDatabaseRateLimitStore(db), createDatabaseRateLimitStore(second)];
       const key = freshKey("instances");
