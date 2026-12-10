@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A running `npm run dev` now picks up a regenerated Prisma client. After
+  `prisma generate` (a pull with a new migration), product pages, the home hero
+  and Settings no longer fail with "Unknown field" or a missing model until the
+  server restarts.
+- The development server no longer logs an error for the admin navigation counts
+  on every admin page.
+- Attributes that browser extensions add to the page body no longer raise
+  hydration warnings in development.
+
 ## [0.3.0] - 2026-12-11
 
 PostgreSQL next to SQLite, rate limits shared by every server instance, pictures

@@ -441,11 +441,11 @@ npm run test:e2e   # end-to-end tests in Chrome, desktop and mobile
 
 | Suite | Files | Tests | What it covers |
 | --- | --- | --- | --- |
-| Unit | 28 | 815 | Money, pricing, tax, shipping, coupons, inventory, catalogue rules, the order state machine, rate limits, product pictures, appearance tokens and colour contrast, the lunar calendar and the seasons, and the PostgreSQL schema |
+| Unit | 29 | 818 | Money, pricing, tax, shipping, coupons, inventory, catalogue rules, the order state machine, rate limits, product pictures, appearance tokens and colour contrast, the lunar calendar and the seasons, and the PostgreSQL schema |
 | Integration | 23 | 279 | Seed, catalogue, cart, wishlist, checkout, the Stripe webhook, orders and rate limits on a copy of the seeded database, and every admin area, appearance and seasons included: access, lists, writes, cache tags and races |
 | End to end | 12 | 44 | Browsing, search, cart, checkout and tracking, the account, wishlist, support pages, 3D, phones, the admin from sign-in to a delivered order, appearance templates and preview, and seasonal effects |
 
-All 1,094 unit and integration tests and all 44 end-to-end tests pass. The integration tests also pass on PostgreSQL (279 tests, run with `TEST_DATABASE_URL` as [docs/DATABASES.md](docs/DATABASES.md) describes). The end-to-end run for this release used a production build (`npm run build`, then `npm start`) with its own copy of the database, because the tests place orders and create accounts.
+All 1,097 unit and integration tests and all 44 end-to-end tests pass. The integration tests also pass on PostgreSQL (279 tests, run with `TEST_DATABASE_URL` as [docs/DATABASES.md](docs/DATABASES.md) describes). The end-to-end run for this release used a production build (`npm run build`, then `npm start`) with its own copy of the database, because the tests place orders and create accounts.
 
 The admin tests sign in as the seeded admin. They read `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` from `.env` (or `E2E_ADMIN_EMAIL` and `E2E_ADMIN_PASSWORD`) and are skipped when neither is set.
 
