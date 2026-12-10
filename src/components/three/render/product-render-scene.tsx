@@ -14,13 +14,15 @@ import { useStage } from "../stage/stage-context";
 import { StudioStage } from "../stage/studio-stage";
 import type { RigYawSource } from "../stage/studio-lighting";
 import { useModelRadius } from "../stage/use-model-bounds";
-import { installRenderCapture, setRenderState } from "./render-capture";
+import { createStillCapture, type StillCapture } from "./render-capture";
 import type { ProductRenderInput } from "./render-input";
 
 /**
  * One product still for the image pipeline: a transparent, supersampled canvas of the output size
  * with the studio stage, the model framed for the requested view and the lighting rig turned with
- * the camera. Deterministic: the same input always produces the same pixels.
+ * the camera. Deterministic: the same input always produces the same pixels. Once the still has
+ * settled it hands its capture to `onReady`; a failure goes to `onError`. The render page passes
+ * both on to scripts/render-images.ts; the admin's picture renderer uses them directly.
  */
 
 /** Device pixels per output pixel; the capture downsamples, which smooths edges and fine detail. */
@@ -61,9 +63,11 @@ interface RenderCameraProps {
   /** Shadow fade along the still's edges, written once the view is framed. */
   frameFade: Vector4;
   isMeasured: boolean;
+  /** Called once, when the still has settled. */
+  onSettled: () => void;
 }
 
-function RenderCamera({ root, preset, rigYawRef, frameFade, isMeasured }: RenderCameraProps) {
+function RenderCamera({ root, preset, rigYawRef, frameFade, isMeasured, onSettled }: RenderCameraProps) {
   const camera = useThree((state) => state.camera);
   const size = useThree((state) => state.size);
   const { requestShadowUpdate } = useStage();
@@ -94,13 +98,13 @@ function RenderCamera({ root, preset, rigYawRef, frameFade, isMeasured }: Render
       return;
     }
     state.frames += 1;
-    if (state.frames === SETTLE_FRAMES) setRenderState("ready");
+    if (state.frames === SETTLE_FRAMES) onSettled();
   });
 
   return null;
 }
 
-function ProductRenderContent({ input }: { input: ProductRenderInput }) {
+function ProductRenderContent({ input, onSettled }: { input: ProductRenderInput; onSettled: () => void }) {
   const root = useRef<Group>(null);
   const rigYawRef = useRef(0);
   // No fade until the view is framed (the first frames are never captured).
@@ -115,26 +119,51 @@ function ProductRenderContent({ input }: { input: ProductRenderInput }) {
       <group ref={root}>
         <ProductModel descriptor={input.descriptor} colorKey={input.colorKey} dimensions={input.dimensions} />
       </group>
-      <RenderCamera root={root} preset={framing} rigYawRef={rigYawRef} frameFade={frameFade} isMeasured={radius !== null} />
+      <RenderCamera
+        root={root}
+        preset={framing}
+        rigYawRef={rigYawRef}
+        frameFade={frameFade}
+        isMeasured={radius !== null}
+        onSettled={onSettled}
+      />
     </StudioStage>
   );
 }
 
-export function ProductRenderScene({ input }: { input: ProductRenderInput }) {
+export interface ProductRenderSceneProps {
+  input: ProductRenderInput;
+  /** The still has settled: capture it now (it stays as it is until the scene unmounts). */
+  onReady: (capture: StillCapture) => void;
+  /** The scene failed: a shader, the model, the WebGL context. */
+  onError: (error: unknown) => void;
+}
+
+export function ProductRenderScene({ input, onReady, onError }: ProductRenderSceneProps) {
+  const captureRef = useRef<StillCapture | null>(null);
+  const handleSettled = () => {
+    if (captureRef.current) onReady(captureRef.current);
+    else onError(new Error("The canvas was not created"));
+  };
   return (
-    <ThreeErrorBoundary fallback={null} onError={(error) => setRenderState("error", error)}>
+    <ThreeErrorBoundary fallback={null} onError={onError}>
       <div style={{ width: input.width, height: input.height, flex: "none" }}>
         <Canvas
           dpr={SUPERSAMPLE}
           gl={{ alpha: true, antialias: true, preserveDrawingBuffer: true, toneMapping: NeutralToneMapping, outputColorSpace: SRGBColorSpace }}
           shadows={{ enabled: true, type: PCFShadowMap }}
           camera={{ fov: 22, near: 0.01, far: 20, position: [0, 0.1, 1] }}
-          onCreated={({ gl }) =>
-            installRenderCapture({ source: gl.domElement, width: input.width, height: input.height, background: input.background })
-          }
+          onCreated={({ gl }) => {
+            captureRef.current = createStillCapture({
+              source: gl.domElement,
+              width: input.width,
+              height: input.height,
+              background: input.background,
+            });
+          }}
         >
           <Suspense fallback={null}>
-            <ProductRenderContent input={input} />
+            <ProductRenderContent input={input} onSettled={handleSettled} />
           </Suspense>
         </Canvas>
       </div>
