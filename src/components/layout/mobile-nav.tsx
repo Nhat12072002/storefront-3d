@@ -2,6 +2,7 @@
 
 import { Search } from "lucide-react";
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 import { Drawer } from "@/components/ui/drawer";
 import { ICON_PROPS } from "@/components/ui/icon";
@@ -19,11 +20,20 @@ const STUDIO_AND_HELP_LINKS = [
   ...HELP_LINKS.filter((link) => !STUDIO_LINKS.some((studio) => studio.href === link.href)),
 ];
 
+export interface MobileNavProps {
+  navigation: NavigationData;
+  /**
+   * Under the account links: the way into the admin, streamed by the layout inside <Suspense> (it
+   * reads the session) and empty for everyone but administrators.
+   */
+  adminLinkSlot?: ReactNode;
+}
+
 /**
  * The navigation sheet of phones and tablets: categories first, large, with a cut-out each; then the
  * shortcuts, collections, account and help. Opens from the left; closes on navigation.
  */
-export function MobileNav({ navigation }: { navigation: NavigationData }) {
+export function MobileNav({ navigation, adminLinkSlot }: MobileNavProps) {
   const isOpen = useUiStore((state) => state.isMobileNavOpen);
   const closeMobileNav = useUiStore((state) => state.closeMobileNav);
   const openSearch = useUiStore((state) => state.openSearch);
@@ -82,7 +92,10 @@ export function MobileNav({ navigation }: { navigation: NavigationData }) {
 
         <div className="flex flex-col gap-3">
           <PanelLabel>Your account</PanelLabel>
-          <MenuLinkList links={ACCOUNT_LINKS} />
+          <div>
+            <MenuLinkList links={ACCOUNT_LINKS} />
+            {adminLinkSlot}
+          </div>
         </div>
 
         <div className="flex flex-col gap-3">
