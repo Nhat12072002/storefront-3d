@@ -27,6 +27,7 @@ function toBadges(counts: AdminNavCounts | null): AdminNavBadges {
   if (!counts) return {};
   return {
     orders: { value: counts.ordersToFulfil, spoken: `${counts.ordersToFulfil} to fulfil` },
+    reviews: { value: counts.reviewsPending, spoken: `${counts.reviewsPending} to moderate` },
     messages: { value: counts.newMessages, spoken: `${counts.newMessages} new` },
   };
 }
