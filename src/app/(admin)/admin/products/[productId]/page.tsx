@@ -2,14 +2,12 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
-import { PicturesSection } from "@/components/admin/catalog/product-media";
 import { ProductSheetForm } from "@/components/admin/catalog/product-sheet-form";
 import {
   ProductSheetHeader,
   ProductSheetSkeleton,
   ProductSheetSummary,
 } from "@/components/admin/catalog/product-sheet-header";
-import { READ_ONLY_SECTION_START } from "@/components/admin/catalog/sheet-context";
 import { requireAdmin } from "@/lib/auth";
 import { CATALOG_LIMITS } from "@/lib/validation/admin/catalog";
 import { getAdminProductFormOptions, getAdminProductSheet } from "@/server/admin";
@@ -34,16 +32,15 @@ async function ProductSheet({ params }: Pick<AdminProductPageProps, "params">) {
     <>
       <ProductSheetHeader sheet={sheet} />
       <ProductSheetSummary sheet={sheet} />
-      <ProductSheetForm sheet={sheet} options={options} limits={CATALOG_LIMITS}>
-        <PicturesSection index={READ_ONLY_SECTION_START} images={sheet.images} />
-      </ProductSheetForm>
+      <ProductSheetForm sheet={sheet} options={options} limits={CATALOG_LIMITS} />
     </>
   );
 }
 
 /**
- * One product's sheet: its copy, price, variants and stock, merchandising and search fields and its
- * 3D model, with its pictures for reference. Any status: drafts and archived products open here too.
+ * One product's sheet: its copy, price, variants and stock, merchandising and search fields, its 3D
+ * model, and its pictures, rendered from that model here. Any status: drafts and archived products
+ * open here too.
  */
 export default function AdminProductPage({ params }: AdminProductPageProps) {
   return (

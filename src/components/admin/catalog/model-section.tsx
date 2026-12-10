@@ -11,7 +11,7 @@ import type { AdminModelSummary } from "@/server/admin";
 import { isSameModel, ModelFields, type ModelFieldsValue } from "./model-fields";
 import type { SheetSectionProps } from "./sheet-context";
 
-const CHANGED_MODEL_NOTE = "Its pictures show the saved shape until they are rendered again.";
+const CHANGED_MODEL_NOTE = "Its pictures show the saved shape. Save the sheet, then render them again under Pictures.";
 
 /** The family and shape a procedural model is saved with; null for a model file or no model. */
 function savedValueOf(model: AdminModelSummary | null): ModelFieldsValue | null {
@@ -22,7 +22,7 @@ function savedValueOf(model: AdminModelSummary | null): ModelFieldsValue | null 
  * What the 3D viewer and the picture renderer draw: the family and its shape, editable, and the
  * palette of each colour, read-only (a colour gets its palette when a variant in it is added). A
  * product drawn from a model file shows the file instead. While the fields differ from what is saved,
- * a note says the pictures will need drawing again.
+ * a note says the pictures will need drawing again: the pictures section below asks once it is saved.
  */
 export function ModelSection({ index, sheet, options, fieldError }: SheetSectionProps) {
   const { model } = sheet;
@@ -50,7 +50,7 @@ export function ModelSection({ index, sheet, options, fieldError }: SheetSection
   }
 
   const isChanged = saved !== null && value.family !== "" && !isSameModel(value, saved, options.familyParams);
-  const hasPictures = sheet.images.length > 0;
+  const hasPictures = sheet.pictures.state !== "none" && sheet.pictures.state !== "unavailable";
   const note = isChanged && hasPictures ? CHANGED_MODEL_NOTE : "";
 
   return (

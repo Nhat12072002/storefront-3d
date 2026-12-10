@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 
 import { saveProductAction } from "@/actions/admin/catalog";
 import { FormNotice, useActionForm, type FormStateAction } from "@/components/account/form-notice";
@@ -12,6 +12,7 @@ import type { AdminProductFormOptions, AdminProductSheet } from "@/server/admin"
 
 import { AddVariantDialog } from "./add-variant-dialog";
 import { ModelSection } from "./model-section";
+import { PicturesSection } from "./pictures-section";
 import type { SheetSectionProps } from "./sheet-context";
 import { DetailsSection, QuestionsSection } from "./sheet-details";
 import {
@@ -30,18 +31,19 @@ export interface ProductSheetFormProps {
   sheet: AdminProductSheet;
   options: AdminProductFormOptions;
   limits: CatalogLimits;
-  /** Read-only sections drawn on the server, numbered from READ_ONLY_SECTION_START: the pictures. */
-  children?: ReactNode;
 }
 
 /**
  * The product sheet: every field the store prints and the 3D model it is drawn from, in numbered
  * sections, saved together. Errors land under their fields and focus moves to the first; a success
  * is confirmed in a toast and the page re-renders with what was stored, while the focus stays on the
- * save button. The add-variant dialog posts its own form, so it is rendered after this one.
+ * save button. The pictures section renders and saves on its own buttons, from the saved sheet, so it
+ * waits while the fields have unsaved changes. The add-variant dialog posts its own form, so it is
+ * rendered after this one.
  */
-export function ProductSheetForm({ sheet, options, limits, children }: ProductSheetFormProps) {
+export function ProductSheetForm({ sheet, options, limits }: ProductSheetFormProps) {
   const [variantDialog, setVariantDialog] = useState({ isOpen: false, key: 0 });
+  const [isDirty, setIsDirty] = useState(false);
   const save: FormStateAction = async (previous, formData) => {
     const next = await saveProductAction(sheet.id, previous, formData);
     if (next.status === "success") toast({ tone: "success", title: next.message ?? SAVED_FALLBACK_MESSAGE });
@@ -73,7 +75,7 @@ export function ProductSheetForm({ sheet, options, limits, children }: ProductSh
         <CollectionsSection {...section(8)} />
         <SearchSection {...section(9)} />
         <ModelSection {...section(10)} />
-        {children}
+        <PicturesSection index={11} sheet={sheet} isSheetDirty={isDirty} />
         {state.status === "error" && noticeMessage ? (
           <FormNotice ref={noticeRef} tone="error">
             {noticeMessage}
@@ -84,6 +86,7 @@ export function ProductSheetForm({ sheet, options, limits, children }: ProductSh
           isPending={isPending}
           cancelHref={routes.adminProducts()}
           savedMarker={state.status === "success" ? state : null}
+          onDirtyChange={setIsDirty}
         />
       </form>
       <AddVariantDialog
