@@ -567,3 +567,38 @@ model ContactMessage {
 
   @@index([status, createdAt])
 }
+
+// ───────────────────────────── Settings ─────────────────────────────
+
+/// Store-wide settings edited in the admin's Settings area, one row per area ("appearance",
+/// "seasons"). The value is JSON, checked by the area's zod schema on every read and write, so a
+/// row written by an older version still parses or falls back to the defaults.
+model StoreSetting {
+  key         String   @id
+  value       Json
+  updatedAt   DateTime @updatedAt
+  /// Who saved it last: an id and a name kept as written, so the record outlives the account.
+  updatedById String?
+  updatedBy   String?
+}
+
+/// Saved versions of the store's appearance, newest first: the undo history of Settings, Appearance.
+/// Only the most recent few are kept (src/server/admin/appearance.ts).
+model AppearanceRevision {
+  id         String   @id @default(cuid())
+  value      Json
+  /// What the save did: "Applied the Dark studio template", "Imported sotto-theme.json".
+  note       String
+  authorId   String?
+  authorName String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+/// An administrator's unsaved appearance, shown only to them while they preview it on the store.
+model AppearanceDraft {
+  userId    String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
