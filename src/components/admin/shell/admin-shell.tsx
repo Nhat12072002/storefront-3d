@@ -9,16 +9,24 @@ import { AdminChrome } from "./admin-chrome";
 import type { AdminNavBadges } from "./admin-nav";
 import { ADMIN_SECTIONS } from "./admin-sections";
 
+/** True for the error a read gets when its render was abandoned before it finished. */
+function isAbortError(error: unknown): boolean {
+  return typeof error === "object" && error !== null && (error as { name?: unknown }).name === "AbortError";
+}
+
 /**
  * The counts are a convenience: when they cannot be read the navigation still renders, without
- * them, and the failure is logged. Next's own interrupts (redirect, notFound) pass through.
+ * them, and the failure is logged. Next's own interrupts (redirect, notFound) pass through, and an
+ * abandoned render is not a failure: the development server ends a validation render of every
+ * admin page while its reads are still out, and a visitor who leaves early does the same, so an
+ * AbortError has nothing to report.
  */
 async function readNavCounts(): Promise<AdminNavCounts | null> {
   try {
     return await getAdminNavCounts();
   } catch (error) {
     unstable_rethrow(error);
-    console.error("[admin] navigation counts could not be read", error);
+    if (!isAbortError(error)) console.error("[admin] navigation counts could not be read", error);
     return null;
   }
 }
