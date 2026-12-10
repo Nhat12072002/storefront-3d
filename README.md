@@ -6,7 +6,7 @@
 
 Every product in the catalogue is modelled procedurally in three.js. The same models render the shop's product photography and turn live on the product page and the home page.
 
-![Version](https://img.shields.io/badge/version-0.2.0-2456d6)
+![Version](https://img.shields.io/badge/version-0.3.0-2456d6)
 ![Next.js](https://img.shields.io/badge/Next.js-16.5-000000?logo=nextdotjs&logoColor=white)
 ![React](https://img.shields.io/badge/React-19.3-149eca?logo=react&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)
@@ -45,10 +45,12 @@ SOTTO sells headphones, earbuds, speakers, hi-fi and accessories from five ficti
 
 - **Storefront**: a home page with a live 3D hero, shop and category listings with filters, collections, search, product pages with a live 3D viewer, cart, checkout, order confirmation and tracking, a wishlist, a customer account, and help and content pages.
 - **Commerce**: carts and wishlists for guests and signed-in customers (merged at sign-in), coupons, shipping methods, tax, checkout through Stripe (test mode) or a demo payment flow, order tracking and cancellation, and transactional email.
-- **Admin**: a dashboard with sales figures and a daily revenue chart, and the work of running the store: orders from payment to delivery (cancellations and refunds included), products and stock, categories, coupons, customers, review moderation, the contact inbox and the newsletter list.
-- **3D**: a studio stage with physically based materials and procedural models for nine product families, driven by a typed descriptor. A headless render route produces every catalogue image from the same models.
+- **Admin**: a dashboard with sales figures and a daily revenue chart, and the work of running the store: orders from payment to delivery (cancellations and refunds included), products and stock with pictures rendered on the product's own sheet, categories, coupons, customers, review moderation, the contact inbox and the newsletter list. In Settings, the store's whole appearance can change, from six ready templates down to a single colour or type size, and the store can dress up for seven holidays.
+- **Seasons**: Tết, Mid-Autumn, Christmas, New Year, Valentine's Day, Halloween and Black Friday, each with an effect drawn over the page, a line in the announcement bar and an optional accent colour. The lunar holidays follow the Vietnamese calendar.
+- **3D**: a studio stage with physically based materials and procedural models for nine product families, driven by a typed descriptor. A headless render route produces every catalogue image from the same models, and the admin renders a new product's pictures in the browser.
+- **Data**: SQLite for local development or PostgreSQL for hosting, chosen by `DATABASE_URL`, with rate limits shared by every server instance.
 
-**Design direction, "Measured sound":** the store reads like a technical drawing sheet. Warm stone surfaces (`#dfdedb`), ink type (`#26251e`) and a single blueprint-blue accent (`#2456d6`) are set in Reddit Sans and Reddit Mono. Sheet rules, figure labels, crop marks, dimension lines and numbered annotations carry the product story.
+**Design direction, "Measured sound":** the store reads like a technical drawing sheet. Warm stone surfaces (`#dfdedb`), ink type (`#26251e`) and a single blueprint-blue accent (`#2456d6`) are set in Reddit Sans and Reddit Mono. Sheet rules, figure labels, crop marks, dimension lines and numbered annotations carry the product story. It is the first of the six appearance templates, and the admin can switch to another or change any of its tokens.
 
 ## Screenshots
 
@@ -88,7 +90,9 @@ SOTTO sells headphones, earbuds, speakers, hi-fi and accessories from five ficti
 | Cart and checkout | Cart drawer and cart page with coupons; single-page checkout with live shipping and tax quotes; demo or Stripe payment; confirmation page with the tracking view |
 | Account | Sign in, sign up, password reset; overview, order history and order detail with cancellation, address book, profile, password and signed-in devices |
 | Help and content | Order tracking, contact form, questions and answers, store policies, the studio (about) page, sitemap and robots rules |
-| Admin | Dashboard (sales against the previous period, daily revenue, best sellers, work waiting, recent orders); orders with search, filters and every step from packing to delivery, plus cancellations, refunds, returns and internal notes; products with variants, prices, stock and publishing; categories; coupons; customers with sign-out from every device; review moderation with undo; the contact inbox; the newsletter list with CSV export |
+| Admin | Dashboard (sales against the previous period, daily revenue, best sellers, work waiting, recent orders); orders with search, filters and every step from packing to delivery, plus cancellations, refunds, returns and internal notes; products with variants, prices, stock and publishing, a 3D family and shape that can change after creation, and pictures rendered and saved from the product's sheet; categories; coupons; customers with sign-out from every device; review moderation with undo; the contact inbox; the newsletter list with CSV export |
+| Admin settings | The store's appearance: six templates (Measured sound, Dark studio, Bright gallery, Warm analog, Signal, Cyanotype); quick choices for light or dark, page tone, accent, type, corners and spacing; and every token under Advanced (colours, rules, type scale and sizes, weights, shape, spacing, motion, and the light and shadow of the live 3D stage). An unsaved look can be previewed on the store, seen only by the administrator. A save is refused while a colour pair is below WCAG AA. The last 20 saves can be restored, and an appearance can be exported and imported as a JSON file. The admin itself keeps the shipped design, so a bad theme can never make the page that fixes it hard to read |
+| Seasonal effects | Seven seasons: Tết Nguyên Đán and Tết Trung Thu on the lunar calendar (Vietnam, UTC+7), Christmas, New Year, Valentine's Day, Halloween and Black Friday. Each season runs every year from a set number of days before its holiday to a set number after, or is switched on or off by hand. It has an effect (blossom petals, paper lanterns, snow, confetti, hearts, bats or price tags) at three strengths, a ribbon with a link in the announcement bar, and an accent colour rebuilt to keep AA contrast. It also chooses its pages; checkout and the admin show it only when chosen. In Settings, Seasonal effects, the admin plans the year on a timeline, checks what shows on any date and previews a season on the store in that tab. Visitors can switch effects off |
 | Design system | Tokens, typography, UI kit, motion primitives and drawing pieces, shown at `/dev/design` |
 
 ## Tech stack
@@ -98,7 +102,7 @@ SOTTO sells headphones, earbuds, speakers, hi-fi and accessories from five ficti
 | Framework | Next.js 16.5 (App Router, Cache Components, Partial Prefetching, Turbopack), React 19.3, TypeScript 5.9 in strict mode |
 | Styling and motion | Tailwind CSS 4.3, GSAP 3.15, Motion 15, Lenis |
 | 3D | three.js 0.187, React Three Fiber 9.8, drei 10.7 |
-| Data | Prisma 7.10 with the libSQL adapter, SQLite for local development |
+| Data | Prisma 7.10: SQLite through the libSQL adapter for local development, PostgreSQL through the pg adapter for hosting ([docs/DATABASES.md](docs/DATABASES.md)) |
 | Validation and state | Zod 4, Zustand 5 |
 | Payments and email | Stripe or a demo provider; console or Resend email |
 | Testing | Vitest 5, Playwright 1.65 |
@@ -119,6 +123,8 @@ npm run dev
 
 Open <http://localhost:3000>.
 
+The store runs on a local SQLite file by default. To run it on PostgreSQL (Neon, Supabase, Amazon RDS or your own server), set `DATABASE_URL` to a `postgresql://` URL and follow [docs/DATABASES.md](docs/DATABASES.md).
+
 ### Routes to try
 
 | Route | What it shows |
@@ -132,6 +138,8 @@ Open <http://localhost:3000>.
 | `/track-order` | Order tracking by order number and email |
 | `/about`, `/faq`, `/contact`, `/policies/shipping` | Studio, help and policy pages |
 | `/admin` | The admin; sign in with the seeded admin account first |
+| `/admin/settings/appearance` | The store's appearance: templates, tokens, preview on the store and history |
+| `/admin/settings/seasons` | Seasonal effects: the year's timeline, each season's effect, ribbon, accent and pages, and a preview on the store |
 | `/dev/design` | Design system playground |
 | `/dev/three/calibration` | Studio lighting and material calibration (development only) |
 | `/api/health`, `/api/search/suggest?q=one` | Health check and search suggestions as JSON |
@@ -147,7 +155,8 @@ Open <http://localhost:3000>.
 
 | Command | What it does |
 | --- | --- |
-| `npm run dev` | Start the development server |
+| `npm run dev` | Start the development server; clears the development cache first when it was built on another branch |
+| `npm run dev:fresh` | Clear the development cache, then start the development server |
 | `npm run build` / `npm start` | Production build and server |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | TypeScript type check |
@@ -155,6 +164,8 @@ Open <http://localhost:3000>.
 | `npm run test:e2e` | End-to-end tests (Playwright, against a running server) |
 | `npm run db:setup` | Apply migrations and seed the database |
 | `npm run db:reset` | Drop, migrate and reseed the database |
+| `npm run db:generate` | Generate the Prisma client for the database `DATABASE_URL` names (run it after switching between SQLite and PostgreSQL) |
+| `npm run db:schema:postgres` | Write the PostgreSQL schema from `prisma/schema.prisma` (after a schema change) |
 | `npm run db:studio` | Browse the data in Prisma Studio |
 | `npm run assets:render` | Render product images from the 3D models (needs `npm run dev`) |
 
@@ -164,7 +175,9 @@ Copy `.env.example` to `.env`. Never commit `.env`.
 
 | Variable | Purpose |
 | --- | --- |
-| `DATABASE_URL` | SQLite file, `file:./prisma/dev.db` by default |
+| `DATABASE_URL` | The database, chosen by the URL scheme: `file:./prisma/dev.db` (SQLite, the default) or `postgresql://…` (see [docs/DATABASES.md](docs/DATABASES.md)) |
+| `DIRECT_DATABASE_URL` | PostgreSQL only, optional: an unpooled URL for migrations when `DATABASE_URL` goes through a connection pooler |
+| `DATABASE_AUTH_TOKEN` | Hosted libSQL (Turso) only; untested |
 | `NEXT_PUBLIC_SITE_URL` | Public URL for canonical links, the sitemap, Open Graph and Stripe redirects |
 | `AUTH_SECRET` | Secret that signs sessions and short-lived tokens |
 | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | Admin account created by the seed |
@@ -172,6 +185,9 @@ Copy `.env.example` to `.env`. Never commit `.env`.
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Stripe test keys; leave empty for the demo payment flow |
 | `EMAIL_PROVIDER` | `console` prints emails to the server log; `resend` sends them |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Resend settings, used only when `EMAIL_PROVIDER=resend` |
+| `RATE_LIMIT_STORE` | `database` (default) keeps rate-limit counts in the database, shared by every instance and kept across restarts; `memory` keeps them in one server process |
+| `TRUSTED_PROXY_HOPS` | How many reverse proxies stand in front of the store (default `0`); per-address limits read `X-Forwarded-For` from the right, past the entries those proxies wrote |
+| `CLIENT_IP_HEADER` | Optional: a header your proxy overwrites with the client address on every request, such as `cf-connecting-ip`; read before `X-Forwarded-For` |
 
 ## 3D: live views and product imagery
 
@@ -179,7 +195,7 @@ Copy `.env.example` to `.env`. Never commit `.env`.
 
 There are no photographs and no downloaded 3D files in this store. Every product is built in code from a typed descriptor, and the same model serves three purposes:
 
-1. **Catalogue images.** `npm run assets:render` opens a development-only render route (`/render/product`) in headless Chrome for each product, colourway and view. It saves transparent WebP cut-outs (hero, angle, side and detail) and JPEG Open Graph cards: 210 images for 26 products.
+1. **Catalogue images.** `npm run assets:render` opens a development-only render route (`/render/product`) in headless Chrome for each product, colourway and view. It saves transparent WebP cut-outs (hero, angle, side and detail) and JPEG Open Graph cards: 210 images for 26 products. A product added in the admin gets the same set from its own sheet: the admin's browser draws each still with the store's scene, and the store keeps the files in the database and serves them from `/media/products/`, cached for a year under names that change with their content.
 2. **The live product viewer.** On the product page, the 3D thumbnail opens a live view in the gallery stage. You can orbit, zoom, explode the parts and switch colourways, with the mouse, by touch or with the keyboard. three.js is downloaded only when the viewer opens, or on hover where the browser has hardware 3D.
 3. **The live home hero.** The flagship headphones drift on the studio stage, turn toward the pointer and open their cups as the hero scrolls away. The framing, lens and light match the hero still, so the switch from the picture to 3D is not visible.
 
@@ -190,6 +206,7 @@ There are no photographs and no downloaded 3D files in this store. Every product
 | Geometry and materials | `src/components/three/geometry/`, `materials/` | Shared lofts, wells, knobs and grain UVs; physically based materials with seamless procedural textures |
 | Studio stage | `src/components/three/stage/` | Key, fill and rim lights, a two-layer contact shadow that fades out before the edge of its plane, and camera framing that keeps the whole product and its shadow in view |
 | Canvas toolkit | `src/components/three/canvas/` | At most two live WebGL canvases at a time; each one pauses off screen, caps its pixel ratio per device class and compiles its shaders before the first frame |
+| Pictures | `src/lib/product-pictures.ts`, `src/components/three/render/` | One plan of the stills a product needs (colourways, views and the social card), shared by the render script and the admin, whose still renderer draws them in an off-screen canvas |
 
 Live 3D is an enhancement: the server-rendered still is always the first paint and the largest contentful paint. A device without WebGL, with reduced motion or Save-Data turned on, or with a lost WebGL context keeps the still and the store works as before.
 
@@ -201,12 +218,16 @@ Live 3D is an enhancement: the server-rendered still is always the first paint a
 - Native elements first: `<details>` accordions, `<dialog>` modals and drawers, and forms that post to Server Actions, so they work before the page hydrates.
 - Forms keep what you typed after a refused submit, put each message under its field and move focus to the first field to fix. That field scrolls into view with its label visible.
 - Visible focus on every control and touch targets of at least 44 px.
-- `prefers-reduced-motion` turns off smooth scrolling, reveals, page transitions and live 3D.
+- `prefers-reduced-motion` turns off smooth scrolling, reveals, page transitions and live 3D. An appearance can also reduce motion for every visitor.
+- Colours set in the admin keep WCAG AA contrast: the appearance editor lists every pair below it and refuses to save until they are fixed.
+- Seasonal effects draw on a canvas hidden from assistive technology that never takes a pointer. Visitors can switch them off with a toggle in the announcement bar, and the device remembers it. With reduced motion, falling and rising effects do not draw; lanterns hang still.
 
 **Performance**
 
 - Cache Components and Partial Prefetching: each page sends a static shell at once and streams its personal parts (session, cart, wishlist) inside `<Suspense>`.
 - Catalogue reads are cached and tagged. A change to an order, a review or a product expires only the tags that read it.
+- The store's appearance is one cached read, written as CSS custom properties in the root layout. The store serves its own fonts, and a family the appearance does not use is never downloaded.
+- The season of the day is a cached read too, so its ribbon and accent are part of each page's static shell. The effect's drawing code loads only when a season with an effect shows, after the page has loaded and gone idle. Its canvas caps the pixel ratio, scales the number of shapes to the window and pauses in a hidden tab.
 - Product images are rendered ahead of time by the render script and served through `next/image`. Three.js, React Three Fiber and the models load only when a live view needs them.
 - The live views follow the canvas rules in the 3D section: a budget of two live canvases, a paused frame loop off screen and shaders compiled before the first frame.
 
@@ -225,14 +246,14 @@ src/
 │   └── …          Home, shop, product, cart, checkout, orders, account, support and content sections
 ├── config/        Store settings, routes, navigation, regions, tax
 ├── content/       Copy and facts for the help, policy and studio pages
-├── domain/        Pure business rules: pricing, tax, shipping, coupons, orders
+├── domain/        Pure business rules: pricing, tax, shipping, coupons, orders, appearance tokens, seasons and the lunar calendar
 ├── lib/           Database, auth, payments, email, validation, money
 ├── server/        Data access and services: catalogue, cart, checkout, orders, account, admin
 └── stores/        Client state (Zustand)
-prisma/            Schema, migrations, seed script and seed data
-scripts/           Render pipeline and development helpers
+prisma/            Schema, migrations, seed script and seed data; postgres/ holds the PostgreSQL schema and migrations
+scripts/           Render pipeline, the PostgreSQL schema generator and development helpers
 tests/             Unit, integration and end-to-end tests
-docs/              Conventions, Next.js 16 notes, the catalogue plan and screenshots
+docs/              Conventions, Next.js 16 notes, the database guide, the catalogue plan and screenshots
 ```
 
 Further reading:
@@ -240,6 +261,7 @@ Further reading:
 - [CHANGELOG.md](CHANGELOG.md): what changed in each release
 - [docs/CONVENTIONS.md](docs/CONVENTIONS.md): code conventions and file ownership
 - [docs/NEXT16-NOTES.md](docs/NEXT16-NOTES.md): Next.js 16 rules this codebase follows (Cache Components, `proxy.ts`, caching)
+- [docs/DATABASES.md](docs/DATABASES.md): running on SQLite or PostgreSQL, tests on each, migrations and how concurrent writes stay correct
 - [docs/CATALOG-PLAN.md](docs/CATALOG-PLAN.md): products, colourways, coupons and shipping scenarios
 
 ## Branches, commits and releases
@@ -248,7 +270,7 @@ The repository follows Git Flow:
 
 | Branch | Role |
 | --- | --- |
-| `main` | Released versions only; every merge is tagged (`v0.1.0`, `v0.2.0`) |
+| `main` | Released versions only; every merge is tagged (`v0.1.0`, `v0.2.0`, `v0.3.0`) |
 | `develop` | Integration branch; finished work arrives through merge commits |
 | `feature/*`, `fix/*`, `docs/*`, `chore/*` | One branch per area of work, merged into `develop` and kept for history |
 | `release/*` | Version bump and changelog, merged into `main` and back into `develop` |
@@ -336,6 +358,67 @@ gitGraph
   merge release/0.2.0 tag: "v0.2.0"
   checkout develop
   merge release/0.2.0
+  branch fix/admin-not-found-status
+  commit id: "not found · 1"
+  checkout develop
+  branch fix/stripe-refund-webhook
+  commit id: "stripe refunds · 1"
+  checkout develop
+  branch fix/dev-cache
+  commit id: "dev cache · 1"
+  checkout develop
+  branch feature/shared-rate-limits
+  commit id: "rate limits · 4"
+  checkout develop
+  branch feature/admin-product-pictures
+  commit id: "pictures · 9"
+  checkout develop
+  merge fix/admin-not-found-status
+  merge fix/stripe-refund-webhook
+  merge fix/dev-cache
+  branch feature/postgresql
+  commit id: "postgresql · 19"
+  checkout develop
+  branch feature/admin-appearance
+  commit id: "appearance · 13"
+  branch feature/seasonal-effects
+  commit id: "seasons · 10"
+  checkout develop
+  merge feature/shared-rate-limits
+  checkout feature/postgresql
+  merge develop
+  checkout develop
+  merge feature/admin-product-pictures
+  checkout feature/postgresql
+  merge develop
+  checkout develop
+  merge feature/postgresql
+  branch fix/race-leftovers
+  commit id: "race fixes · 3"
+  checkout develop
+  merge fix/race-leftovers
+  branch fix/category-tree-race
+  commit id: "category race · 1"
+  checkout develop
+  merge fix/category-tree-race
+  branch docs/readme-0.3.0
+  commit id: "readme 0.3.0 · 6"
+  checkout develop
+  merge feature/admin-appearance
+  checkout docs/readme-0.3.0
+  merge develop
+  checkout develop
+  merge feature/seasonal-effects
+  checkout docs/readme-0.3.0
+  merge develop
+  checkout develop
+  merge docs/readme-0.3.0
+  branch release/0.3.0
+  commit id: "release 0.3.0 · 2"
+  checkout main
+  merge release/0.3.0 tag: "v0.3.0"
+  checkout develop
+  merge release/0.3.0
 ```
 
 To see the full history locally:
@@ -358,29 +441,27 @@ npm run test:e2e   # end-to-end tests in Chrome, desktop and mobile
 
 | Suite | Files | Tests | What it covers |
 | --- | --- | --- | --- |
-| Unit | 12 | 386 | Money, pricing, tax, shipping, coupons, inventory, catalogue rules and the order state machine |
-| Integration | 17 | 203 | Seed, catalogue, cart, wishlist, checkout, the Stripe webhook and orders on a copy of the seeded database, and every admin area: access, lists, writes, cache tags and races |
-| End to end | 10 | 33 | Browsing, search, cart, checkout and tracking, the account, wishlist, support pages, 3D, phones, and the admin from sign-in to a delivered order |
+| Unit | 28 | 815 | Money, pricing, tax, shipping, coupons, inventory, catalogue rules, the order state machine, rate limits, product pictures, appearance tokens and colour contrast, the lunar calendar and the seasons, and the PostgreSQL schema |
+| Integration | 23 | 279 | Seed, catalogue, cart, wishlist, checkout, the Stripe webhook, orders and rate limits on a copy of the seeded database, and every admin area, appearance and seasons included: access, lists, writes, cache tags and races |
+| End to end | 12 | 44 | Browsing, search, cart, checkout and tracking, the account, wishlist, support pages, 3D, phones, the admin from sign-in to a delivered order, appearance templates and preview, and seasonal effects |
 
-All 589 unit and integration tests and all 33 end-to-end tests pass. The end-to-end run for this release used a production build (`npm run build`, then `npm start`) with its own copy of the database, because the tests place orders and create accounts.
+All 1,094 unit and integration tests and all 44 end-to-end tests pass. The integration tests also pass on PostgreSQL (279 tests, run with `TEST_DATABASE_URL` as [docs/DATABASES.md](docs/DATABASES.md) describes). The end-to-end run for this release used a production build (`npm run build`, then `npm start`) with its own copy of the database, because the tests place orders and create accounts.
 
 The admin tests sign in as the seeded admin. They read `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` from `.env` (or `E2E_ADMIN_EMAIL` and `E2E_ADMIN_PASSWORD`) and are skipped when neither is set.
 
 ## Known issues
 
-- **Rate limits live in one server process.** Sign-in, sign-up, password reset and change, order placement, order tracking and the contact and newsletter forms are limited in memory. The counts reset when the server restarts and are not shared between instances. `src/lib/rate-limit.ts` explains how to back them with Redis.
-- **Client addresses come from proxy headers.** Per-address limits read `X-Forwarded-For`, then `X-Real-IP`. Run the store behind a reverse proxy that overwrites both headers. Sign-in is also limited per email address, so a forged header alone does not lift that limit.
-- **Only tested with a local SQLite file.** The Prisma schema and the libSQL adapter have not yet been run against a hosted database.
-- **Admin pages answer customers with HTTP 200.** A signed-in customer who opens an admin page sees the not-found page and no data, but the status is 200 and the tab keeps the admin title, because the admin check streams inside `<Suspense>`. Signed-out visitors are redirected to sign in.
-- **New products have no pictures** until `npm run assets:render` renders them, and a product's 3D family is fixed once it is created.
-- **Stripe edge case.** If the database refuses every write in the moment after a Stripe refund, the refund is written to the server log but not recorded on the order.
-- **Stale development cache.** If `npm run dev` keeps reloading on an error you have already fixed (this can happen after switching branches), stop the server, delete `.next/dev` and start it again.
+- **Per-address limits trust the proxy setup you declare.** Set `TRUSTED_PROXY_HOPS` to the number of reverse proxies in front of the store. With no proxy (`0`), `next start` keeps an `X-Forwarded-For` header the client sent, so a client can choose the address its limits count against. Do not expose `next start` directly. Sign-in is also limited per email address, so a forged header alone does not lift that limit.
+- **Hosted libSQL (Turso) is untested.** `DATABASE_URL` accepts a `libsql://` URL, but nothing has run against Turso yet, and its migrations must be applied by hand. SQLite files and PostgreSQL run every test suite.
+- **Pictures rendered in the admin live in the database.** The store serves them itself, with a one-year cache. That suits a catalogue of this size; a large one would keep them in object storage behind a CDN.
+- **Rendering pictures needs WebGL 2** in the admin's browser, and the tab has to stay open in front while it renders: browsers stop drawing in background tabs, and the render then stops with a message.
+- **Seasonal effects cost some main-thread time on slow phones.** In lab runs with the CPU slowed four times, a few taps answered later while an effect drew. The effect pauses for each tap and draws at most 30 frames a second. Visitors can switch it off, and a season can use the subtle strength or no effect at all. The effects were tested in Chrome only.
 
 ## Roadmap
 
-1. **Continuous integration:** lint, type check, unit and integration tests and a production build on every pull request, then the end-to-end suite against a preview deployment.
-2. **Deployment:** a hosted database, a shared rate-limit store and a deployment guide.
-3. **Admin:** render a new product's pictures from its sheet, keep an audit log of staff actions, and add staff roles with narrower rights.
+1. **Continuous integration:** lint, type check, unit and integration tests on SQLite and PostgreSQL and a production build on every pull request, then the end-to-end suite against a preview deployment.
+2. **Deployment:** a deployment guide (hosting, a managed PostgreSQL database, the proxy settings) and a public demo.
+3. **Admin:** keep an audit log of staff actions, and add staff roles with narrower rights.
 4. **3D in the room:** export the procedural models as glTF and USDZ, so phones can place a product in the room with AR.
 5. **Performance budgets:** Lighthouse checks in CI and real-user Core Web Vitals.
 
