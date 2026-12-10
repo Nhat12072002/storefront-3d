@@ -49,7 +49,10 @@ export async function generateViewport(): Promise<Viewport> {
  * `suppressHydrationWarning` on <html>: the intro script in <head> sets and later removes
  * `data-intro` before React hydrates, the admin layout's script sets `data-area`, the store's
  * season script sets the season's marks (`data-season` and the rest), and Lenis adds its classes
- * after.
+ * after. On <body> as well: browser extensions write their own attributes there before React
+ * hydrates (`cz-shortcut-listen` from ColorZilla, `data-gr-ext-installed` from Grammarly), which
+ * otherwise fills the development overlay with mismatches the store did not cause. Both only cover
+ * the element's own attributes, never its children.
  */
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   const appearance = await getStoreAppearance();
@@ -65,7 +68,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         <AppearanceStyle appearance={appearance} />
         <script dangerouslySetInnerHTML={{ __html: INTRO_SCRIPT }} />
       </head>
-      <body className="flex min-h-dvh flex-col">
+      <body className="flex min-h-dvh flex-col" suppressHydrationWarning>
         <SkipLink />
         <AppProviders>{children}</AppProviders>
       </body>
