@@ -1,25 +1,9 @@
-import { AdminFormSection, DefinitionList, ScrollFrame } from "@/components/admin/kit";
+import { AdminFormSection, ScrollFrame } from "@/components/admin/kit";
 import { CutoutImage } from "@/components/product/cutout-image";
-import { Swatch } from "@/components/ui/swatch";
-import type { AdminModelSummary, AdminProductImage } from "@/server/admin";
+import type { AdminProductImage } from "@/server/admin";
 
 /** A picture of the strip, in CSS pixels (w-40). */
 const PICTURE_SIZES = "160px";
-const CAMEL_CASE_BOUNDARY = /([a-z0-9])([A-Z])/g;
-const HYPHENS = /-/g;
-
-/** "cupShape" → "Cup shape", "sport-hook" → "Sport hook": a descriptor token as a person reads it. */
-function humanizeToken(token: string): string {
-  const words = token.replace(CAMEL_CASE_BOUNDARY, "$1 $2").replace(HYPHENS, " ").toLowerCase();
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
-/** A shape parameter's value: a switch reads Yes or No, a choice reads as words, a count as a figure. */
-function formatParamValue(value: string | number | boolean): string {
-  if (typeof value === "boolean") return value ? "Yes" : "No";
-  return typeof value === "number" ? String(value) : humanizeToken(value);
-}
-
 export interface PicturesSectionProps {
   index: number;
   images: readonly AdminProductImage[];
@@ -60,56 +44,6 @@ export function PicturesSection({ index, images }: PicturesSectionProps) {
             ))}
           </ul>
         </ScrollFrame>
-      )}
-    </AdminFormSection>
-  );
-}
-
-export interface ModelSectionProps {
-  index: number;
-  model: AdminModelSummary | null;
-}
-
-/** What the 3D viewer and the renderer draw: the family and its shape, set when the product was created. */
-export function ModelSection({ index, model }: ModelSectionProps) {
-  return (
-    <AdminFormSection
-      index={index}
-      id="product-sheet-model"
-      title="3D model"
-      description="The shape the viewer and the picture renderer draw, chosen when the product was created. A colour gets its palette when a variant in it is added."
-    >
-      {model === null ? (
-        <p className="border-y border-line py-5 text-small text-fg-muted">
-          No 3D model: its page shows the pictures alone.
-        </p>
-      ) : model.kind === "gltf" ? (
-        <DefinitionList items={[{ term: "Model file", value: model.src, isFigure: true }]} />
-      ) : (
-        <>
-          <DefinitionList
-            columns={2}
-            items={[
-              { term: "Family", value: model.familyLabel },
-              ...model.params.map((param) => ({
-                term: humanizeToken(param.name),
-                value: formatParamValue(param.value),
-                isFigure: typeof param.value === "number",
-              })),
-            ]}
-          />
-          <div className="flex flex-col gap-3">
-            <h3 className="type-label text-fg-muted">Colour palettes</h3>
-            <ul className="flex flex-wrap gap-x-5 gap-y-3">
-              {model.colorways.map((colorway) => (
-                <li key={colorway.key} className="flex items-center gap-2 text-small">
-                  <Swatch hex={colorway.hex} size="sm" />
-                  <span className="type-figure">{colorway.key}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </>
       )}
     </AdminFormSection>
   );

@@ -35,7 +35,8 @@ import { fail, ok, type ActionError, type ActionResult, type FormState } from "@
  * that made it (refresh, which also drops the pages kept for back and forward).
  *
  * Forms post a table's rows as repeated fields named `<table>.<field>`, once per row in the rows'
- * order ("variants.sku"); errors come back keyed by the row's place ("variants.2.sku").
+ * order ("variants.sku"); errors come back keyed by the row's place ("variants.2.sku"). The 3D
+ * model's shape params post one field each, named `params.<param>` ("params.cupShape").
  */
 
 const RELOAD_MESSAGE = "This page is out of date. Reload it and try again.";
@@ -64,6 +65,7 @@ const SHEET_TEXT_FIELDS = [
   "seoDescription",
 ] as const;
 const CREATE_FIELDS = ["name", "slug", "brandId", "categoryId", "family", "basePrice", "colorKey", "sku", "stock"] as const;
+const PARAM_PREFIX = "params.";
 const VARIANT_CREATE_FIELDS = ["colorKey", "finish", "size", "sku", "price", "stock"] as const;
 const CATEGORY_FIELDS = ["categoryId", "name", "slug", "description", "position", "parentId", "imageUrl"] as const;
 
@@ -85,6 +87,24 @@ function readRows<TField extends string>(
   );
 }
 
+/** The 3D model's shape params, by param name ("params.cupShape" → cupShape). */
+function readParams(formData: FormData): Record<string, string> {
+  const params: Record<string, string> = {};
+  for (const [name, value] of formData.entries()) {
+    if (name.startsWith(PARAM_PREFIX) && typeof value === "string") params[name.slice(PARAM_PREFIX.length)] = value;
+  }
+  return params;
+}
+
+/**
+ * A field the form may not have at all or may leave blank: the family of a product drawn from a
+ * model file (no field), or of one without a model that keeps none ("No 3D model").
+ */
+function readOptionalField(formData: FormData, name: string): string | undefined {
+  const value = formData.get(name);
+  return typeof value === "string" && value !== "" ? value : undefined;
+}
+
 /** A list editor's row left entirely blank is dropped; null keeps its place, so the others' errors land on them. */
 function blankRowToNull<TRow extends Record<string, string>>(row: TRow): TRow | null {
   return Object.values(row).every((value) => value.trim() === "") ? null : row;
@@ -98,6 +118,8 @@ function readProductSheet(formData: FormData) {
     variants: readRows(formData, "variants", VARIANT_FIELDS),
     specs: readRows(formData, "specs", SPEC_FIELDS).map(blankRowToNull),
     faqs: readRows(formData, "faqs", FAQ_FIELDS).map(blankRowToNull),
+    family: readOptionalField(formData, "family"),
+    params: readParams(formData),
   };
 }
 
@@ -124,7 +146,7 @@ function toFormState<TData>(result: ActionResult<TData>): FormState {
 /** Create a draft product with one variant and a 3D model, then open its sheet. A draft is in no store read: nothing expires. */
 export async function createProductAction(_previous: FormState, formData: FormData): Promise<FormState> {
   await requireAdmin();
-  const parsed = productCreateSchema.safeParse(readFormFields(formData, CREATE_FIELDS));
+  const parsed = productCreateSchema.safeParse({ ...readFormFields(formData, CREATE_FIELDS), params: readParams(formData) });
   if (!parsed.success) return invalid(parsed.error);
 
   const result = await createProduct(parsed.data);

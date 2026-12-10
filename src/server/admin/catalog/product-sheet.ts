@@ -12,6 +12,7 @@ import {
   type ModelDescriptor,
   type ProceduralFamily,
 } from "@/lib/three/model-descriptor";
+import { FAMILY_PARAM_FIELDS } from "@/lib/three/model-params";
 import { isValidEntityId } from "@/lib/validation/review";
 import { parseFaqs, parseHighlights, parseSpecs, splitTags } from "@/server/catalog/json-columns";
 
@@ -118,7 +119,7 @@ function summarizeModel(descriptor: ModelDescriptor | null): AdminModelSummary |
     kind: "procedural",
     family: descriptor.family,
     familyLabel: isProceduralFamily(descriptor.family) ? FAMILY_LABELS[descriptor.family] : descriptor.family,
-    params: Object.entries(params).map(([name, value]) => ({ name, value })),
+    params: { ...params },
     colorways: Object.entries(descriptor.colorways).map(([key, colorway]) => ({ key, hex: colorway.body })),
   };
 }
@@ -229,6 +230,7 @@ export async function getAdminProductFormOptions(): Promise<AdminProductFormOpti
     })),
     colors: colors.map((color) => ({ key: color.colorKey, name: color.colorName, hex: color.colorHex })),
     families: PROCEDURAL_FAMILIES.map((family) => ({ value: family, label: FAMILY_LABELS[family] })),
+    familyParams: FAMILY_PARAM_FIELDS,
     familyByCategory: familiesByCategory(models),
   };
 }

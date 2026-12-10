@@ -5,6 +5,7 @@
  */
 import type { ProductStatus } from "@/generated/prisma/enums";
 import type { Money } from "@/lib/money";
+import type { FamilyParamField } from "@/lib/three/model-params";
 import type { ProductFaq, ProductSpec } from "@/types/catalog";
 
 /**
@@ -58,6 +59,8 @@ export interface AdminProductFormOptions {
   colors: AdminColorOption[];
   /** The procedural 3D families, value = family key. */
   families: AdminOption[];
+  /** Each family's shape parameters, by family key, as the model fields draw them. */
+  familyParams: Record<string, readonly FamilyParamField[]>;
   /** The family most products of each category use, by category id: the new-product form's suggestion. */
   familyByCategory: Record<string, string>;
 }
@@ -100,7 +103,7 @@ export type AdminModelSummary =
       family: string;
       familyLabel: string;
       /** The shape parameters as stored, defaults included: "cupShape" → "oval", "wired" → false. */
-      params: Array<{ name: string; value: string | number | boolean }>;
+      params: Record<string, string | number | boolean>;
       /** Colour keys that have a material palette, with the body colour. */
       colorways: Array<{ key: string; hex: string }>;
     }

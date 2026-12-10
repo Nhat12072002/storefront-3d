@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
-import { ModelSection, PicturesSection } from "@/components/admin/catalog/product-media";
+import { PicturesSection } from "@/components/admin/catalog/product-media";
 import { ProductSheetForm } from "@/components/admin/catalog/product-sheet-form";
 import {
   ProductSheetHeader,
@@ -36,15 +36,14 @@ async function ProductSheet({ params }: Pick<AdminProductPageProps, "params">) {
       <ProductSheetSummary sheet={sheet} />
       <ProductSheetForm sheet={sheet} options={options} limits={CATALOG_LIMITS}>
         <PicturesSection index={READ_ONLY_SECTION_START} images={sheet.images} />
-        <ModelSection index={READ_ONLY_SECTION_START + 1} model={sheet.model} />
       </ProductSheetForm>
     </>
   );
 }
 
 /**
- * One product's sheet: its copy, price, variants and stock, merchandising and search fields, with
- * its pictures and 3D model for reference. Any status: drafts and archived products open here too.
+ * One product's sheet: its copy, price, variants and stock, merchandising and search fields and its
+ * 3D model, with its pictures for reference. Any status: drafts and archived products open here too.
  */
 export default function AdminProductPage({ params }: AdminProductPageProps) {
   return (

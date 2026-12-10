@@ -7,6 +7,8 @@ import { formatMoney, type Money } from "@/lib/money";
 import type { AdminStockLevel } from "@/server/admin/catalog/types";
 
 const CENTS_PER_UNIT = 100;
+const CAMEL_CASE_BOUNDARY = /([a-z0-9])([A-Z])/g;
+const HYPHENS = /-/g;
 
 export const PRODUCT_NOUN: CountNoun = { one: "product", other: "products" };
 export const CATEGORY_NOUN: CountNoun = { one: "category", other: "categories" };
@@ -46,4 +48,16 @@ export function formatPriceRange(minPrice: Money, maxPrice: Money): string {
 export function moneyInputValue(cents: Money | null): string {
   if (cents === null) return "";
   return cents % CENTS_PER_UNIT === 0 ? String(cents / CENTS_PER_UNIT) : (cents / CENTS_PER_UNIT).toFixed(2);
+}
+
+/** "cupShape" → "Cup shape", "sport-hook" → "Sport hook": a descriptor token as a person reads it. */
+export function humanizeToken(token: string): string {
+  const words = token.replace(CAMEL_CASE_BOUNDARY, "$1 $2").replace(HYPHENS, " ").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** A shape parameter's value: a switch reads Yes or No, a choice reads as words, a count as a figure. */
+export function formatParamValue(value: string | number | boolean): string {
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  return typeof value === "number" ? String(value) : humanizeToken(value);
 }

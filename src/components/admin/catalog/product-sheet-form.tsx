@@ -11,6 +11,7 @@ import type { CatalogLimits } from "@/lib/validation/admin/catalog";
 import type { AdminProductFormOptions, AdminProductSheet } from "@/server/admin";
 
 import { AddVariantDialog } from "./add-variant-dialog";
+import { ModelSection } from "./model-section";
 import type { SheetSectionProps } from "./sheet-context";
 import { DetailsSection, QuestionsSection } from "./sheet-details";
 import {
@@ -29,15 +30,15 @@ export interface ProductSheetFormProps {
   sheet: AdminProductSheet;
   options: AdminProductFormOptions;
   limits: CatalogLimits;
-  /** Read-only sections drawn on the server, numbered from READ_ONLY_SECTION_START: the pictures, the 3D model. */
+  /** Read-only sections drawn on the server, numbered from READ_ONLY_SECTION_START: the pictures. */
   children?: ReactNode;
 }
 
 /**
- * The product sheet: every field the store prints, in numbered sections, saved together. Errors
- * land under their fields and focus moves to the first; a success is confirmed in a toast and the
- * page re-renders with what was stored, while the focus stays on the save button. The add-variant
- * dialog posts its own form, so it is rendered after this one.
+ * The product sheet: every field the store prints and the 3D model it is drawn from, in numbered
+ * sections, saved together. Errors land under their fields and focus moves to the first; a success
+ * is confirmed in a toast and the page re-renders with what was stored, while the focus stays on the
+ * save button. The add-variant dialog posts its own form, so it is rendered after this one.
  */
 export function ProductSheetForm({ sheet, options, limits, children }: ProductSheetFormProps) {
   const [variantDialog, setVariantDialog] = useState({ isOpen: false, key: 0 });
@@ -71,6 +72,7 @@ export function ProductSheetForm({ sheet, options, limits, children }: ProductSh
         <QuestionsSection {...section(7)} />
         <CollectionsSection {...section(8)} />
         <SearchSection {...section(9)} />
+        <ModelSection {...section(10)} />
         {children}
         {state.status === "error" && noticeMessage ? (
           <FormNotice ref={noticeRef} tone="error">

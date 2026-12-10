@@ -7,8 +7,8 @@ import type { AdminProductFormOptions, AdminProductSheet } from "@/server/admin"
 
 export type FieldErrorOf = (name: string) => string | undefined;
 
-/** The sheet numbers its fields 01 to 09; the read-only sections the page passes in follow. */
-export const READ_ONLY_SECTION_START = 10;
+/** The sheet numbers its sections 01 to 10; the read-only one the page passes in follows. */
+export const READ_ONLY_SECTION_START = 11;
 
 export interface SheetSectionProps {
   /** The section's place in the sheet, printed "01". */
