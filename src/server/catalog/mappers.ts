@@ -4,7 +4,8 @@ import type { ListingProduct, ListingVariant } from "@/domain/catalog/listing";
 import { isNewArrival } from "@/domain/catalog/merchandising";
 import { getEffectivePrice, summarizePrices } from "@/domain/catalog/pricing";
 import { getBestStockStatus, getStockStatus, getVariantStock, isInStock, isPurchasable } from "@/domain/catalog/stock";
-import { productImagePath } from "@/lib/product-images";
+import { productImageView, productSocialImagePath } from "@/lib/product-images";
+import { publicFileExists } from "@/lib/public-files";
 import type {
   ProductCardDTO,
   ProductColorOption,
@@ -88,18 +89,13 @@ function pickOneTapVariant(variants: readonly VariantDTO[], heroVariant: Variant
 }
 
 /** The rendered "hero" view of a colour, or that colour's first image when it was uploaded by hand. */
-function findColorImage(images: readonly ProductImageDTO[], slug: string, colorKey: string): ProductImageDTO | null {
+function findColorImage(images: readonly ProductImageDTO[], colorKey: string): ProductImageDTO | null {
   const ofColor = images.filter((image) => image.colorKey === colorKey);
-  const heroUrl = productImagePath(slug, colorKey, "hero");
-  return ofColor.find((image) => image.url === heroUrl) ?? ofColor[0] ?? null;
+  return ofColor.find((image) => productImageView(image) === "hero") ?? ofColor[0] ?? null;
 }
 
 /** One entry per colour, in variant order, pointing at the first variant of that colour that can be bought. */
-function buildColorOptions(
-  variants: readonly VariantDTO[],
-  images: readonly ProductImageDTO[],
-  slug: string,
-): ProductColorOption[] {
+function buildColorOptions(variants: readonly VariantDTO[], images: readonly ProductImageDTO[]): ProductColorOption[] {
   const options = new Map<string, ProductColorOption>();
   for (const variant of variants) {
     const isAvailable = isVariantPurchasable(variant);
@@ -109,7 +105,7 @@ function buildColorOptions(
         colorKey: variant.colorKey,
         colorName: variant.colorName,
         colorHex: variant.colorHex,
-        imageUrl: findColorImage(images, slug, variant.colorKey)?.url ?? null,
+        imageUrl: findColorImage(images, variant.colorKey)?.url ?? null,
         variantId: variant.id,
         isAvailable,
       });
@@ -159,7 +155,7 @@ function buildCardParts(row: ProductCardRow, context: CardContext): CardParts {
     stockStatus: getBestStockStatus(variants.map((variant) => variant.stock.status)),
     image,
     hoverImage,
-    colors: buildColorOptions(variants, images, row.slug),
+    colors: buildColorOptions(variants, images),
     sizes,
     defaultVariantId: pickOneTapVariant(variants, heroVariant).id,
     requiresOptionChoice: sizes.length > 1 || finishes.length > 1,
@@ -169,6 +165,13 @@ function buildCardParts(row: ProductCardRow, context: CardContext): CardParts {
 
 export function toProductCardDTO(row: ProductCardRow, context: CardContext): ProductCardDTO {
   return buildCardParts(row, context).card;
+}
+
+/** The social card rendered in the admin, else the asset pipeline's file when it was rendered. */
+function socialImageOf(row: Pick<ProductDetailRow, "slug" | "socialImageUrl">): string | null {
+  if (row.socialImageUrl) return row.socialImageUrl;
+  const seeded = productSocialImagePath(row.slug);
+  return publicFileExists(seeded) ? seeded : null;
 }
 
 export function toProductDetailDTO(row: ProductDetailRow, context: CardContext): ProductDetailDTO {
@@ -184,6 +187,7 @@ export function toProductDetailDTO(row: ProductDetailRow, context: CardContext):
     highlights: parseHighlights(row.highlights, row.slug),
     faqs: parseFaqs(row.faqs, row.slug),
     images,
+    socialImageUrl: socialImageOf(row),
     variants,
     model3d: parseModel3d(row.model3d, row.slug),
     tags: splitTags(row.tags),

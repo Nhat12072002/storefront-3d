@@ -1,6 +1,6 @@
 import { Container, Section } from "@/components/ui/layout";
 import { STORE } from "@/config/store";
-import { publicFileExists } from "@/lib/public-files";
+import { pictureExists, publicFileExists } from "@/lib/public-files";
 import { getBrands, getCategories, listProducts } from "@/server/catalog";
 import type { CategoryDTO } from "@/types/catalog";
 
@@ -20,7 +20,7 @@ async function toIndexItem(category: CategoryDTO): Promise<CategoryIndexItem> {
   }
   // The editorial picture is not rendered yet: show the category's best seller instead.
   const { items } = await listProducts({ category: category.slug, sort: "best-selling", pageSize: 1 });
-  const cutout = [items[0]?.hoverImage, items[0]?.image].find((image) => image && publicFileExists(image.url));
+  const cutout = [items[0]?.hoverImage, items[0]?.image].find((image) => image && pictureExists(image.url));
   return {
     ...base,
     picture: cutout ? { src: cutout.url, width: cutout.width, height: cutout.height, isCutout: true } : null,
