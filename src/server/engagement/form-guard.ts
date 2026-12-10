@@ -33,7 +33,12 @@ export async function guardPublicForm(formData: FormData, limit: FormRateLimit):
   if (typeof honeypot === "string" && honeypot.trim().length > 0) return { outcome: "bot" };
 
   const clientIp = await getClientIp();
-  const result = rateLimit(`${limit.scope}:${clientIp}`, { limit: limit.limit, windowMs: limit.windowMs });
+  // Fails open: these limits throttle volume, and a fault in the limiter alone must not drop messages.
+  const result = await rateLimit(`${limit.scope}:${clientIp}`, {
+    limit: limit.limit,
+    windowMs: limit.windowMs,
+    failOpen: true,
+  });
   return result.ok ? { outcome: "allowed" } : { outcome: "rate_limited", retryAfterMs: result.retryAfterMs };
 }
 

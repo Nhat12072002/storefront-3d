@@ -5,9 +5,10 @@ import { expect, test as base, type Locator, type Page } from "@playwright/test"
 /**
  * Shared fixtures and helpers of the end-to-end suite.
  *
- * Every test gets its own client address: the app keeps its rate limits in memory per address and
- * reads it from `x-forwarded-for`, so repeated runs (and anyone else probing the same dev server) never
- * share a budget. Elements are found by role, label and visible name, the way a visitor finds them.
+ * Every test gets its own client address: the app counts its rate limits per address, so tests never
+ * share a budget. The fixtures play the reverse proxy and send `x-forwarded-for` with one entry, which
+ * the app reads as the client under TRUSTED_PROXY_HOPS 0 (the default) or 1 (see playwright.config.ts).
+ * Elements are found by role, label and visible name, the way a visitor finds them.
  */
 
 /** A first visit to a route makes the dev server compile it: allow for that, but not forever. */

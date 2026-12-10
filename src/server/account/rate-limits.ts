@@ -8,8 +8,9 @@ const MINUTE_MS = 60_000;
 /**
  * Attempt budgets of the account flows. Sign-in and the reset request are limited per client address
  * and per email address (a client can fake its address when the app is exposed directly, see
- * src/lib/rate-limit.ts). The per-email budgets apply to every address alike, registered or not, so
- * hitting one reveals nothing about an account.
+ * src/lib/rate-limit/client-ip.ts). The per-email budgets apply to every address alike, registered or not, so
+ * hitting one reveals nothing about an account. They fail closed: when the limiter's database fails, the
+ * attempt fails too.
  */
 export const ACCOUNT_RATE_LIMITS = {
   signInPerIp: { limit: 20, windowMs: 15 * MINUTE_MS },
@@ -42,7 +43,7 @@ export async function checkRateLimits(checks: readonly RateLimitCheck[]): Promis
   const clientIp = await getClientIp();
   for (const check of checks) {
     const subject = check.subject === "ip" ? clientIp : check.subject;
-    const result = rateLimit(`account:${check.limit}:${subject}`, ACCOUNT_RATE_LIMITS[check.limit]);
+    const result = await rateLimit(`account:${check.limit}:${subject}`, ACCOUNT_RATE_LIMITS[check.limit]);
     if (!result.ok) return fail("RATE_LIMITED", retryMessage(result.retryAfterMs));
   }
   return null;

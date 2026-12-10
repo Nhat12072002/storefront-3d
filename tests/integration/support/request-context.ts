@@ -6,6 +6,7 @@
  * same time keep their own cookies and headers (AsyncLocalStorage), so concurrency can be tested.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
+import { randomInt } from "node:crypto";
 
 interface CookieWriteOptions {
   maxAge?: number;
@@ -58,13 +59,18 @@ export interface RequestOptions {
 }
 
 const requestStorage = new AsyncLocalStorage<RequestContext>();
-const ADDRESS_POOL_SIZE = 250;
-let requestCount = 0;
+
+/**
+ * A random address in 198.18.0.0/15 (reserved for benchmarking). Rate-limit counts live in the test
+ * database, which every test file of a run shares, so addresses must not repeat from file to file.
+ */
+function randomClientAddress(): string {
+  return `198.${18 + randomInt(2)}.${randomInt(256)}.${randomInt(1, 255)}`;
+}
 
 /** Run `work` as one request sent by the browser `jar`. */
 export function runInRequest<T>(jar: CookieJar, work: () => Promise<T>, options: RequestOptions = {}): Promise<T> {
-  requestCount += 1;
-  const ip = options.ip ?? `198.51.100.${requestCount % ADDRESS_POOL_SIZE}`;
+  const ip = options.ip ?? randomClientAddress();
   const headerValues = new Headers({ "x-forwarded-for": ip, "user-agent": "vitest" });
   return requestStorage.run({ jar, headers: headerValues }, work);
 }
