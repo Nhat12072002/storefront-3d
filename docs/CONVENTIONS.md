@@ -207,7 +207,8 @@ requireAdmin(): Promise<SessionUser>            // signed out → sign-in; signe
 | `src/server/admin` | dashboard metrics, product/category/order/customer/coupon management |
 | `src/lib/payments` | `PaymentProvider` interface, demo provider, Stripe provider |
 | `src/lib/email` | `sendEmail()` with console and Resend providers |
-| `src/lib/auth` | sessions, password hashing, guards, rate limiting |
+| `src/lib/auth` | sessions, password hashing, guards |
+| `src/lib/rate-limit` | `rateLimit()` shared through the database (or memory), `getClientIp()` |
 
 Cross-module calls go through each module's `index.ts`. Mutating services return `ActionResult<T>`.
 
