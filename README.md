@@ -45,11 +45,11 @@ SOTTO sells headphones, earbuds, speakers, hi-fi and accessories from five ficti
 
 - **Storefront**: a home page with a live 3D hero, shop and category listings with filters, collections, search, product pages with a live 3D viewer, cart, checkout, order confirmation and tracking, a wishlist, a customer account, and help and content pages.
 - **Commerce**: carts and wishlists for guests and signed-in customers (merged at sign-in), coupons, shipping methods, tax, checkout through Stripe (test mode) or a demo payment flow, order tracking and cancellation, and transactional email.
-- **Admin**: a dashboard with sales figures and a daily revenue chart, and the work of running the store: orders from payment to delivery (cancellations and refunds included), products and stock with pictures rendered on the product's own sheet, categories, coupons, customers, review moderation, the contact inbox and the newsletter list.
+- **Admin**: a dashboard with sales figures and a daily revenue chart, and the work of running the store: orders from payment to delivery (cancellations and refunds included), products and stock with pictures rendered on the product's own sheet, categories, coupons, customers, review moderation, the contact inbox and the newsletter list. In Settings, the store's whole appearance can change, from six ready templates down to a single colour or type size.
 - **3D**: a studio stage with physically based materials and procedural models for nine product families, driven by a typed descriptor. A headless render route produces every catalogue image from the same models, and the admin renders a new product's pictures in the browser.
 - **Data**: SQLite for local development or PostgreSQL for hosting, chosen by `DATABASE_URL`, with rate limits shared by every server instance.
 
-**Design direction, "Measured sound":** the store reads like a technical drawing sheet. Warm stone surfaces (`#dfdedb`), ink type (`#26251e`) and a single blueprint-blue accent (`#2456d6`) are set in Reddit Sans and Reddit Mono. Sheet rules, figure labels, crop marks, dimension lines and numbered annotations carry the product story.
+**Design direction, "Measured sound":** the store reads like a technical drawing sheet. Warm stone surfaces (`#dfdedb`), ink type (`#26251e`) and a single blueprint-blue accent (`#2456d6`) are set in Reddit Sans and Reddit Mono. Sheet rules, figure labels, crop marks, dimension lines and numbered annotations carry the product story. It is the first of the six appearance templates, and the admin can switch to another or change any of its tokens.
 
 ## Screenshots
 
@@ -90,6 +90,7 @@ SOTTO sells headphones, earbuds, speakers, hi-fi and accessories from five ficti
 | Account | Sign in, sign up, password reset; overview, order history and order detail with cancellation, address book, profile, password and signed-in devices |
 | Help and content | Order tracking, contact form, questions and answers, store policies, the studio (about) page, sitemap and robots rules |
 | Admin | Dashboard (sales against the previous period, daily revenue, best sellers, work waiting, recent orders); orders with search, filters and every step from packing to delivery, plus cancellations, refunds, returns and internal notes; products with variants, prices, stock and publishing, a 3D family and shape that can change after creation, and pictures rendered and saved from the product's sheet; categories; coupons; customers with sign-out from every device; review moderation with undo; the contact inbox; the newsletter list with CSV export |
+| Admin settings | The store's appearance: six templates (Measured sound, Dark studio, Bright gallery, Warm analog, Signal, Cyanotype); quick choices for light or dark, page tone, accent, type, corners and spacing; and every token under Advanced (colours, rules, type scale and sizes, weights, shape, spacing, motion, and the light and shadow of the live 3D stage). An unsaved look can be previewed on the store, seen only by the administrator. A save is refused while a colour pair is below WCAG AA. The last 20 saves can be restored, and an appearance can be exported and imported as a JSON file. The admin itself keeps the shipped design, so a bad theme can never make the page that fixes it hard to read |
 | Design system | Tokens, typography, UI kit, motion primitives and drawing pieces, shown at `/dev/design` |
 
 ## Tech stack
@@ -135,6 +136,7 @@ The store runs on a local SQLite file by default. To run it on PostgreSQL (Neon,
 | `/track-order` | Order tracking by order number and email |
 | `/about`, `/faq`, `/contact`, `/policies/shipping` | Studio, help and policy pages |
 | `/admin` | The admin; sign in with the seeded admin account first |
+| `/admin/settings/appearance` | The store's appearance: templates, tokens, preview on the store and history |
 | `/dev/design` | Design system playground |
 | `/dev/three/calibration` | Studio lighting and material calibration (development only) |
 | `/api/health`, `/api/search/suggest?q=one` | Health check and search suggestions as JSON |
@@ -213,12 +215,14 @@ Live 3D is an enhancement: the server-rendered still is always the first paint a
 - Native elements first: `<details>` accordions, `<dialog>` modals and drawers, and forms that post to Server Actions, so they work before the page hydrates.
 - Forms keep what you typed after a refused submit, put each message under its field and move focus to the first field to fix. That field scrolls into view with its label visible.
 - Visible focus on every control and touch targets of at least 44 px.
-- `prefers-reduced-motion` turns off smooth scrolling, reveals, page transitions and live 3D.
+- `prefers-reduced-motion` turns off smooth scrolling, reveals, page transitions and live 3D. An appearance can also reduce motion for every visitor.
+- Colours set in the admin keep WCAG AA contrast: the appearance editor lists every pair below it and refuses to save until they are fixed.
 
 **Performance**
 
 - Cache Components and Partial Prefetching: each page sends a static shell at once and streams its personal parts (session, cart, wishlist) inside `<Suspense>`.
 - Catalogue reads are cached and tagged. A change to an order, a review or a product expires only the tags that read it.
+- The store's appearance is one cached read, written as CSS custom properties in the root layout. The store serves its own fonts, and a family the appearance does not use is never downloaded.
 - Product images are rendered ahead of time by the render script and served through `next/image`. Three.js, React Three Fiber and the models load only when a live view needs them.
 - The live views follow the canvas rules in the 3D section: a budget of two live canvases, a paused frame loop off screen and shaders compiled before the first frame.
 
@@ -237,7 +241,7 @@ src/
 │   └── …          Home, shop, product, cart, checkout, orders, account, support and content sections
 ├── config/        Store settings, routes, navigation, regions, tax
 ├── content/       Copy and facts for the help, policy and studio pages
-├── domain/        Pure business rules: pricing, tax, shipping, coupons, orders
+├── domain/        Pure business rules: pricing, tax, shipping, coupons, orders, appearance tokens
 ├── lib/           Database, auth, payments, email, validation, money
 ├── server/        Data access and services: catalogue, cart, checkout, orders, account, admin
 └── stores/        Client state (Zustand)
