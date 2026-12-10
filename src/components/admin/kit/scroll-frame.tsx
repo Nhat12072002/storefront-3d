@@ -76,7 +76,9 @@ export function ScrollFrame({ label, className, children }: ScrollFrameProps) {
         role={isScrollable ? "region" : undefined}
         aria-label={isScrollable ? label : undefined}
         tabIndex={isScrollable ? 0 : undefined}
-        className="overflow-x-auto overscroll-x-contain focus-visible:-outline-offset-2"
+        // `relative` makes the scroller the containing block of absolutely positioned descendants (the
+        // visually hidden sort and cell text), so its overflow clips them instead of widening the page.
+        className="relative overflow-x-auto overscroll-x-contain focus-visible:-outline-offset-2"
       >
         {children}
       </div>
