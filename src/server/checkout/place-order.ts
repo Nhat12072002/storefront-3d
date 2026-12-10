@@ -40,7 +40,9 @@ export async function placeOrder(user: SessionUser | null, input: PlaceOrderInpu
   const parsed = placeOrderSchema.safeParse(input);
   if (!parsed.success) return fail("VALIDATION", INVALID_FORM_MESSAGE, toFieldErrors(parsed.error));
   await io();
-  const budget = rateLimit(`place-order:ip:${await getClientIp()}`, PLACE_ORDER_RATE_LIMIT);
+  // Fails open: a fault in the limiter alone must not stop sales (see src/lib/rate-limit).
+  const clientIp = await getClientIp();
+  const budget = await rateLimit(`place-order:ip:${clientIp}`, { ...PLACE_ORDER_RATE_LIMIT, failOpen: true });
   if (!budget.ok) return fail("RATE_LIMITED", getRateLimitMessage(budget.retryAfterMs));
 
   const cart = await findVisitorCart(user);
