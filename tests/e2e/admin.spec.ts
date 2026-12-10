@@ -36,7 +36,7 @@ const ADMIN = {
 const ADMIN_STATE = path.join("tests", "e2e", ".auth", "admin.json");
 
 /** The navigation's sections, in the order the smoke test walks them (ending where it starts). */
-const SECTIONS = ["Orders", "Products", "Categories", "Coupons", "Customers", "Reviews", "Messages", "Newsletter", "Overview"];
+const SECTIONS = ["Orders", "Products", "Categories", "Coupons", "Customers", "Reviews", "Messages", "Newsletter", "Settings", "Overview"];
 
 /** The parcel's routine steps after shipping, one press each. */
 const DELIVERY_STEPS = ["Mark in transit", "Mark out for delivery", "Mark as delivered"];
