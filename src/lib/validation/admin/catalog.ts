@@ -14,6 +14,7 @@ import { defineAdminList } from "@/components/admin/kit/list-query";
 import { routes } from "@/config/routes";
 import { ProductStatus } from "@/generated/prisma/enums";
 import { parseMoneyInput } from "@/lib/money";
+import { SHA256_HEX_LENGTH } from "@/lib/product-images";
 import { PROCEDURAL_FAMILIES, type FamilyParams, type ProceduralFamily } from "@/lib/three/model-descriptor";
 import { readFamilyParams } from "@/lib/three/model-params";
 import { isValidSlug } from "@/lib/validation/listing";
@@ -75,6 +76,9 @@ export const CATALOG_LIMITS = {
   categoryDescription: 600,
   maxPosition: 999,
   imageUrl: 200,
+  /** A rendered set: every view of the default colour, two of each other, and the social card. */
+  maxPictures: 4 + 2 * 60 + 1,
+  pictureSlot: 120,
 } as const;
 export type CatalogLimits = typeof CATALOG_LIMITS;
 
@@ -446,3 +450,22 @@ export const categorySchema = z.object({
 export type CategoryInput = z.infer<typeof categorySchema>;
 
 export const recordIdSchema = idSchema("Reload the page and try again");
+
+const sha256Schema = z
+  .string()
+  .regex(new RegExp(`^[0-9a-f]{${SHA256_HEX_LENGTH}}$`), "Render the pictures again");
+/** A slot id: a colour key and a view ("graphite-hero"), or "social". */
+const pictureSlotSchema = z.string().max(CATALOG_LIMITS.pictureSlot).refine(isValidSlug, "Render the pictures again");
+
+/**
+ * A rendered set of pictures to save: the fingerprint of the product it was drawn from and, per
+ * slot, the hash of the uploaded file. The service checks both against the product as it is.
+ */
+export const picturesSaveSchema = z.object({
+  fingerprint: sha256Schema,
+  pictures: z
+    .array(z.object({ slot: pictureSlotSchema, sha256: sha256Schema }))
+    .min(1, "Render the pictures again")
+    .max(CATALOG_LIMITS.maxPictures),
+});
+export type PicturesSaveInput = z.infer<typeof picturesSaveSchema>;

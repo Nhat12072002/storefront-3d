@@ -10,6 +10,7 @@ import { isFormChecked, readFormFields } from "@/lib/validation/account";
 import { toFieldErrors } from "@/lib/validation/address";
 import {
   categorySchema,
+  picturesSaveSchema,
   productCreateSchema,
   productSheetSchema,
   recordIdSchema,
@@ -22,6 +23,7 @@ import {
   createProduct,
   deleteCategory,
   saveCategory,
+  savePictures,
   saveProduct,
   type CatalogWrite,
 } from "@/server/admin";
@@ -203,4 +205,19 @@ export async function deleteCategoryAction(categoryId: string): Promise<ActionRe
   const id = recordIdSchema.safeParse(categoryId);
   if (!id.success) return fail("VALIDATION", RELOAD_MESSAGE);
   return settle(await deleteCategory(id.data));
+}
+
+/**
+ * Save a set of pictures rendered in the browser as the product's pictures, bound to it on its sheet.
+ * The files were uploaded one by one (src/app/api/admin/products/[productId]/pictures); this names
+ * them by slot, with the fingerprint of the product they were drawn from. A refusal (the product
+ * changed meanwhile, a file is missing) asks for a new render and changes nothing.
+ */
+export async function savePicturesAction(productId: string, input: unknown): Promise<ActionResult<{ count: number }>> {
+  await requireAdmin();
+  const id = recordIdSchema.safeParse(productId);
+  if (!id.success) return fail("VALIDATION", RELOAD_MESSAGE);
+  const parsed = picturesSaveSchema.safeParse(input);
+  if (!parsed.success) return fail("VALIDATION", "These pictures cannot be saved. Render them again.");
+  return settle(await savePictures(id.data, parsed.data));
 }

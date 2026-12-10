@@ -20,6 +20,7 @@ import { splitTags } from "@/server/catalog/json-columns";
 import { fail, ok, type ActionResult } from "@/types/action";
 
 import { newModel, starterColorway } from "./model-choice";
+import { buildPicturePlan, stampPicturesBefore } from "./picture-plan";
 import {
   isStoreVisible,
   isUniqueConstraintViolation,
@@ -82,7 +83,7 @@ async function takenFieldErrors(slug: string | null, sku: string): Promise<Field
  * Create a product as a draft with what it needs to exist: name and slug, brand and category, the
  * base price, one variant with its stock, and a 3D model of the chosen family and shape. A draft is
  * never in the store, so nothing the store caches changes. The sheet fills in the rest before it is
- * published.
+ * published, and renders its pictures.
  */
 export async function createProduct(input: ProductCreateInput): Promise<ActionResult<{ productId: string }>> {
   await requireAdmin();
@@ -145,15 +146,24 @@ export async function createProduct(input: ProductCreateInput): Promise<ActionRe
   }
 }
 
+const VARIANT_ORDER = [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }] satisfies
+  Prisma.ProductVariantOrderByWithRelationInput[];
+
 const addVariantSelect = {
   slug: true,
   name: true,
   status: true,
   tags: true,
   model3d: true,
+  dimensions: true,
+  picturesFingerprint: true,
   brand: { select: { name: true } },
   category: { select: { name: true } },
-  variants: { select: { colorKey: true, colorName: true, finish: true, size: true, position: true } },
+  variants: {
+    orderBy: VARIANT_ORDER,
+    select: { colorKey: true, colorName: true, finish: true, size: true, position: true, isDefault: true },
+  },
+  _count: { select: { images: true } },
 } satisfies Prisma.ProductSelect;
 
 type AddVariantProduct = Prisma.ProductGetPayload<{ select: typeof addVariantSelect }>;
@@ -169,7 +179,9 @@ function nextPosition(product: AddVariantProduct): number {
 /**
  * Add a variant in one of the catalogue's colours, with an optional finish and size, its own SKU,
  * an optional price of its own and its stock. A colour new to the product also gets a colourway in
- * its 3D model, and the search text learns the colour's name.
+ * its 3D model, and the search text learns the colour's name. Its pictures then lack that colour:
+ * the message says to render them again, and pictures without a fingerprint get the one they were
+ * drawn from (see stampPicturesBefore).
  */
 export async function addProductVariant(
   productId: string,
@@ -193,6 +205,15 @@ export async function addProductVariant(
 
   const colorNames = [...new Set([...product.variants.map((variant) => variant.colorName), color.name])];
   const model = withColorway(product.model3d, color);
+  const isDefault = product.variants.length === 0;
+  const picturesBefore = buildPicturePlan(product);
+  const picturesAfter = buildPicturePlan({
+    model3d: model ?? product.model3d,
+    dimensions: product.dimensions,
+    variants: [...product.variants, { colorKey: color.key, isDefault }],
+  });
+  const hasPictures = product._count.images > 0;
+  const stamp = stampPicturesBefore({ picturesFingerprint: product.picturesFingerprint, hasPictures }, picturesBefore, picturesAfter);
   try {
     await db.$transaction(async (tx) => {
       await tx.productVariant.create({
@@ -207,7 +228,7 @@ export async function addProductVariant(
           size: input.size,
           price: input.price,
           position: nextPosition(product),
-          isDefault: product.variants.length === 0,
+          isDefault,
           inventory: { create: { quantity: input.stock } },
         },
       });
@@ -215,6 +236,7 @@ export async function addProductVariant(
         where: { id: productId },
         data: {
           ...(model && { model3d: model }),
+          ...stamp,
           searchText: buildProductSearchText({
             name: product.name,
             brandName: product.brand.name,
@@ -236,5 +258,8 @@ export async function addProductVariant(
     wasVisible: isStoreVisible({ status: product.status, variantCount }),
     isVisible: isStoreVisible({ status: product.status, variantCount: variantCount + 1 }),
   });
-  return ok({ data: undefined, expiredTags }, `${variantName(color, input)} is added to ${product.name}.`);
+  const isNewColor = !product.variants.some((variant) => variant.colorKey === color.key);
+  const added = `${variantName(color, input)} is added to ${product.name}.`;
+  const message = isNewColor && hasPictures ? `${added} Render its pictures again to draw it in ${color.name}.` : added;
+  return ok({ data: undefined, expiredTags }, message);
 }

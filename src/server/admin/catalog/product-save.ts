@@ -17,6 +17,7 @@ import { isValidEntityId } from "@/lib/validation/review";
 import { fail, ok, type ActionResult } from "@/types/action";
 
 import { applyModelChoice } from "./model-choice";
+import { buildPicturePlan, stampPicturesBefore, type PicturePlan } from "./picture-plan";
 import {
   isStoreVisible,
   isUniqueConstraintViolation,
@@ -29,7 +30,11 @@ import type { CatalogWrite } from "./types";
 
 type Tx = Prisma.TransactionClient;
 
+const VARIANT_ORDER = [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }] satisfies
+  Prisma.ProductVariantOrderByWithRelationInput[];
+
 const PRODUCT_MISSING_MESSAGE = "This product no longer exists.";
+const PICTURES_OUTDATED_NOTE = "Its pictures no longer match it: render them again.";
 const STALE_SHEET_MESSAGE = "This product changed while you were editing it. The sheet now shows it as it is: check your changes and save again.";
 const TAG_SEPARATOR = ",";
 
@@ -39,8 +44,23 @@ const currentSelect = {
   status: true,
   publishedAt: true,
   model3d: true,
-  variants: { select: { id: true, sku: true, colorKey: true, colorName: true, colorHex: true, price: true, compareAtPrice: true } },
+  dimensions: true,
+  picturesFingerprint: true,
+  variants: {
+    orderBy: VARIANT_ORDER,
+    select: {
+      id: true,
+      sku: true,
+      colorKey: true,
+      colorName: true,
+      colorHex: true,
+      isDefault: true,
+      price: true,
+      compareAtPrice: true,
+    },
+  },
   collections: { select: { collectionId: true, collection: { select: { slug: true } } } },
+  _count: { select: { images: true } },
 } satisfies Prisma.ProductSelect;
 
 type CurrentProduct = Prisma.ProductGetPayload<{ select: typeof currentSelect }>;
@@ -179,13 +199,31 @@ function chosenModel(current: CurrentProduct, sheet: ProductSheetInput): ModelDe
   return applyModelChoice(parseModelDescriptor(current.model3d), sheet.model, colors);
 }
 
+/** The pictures' plan before the save and after it: what they are drawn from may change with the model, size or default colour. */
+function picturePlans(current: CurrentProduct, sheet: ProductSheetInput, model: ModelDescriptor | null) {
+  const variants = current.variants.map((variant) => ({
+    colorKey: variant.colorKey,
+    isDefault: sheet.defaultVariantId ? variant.id === sheet.defaultVariantId : variant.isDefault,
+  }));
+  return {
+    before: buildPicturePlan(current),
+    after: buildPicturePlan({ model3d: model ?? current.model3d, dimensions: sheet.dimensions, variants }),
+  };
+}
+
+interface ProductDataExtras {
+  model: ModelDescriptor | null;
+  plans: { before: PicturePlan | null; after: PicturePlan | null };
+}
+
 function productData(
   current: CurrentProduct,
   sheet: ProductSheetInput,
   names: { brandName: string; categoryName: string },
-  model: ModelDescriptor | null,
+  { model, plans }: ProductDataExtras,
 ): Prisma.ProductUpdateInput {
   const colorNames = [...new Set(current.variants.map((variant) => variant.colorName))];
+  const hasPictures = current._count.images > 0;
   const isFirstPublication = sheet.status === ProductStatus.ACTIVE && current.publishedAt === null;
   return {
     name: sheet.name,
@@ -209,6 +247,7 @@ function productData(
     seoTitle: sheet.seoTitle,
     seoDescription: sheet.seoDescription,
     ...(model && { model3d: model }),
+    ...stampPicturesBefore({ picturesFingerprint: current.picturesFingerprint, hasPictures }, plans.before, plans.after),
     // The first publication dates the product for the "New" flag; publishing it again later does not.
     ...(isFirstPublication && { publishedAt: new Date() }),
     searchText: buildProductSearchText({ ...names, name: sheet.name, tags: sheet.tags, colorNames }),
@@ -225,7 +264,8 @@ function savedMessage(name: string, visibility: { wasVisible: boolean; isVisible
  * Save the product sheet: copy, price, merchandising, collections, the 3D model's family and shape,
  * and each variant's SKU, own prices and stock, in one transaction. Stock is compared with what the
  * sheet was drawn with (see writeStock); publishing for the first time dates the product; the search
- * text is rebuilt from the new name, brand, category and tags. Archiving has its own action
+ * text is rebuilt from the new name, brand, category and tags. When the save changes what the
+ * pictures are drawn from, the message asks for a new render. Archiving has its own action
  * (archiveProduct), with its own confirmation. Returns the slug and the store's cache tags the save
  * made stale.
  */
@@ -248,6 +288,7 @@ export async function saveProduct(
   checkProductRules(current, sheet, fieldErrors);
   if (brandName === null || categoryName === null || Object.keys(fieldErrors).length > 0) return refuseFields(fieldErrors);
   const model = chosenModel(current, sheet);
+  const plans = picturePlans(current, sheet, model);
 
   try {
     await db.$transaction(async (tx) => {
@@ -256,7 +297,7 @@ export async function saveProduct(
       await writeCollections(tx, productId, current, sheet.collectionIds);
       await tx.product.update({
         where: { id: productId },
-        data: productData(current, sheet, { brandName, categoryName }, model),
+        data: productData(current, sheet, { brandName, categoryName }, { model, plans }),
       });
     }, TRANSACTION_OPTIONS);
   } catch (error) {
@@ -282,7 +323,9 @@ export async function saveProduct(
     collectionSlugs: changedCollectionSlugs(current, references.collections),
     ...visibility,
   });
-  return ok({ data: { slug: sheet.slug }, expiredTags }, savedMessage(sheet.name, visibility));
+  const isPictureChange = current._count.images > 0 && plans.before?.fingerprint !== plans.after?.fingerprint;
+  const message = savedMessage(sheet.name, visibility);
+  return ok({ data: { slug: sheet.slug }, expiredTags }, isPictureChange ? `${message} ${PICTURES_OUTDATED_NOTE}` : message);
 }
 
 /**
