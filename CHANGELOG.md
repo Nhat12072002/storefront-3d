@@ -7,6 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- PostgreSQL next to SQLite: the scheme of `DATABASE_URL` picks the database. The
+  PostgreSQL schema and migrations are generated from the SQLite schema
+  (`npm run db:schema:postgres`), and every test suite runs on both
+  (`TEST_DATABASE_URL`). `docs/DATABASES.md` covers setup, tests and migrations.
+- Rate limits shared by every server instance and kept across restarts, stored in
+  the database (`RATE_LIMIT_STORE`).
+- Admin: a product's pictures are rendered on its sheet, every colourway and view
+  plus the social card, saved as one set and served from `/media/products/`.
+- Admin: a product's 3D family and shape can be chosen and changed after it is
+  created.
+- Stripe: a full refund made in the Stripe dashboard, or one the database could not
+  record at the time, is recorded from the `charge.refunded` webhook.
+- `npm run dev:fresh` starts the development server on a clean cache.
+
+### Changed
+
+- Per-address rate limits read `X-Forwarded-For` from the right, past the entries
+  of the proxies `TRUSTED_PROXY_HOPS` counts, instead of trusting its first entry.
+  `X-Real-IP` is read only when `CLIENT_IP_HEADER` names it.
+- `npm run dev` clears the development cache when it was built on another branch.
+- Admin searches match in any case, and daily revenue is summed the same way, on
+  both databases.
+
+### Fixed
+
+- Admin pages answer a signed-in customer with a real 404 and the not-found title,
+  instead of HTTP 200 with the admin title.
+- Two "add to cart" clicks of the same item at the same moment both count.
+- A late payment's refund is no longer undone when Stripe delivers the payment
+  twice at once.
+- An order keeps the picture its product has when the order is written, so a
+  pictures save at the same moment cannot leave it pointing at a deleted file.
+- Two category moves at the same moment can no longer file each category under the
+  other.
+- On PostgreSQL, where transactions run side by side: a once-per-customer coupon
+  can no longer be used twice, a rating no longer misses a review, an address book
+  keeps one default, checkouts holding the same items no longer deadlock, a coupon
+  an order has just used is no longer deleted, a sign-in sent twice no longer fails
+  on the wishlist merge, and the rate-limit sweep keeps rows a hit has just
+  renewed.
+
 ## [0.2.0] - 2026-12-10
 
 The storefront, the customer account, the help pages, live 3D and the admin.
