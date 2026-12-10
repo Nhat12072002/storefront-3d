@@ -8,7 +8,8 @@
  *
  * Budget (src/domain/seasons/effects.ts): at most EFFECT_DPR_CAP device pixels per CSS pixel and
  * particleCount shapes (lanternStrands for lanterns), each a few strokes, so a frame costs well
- * under a millisecond. The loop
+ * under a millisecond. It draws at most 30 frames a second, and sits out a moment after every tap,
+ * click or key press, so the frame that answers the visitor never waits for it. The loop
  * stops while the tab is hidden, the lanterns' loop rests once they have faded out below the
  * first screen, and `still` draws once and never animates. The layer never takes a pointer
  * (`pointer-events: none` on the canvas) and draws nothing above the anchor's lower edge, so the
@@ -116,6 +117,10 @@ const LINE_WIDTH = 1;
 const WIND = 5;
 /** Longest frame step: a tab that wakes up does not throw everything across the screen. */
 const MAX_STEP = 0.05;
+/** Shortest time between two drawn frames: slow shapes look the same at 30 fps, at half the cost. */
+const FRAME_MS = 1000 / 30;
+/** How long the layer sits out after a tap, click or key press: the page's answer paints first. */
+const INPUT_QUIET_MS = 300;
 /** The page's column when the caller does not say where it is: an eighth of the layer in from each side. */
 const DEFAULT_INSET = 1 / 8;
 
@@ -594,6 +599,7 @@ export function startEffect(canvas: HTMLCanvasElement, options: EffectOptions): 
   let time = between(0, 100);
   let resting = false;
   let stopped = false;
+  let quietTimer = 0;
 
   /** The anchor's lower edge in the viewport: nothing draws above it. */
   const layerTop = () => {
@@ -652,6 +658,10 @@ export function startEffect(canvas: HTMLCanvasElement, options: EffectOptions): 
   };
 
   const tick = (now: number) => {
+    if (last !== 0 && now - last < FRAME_MS - 1) {
+      frame = window.requestAnimationFrame(tick);
+      return;
+    }
     frame = 0;
     const dt = last === 0 ? 0 : Math.min(MAX_STEP, (now - last) / 1000);
     last = now;
@@ -720,6 +730,20 @@ export function startEffect(canvas: HTMLCanvasElement, options: EffectOptions): 
     else run();
   };
 
+  // A tap, click or key press: stop drawing until the page has answered it.
+  const onInput = () => {
+    if (stopped || options.still) return;
+    const wasRunning = frame !== 0;
+    pause();
+    window.clearTimeout(quietTimer);
+    if (wasRunning || quietTimer !== 0) {
+      quietTimer = window.setTimeout(() => {
+        quietTimer = 0;
+        run();
+      }, INPUT_QUIET_MS);
+    }
+  };
+
   let scrollFrame = 0;
   const onScroll = () => {
     if (scrollFrame !== 0) return;
@@ -733,6 +757,7 @@ export function startEffect(canvas: HTMLCanvasElement, options: EffectOptions): 
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
   document.addEventListener("visibilitychange", onVisibility);
+  for (const type of ["pointerdown", "keydown"]) window.addEventListener(type, onInput, { capture: true, passive: true });
   if (fadesOnScroll) window.addEventListener("scroll", onScroll, { passive: true });
   resize();
 
@@ -741,8 +766,10 @@ export function startEffect(canvas: HTMLCanvasElement, options: EffectOptions): 
       stopped = true;
       pause();
       if (scrollFrame !== 0) window.cancelAnimationFrame(scrollFrame);
+      window.clearTimeout(quietTimer);
       observer.disconnect();
       document.removeEventListener("visibilitychange", onVisibility);
+      for (const type of ["pointerdown", "keydown"]) window.removeEventListener(type, onInput, { capture: true });
       window.removeEventListener("scroll", onScroll);
       context.setTransform(1, 0, 0, 1, 0, 0);
       context.clearRect(0, 0, canvas.width, canvas.height);
