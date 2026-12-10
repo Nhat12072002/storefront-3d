@@ -60,13 +60,14 @@ export function compareLockOrder(a: string, b: string): number {
 export type LockableTable = "Coupon" | "Product" | "User";
 
 /**
- * Lock rows until the transaction ends, so a read-then-write on what they guard (a product's rating, a
- * coupon's per-customer uses, an address book's defaults) cannot interleave with another transaction
- * doing the same. Ids are locked in compareLockOrder's order (COLLATE "C" is the same byte order), so
+ * Lock rows until the transaction ends, so a read-then-write on what they guard (a product's rating or
+ * pictures, a coupon's per-customer uses, an address book's defaults) cannot interleave with another
+ * transaction doing the same. Ids are locked in compareLockOrder's order (COLLATE "C" is the same byte order), so
  * two transactions never deadlock on them.
  *
- * PostgreSQL runs transactions side by side (READ COMMITTED): `SELECT ... FOR UPDATE` makes the second
- * one wait for the first to commit, and its later reads then see what the first wrote. SQLite needs
+ * PostgreSQL runs transactions side by side (READ COMMITTED): `SELECT ... FOR NO KEY UPDATE` makes the
+ * second one wait for the first to commit, and its later reads then see what the first wrote. (Unlike
+ * FOR UPDATE, it does not hold up inserts that only point at the row, such as an order's items.) SQLite needs
  * nothing: the libSQL adapter runs one transaction at a time per process, and SQLite itself lets one
  * write at a time and fails (SQLITE_BUSY) a transaction whose reads another one changed, rather than
  * letting it overwrite them.
@@ -78,5 +79,5 @@ export async function lockRowsForUpdate(
 ): Promise<void> {
   if (!isPostgres || ids.length === 0) return;
   const ordered = [...new Set(ids)].sort(compareLockOrder);
-  await tx.$queryRaw`SELECT 1 FROM ${Prisma.raw(`"${table}"`)} WHERE "id" IN (${Prisma.join(ordered)}) ORDER BY "id" COLLATE "C" FOR UPDATE`;
+  await tx.$queryRaw`SELECT 1 FROM ${Prisma.raw(`"${table}"`)} WHERE "id" IN (${Prisma.join(ordered)}) ORDER BY "id" COLLATE "C" FOR NO KEY UPDATE`;
 }
