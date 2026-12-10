@@ -260,10 +260,18 @@ model Product {
   salesCount     Int             @default(0)
   seoTitle       String?
   seoDescription String?
+  /// Opaque social card rendered in the admin (a /media/products/... URL, see ProductMedia).
+  /// null => the asset pipeline's file /images/og/<slug>.jpg, when it exists.
+  socialImageUrl String?
+  /// Fingerprint of what the stored pictures were rendered from: the 3D descriptor, the size and the
+  /// colours (src/server/admin/catalog/picture-plan.ts). The sheet compares it with the product as it
+  /// is now to say when the pictures are out of date. null => rendered by the asset pipeline.
+  picturesFingerprint String?
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
 
   images        ProductImage[]
+  media         ProductMedia[]
   variants      ProductVariant[]
   reviews       Review[]
   collections   CollectionProduct[]
@@ -329,6 +337,27 @@ model ProductImage {
   createdAt DateTime @default(now())
 
   @@index([productId, colorKey])
+}
+
+/// The bytes of a picture rendered from the product's 3D model in the admin: the cut-outs its
+/// ProductImage rows point at, and its social card. Kept in the database rather than on disk, so
+/// every instance of the store serves the same files and a deploy loses none. Rows never change:
+/// a new render adds rows and saving it deletes the ones nothing points at any more.
+/// /media/products/<productId>/<name>.<sha256>.<ext> serves them, cached for a year.
+model ProductMedia {
+  id          String   @id @default(cuid())
+  productId   String
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  /// SHA-256 of the bytes, lowercase hex: the file's name in its URL.
+  sha256      String
+  contentType String // "image/webp" (cut-out) | "image/jpeg" (social card)
+  width       Int
+  height      Int
+  byteSize    Int
+  bytes       Bytes
+  createdAt   DateTime @default(now())
+
+  @@unique([productId, sha256])
 }
 
 model Review {

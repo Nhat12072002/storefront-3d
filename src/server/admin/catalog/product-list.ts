@@ -6,7 +6,7 @@ import { pageWindow, type AdminListResult } from "@/components/admin/kit/list-qu
 import { Prisma } from "@/generated/prisma/client";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { productImagePath } from "@/lib/product-images";
+import { productImageView } from "@/lib/product-images";
 import type { ProductListQuery } from "@/lib/validation/admin/catalog";
 
 import type { AdminOption, AdminProductRow, AdminStockLevel } from "./types";
@@ -103,9 +103,8 @@ type RowDetails = Prisma.ProductGetPayload<{ select: typeof rowDetailsSelect }>;
 function thumbnailOf(details: RowDetails): string | null {
   const colorKey = details.variants[0]?.colorKey;
   if (!colorKey) return details.images[0]?.url ?? null;
-  const heroUrl = productImagePath(details.slug, colorKey, "hero");
   const ofColor = details.images.filter((image) => image.colorKey === colorKey);
-  return (ofColor.find((image) => image.url === heroUrl) ?? ofColor[0] ?? details.images[0])?.url ?? null;
+  return (ofColor.find((image) => productImageView(image) === "hero") ?? ofColor[0] ?? details.images[0])?.url ?? null;
 }
 
 function stockLevelOf(row: PageRow): AdminStockLevel {

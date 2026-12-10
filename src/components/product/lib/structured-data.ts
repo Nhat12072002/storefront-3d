@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { routes } from "@/config/routes";
 import { SITE_URL, STORE } from "@/config/store";
 import { centsToDecimalString } from "@/lib/money";
-import { PRODUCT_SOCIAL_IMAGE_SIZE, productSocialImagePath } from "@/lib/product-images";
+import { PRODUCT_SOCIAL_IMAGE_SIZE } from "@/lib/product-images";
 import type { ProductDetailDTO, StockStatus, VariantDTO } from "@/types/catalog";
 
 import { getDefaultVariant, VARIANT_PARAM } from "./variant-selection";
@@ -44,7 +44,7 @@ function toOffer(product: ProductDetailDTO, variant: VariantDTO) {
 
 /** schema.org Product with one Offer per variant and the rating when there are reviews. */
 export function productJsonLd(product: ProductDetailDTO) {
-  const images = [productSocialImagePath(product.slug), ...product.images.map((image) => image.url)];
+  const images = [...(product.socialImageUrl ? [product.socialImageUrl] : []), ...product.images.map((image) => image.url)];
   return {
     "@context": SCHEMA_CONTEXT,
     "@type": "Product",
@@ -94,11 +94,14 @@ export function serializeJsonLd(data: unknown): string {
   return JSON.stringify(data).replace(/</g, "\\u003c");
 }
 
-/** Title, description, canonical URL and the opaque social card of a product page. */
+/**
+ * Title, description, canonical URL and the opaque social card of a product page. A product whose
+ * card is not rendered yet shares no picture rather than a broken one.
+ */
 export function productMetadata(product: ProductDetailDTO): Metadata {
   const title = product.seoTitle ?? product.name;
   const description = productDescription(product);
-  const card = { url: productSocialImagePath(product.slug), ...PRODUCT_SOCIAL_IMAGE_SIZE, alt: product.name };
+  const card = product.socialImageUrl ? { url: product.socialImageUrl, ...PRODUCT_SOCIAL_IMAGE_SIZE, alt: product.name } : null;
   return {
     title,
     description,
@@ -110,8 +113,8 @@ export function productMetadata(product: ProductDetailDTO): Metadata {
       title,
       description,
       url: routes.product(product.slug),
-      images: [card],
+      ...(card ? { images: [card] } : {}),
     },
-    twitter: { card: "summary_large_image", title, description, images: [card.url] },
+    twitter: card ? { card: "summary_large_image", title, description, images: [card.url] } : { card: "summary", title, description },
   };
 }

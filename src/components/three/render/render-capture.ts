@@ -1,10 +1,12 @@
 /**
- * Handshake between a render page and scripts/render-images.ts.
+ * Capturing a settled still, and the handshake between a render page and scripts/render-images.ts.
  *
- * The page sets `window.__RENDER_STATE__` to "ready" once the scene has settled (or "error" with
- * `__RENDER_ERROR__`). The script then calls `window.__RENDER_CAPTURE__`, which downsamples the
- * supersampled WebGL canvas into an image of the output size, optionally over an opaque ground,
- * and returns it encoded as a data URL.
+ * createStillCapture downsamples the supersampled WebGL canvas into an image of the output size,
+ * optionally over an opaque ground, and encodes it. The admin's picture renderer calls it directly
+ * (ProductRenderScene's onReady). The render pages expose it to the script instead: they set
+ * `window.__RENDER_STATE__` to "ready" once the scene has settled (or "error" with
+ * `__RENDER_ERROR__`), and the script calls `window.__RENDER_CAPTURE__`, which returns the encoded
+ * image as a data URL.
  */
 
 export type RenderState = "loading" | "ready" | "error";
@@ -45,9 +47,12 @@ export interface CaptureTarget {
   background?: string;
 }
 
-/** Registers `window.__RENDER_CAPTURE__` for the given canvas. */
-export function installRenderCapture({ source, width, height, background }: CaptureTarget) {
-  window.__RENDER_CAPTURE__ = async ({ type, quality }) => {
+/** Encodes the still as it is now. Rejects when the browser cannot encode the asked type. */
+export type StillCapture = (options: RenderCaptureOptions) => Promise<Blob>;
+
+/** A capture of the given canvas at the output size. */
+export function createStillCapture({ source, width, height, background }: CaptureTarget): StillCapture {
+  return async ({ type, quality }) => {
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
@@ -61,7 +66,13 @@ export function installRenderCapture({ source, width, height, background }: Capt
     context.imageSmoothingQuality = "high";
     context.drawImage(source, 0, 0, width, height);
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
-    if (!blob) throw new Error(`The browser could not encode ${type}`);
-    return readAsDataUrl(blob);
+    // A browser that cannot encode the type falls back to PNG instead of failing: refuse that too.
+    if (!blob || blob.type !== type) throw new Error(`This browser cannot encode ${type} pictures`);
+    return blob;
   };
+}
+
+/** Registers `window.__RENDER_CAPTURE__` (data URLs) for the script. */
+export function installRenderCapture(capture: StillCapture) {
+  window.__RENDER_CAPTURE__ = async (options) => readAsDataUrl(await capture(options));
 }

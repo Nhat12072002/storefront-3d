@@ -14,6 +14,7 @@ import { slugify } from "@/lib/utils";
 import type { CatalogLimits } from "@/lib/validation/admin/catalog";
 import type { AdminOption, AdminProductFormOptions } from "@/server/admin";
 
+import { ModelFields, type ModelFieldsValue } from "./model-fields";
 import { MoneyInput } from "./sheet-sections";
 import { suggestSku } from "./sku";
 
@@ -38,9 +39,10 @@ function OptionList({ options, placeholder }: { options: readonly AdminOption[];
 
 /**
  * What a product needs to exist: a name and slug, a brand and category, a price, a first variant in
- * a catalogue colour, and the family its 3D model is drawn from. The slug, the SKU and the family
- * are suggested (from the name, the slug and colour, and the category's usual family) until they are
- * set by hand. Creating opens the new draft's sheet; the store does not show it until it is published.
+ * a catalogue colour, and the family and shape its 3D model is drawn with. The slug, the SKU and the
+ * family are suggested (from the name, the slug and colour, and the category's usual family) until
+ * they are set by hand. Creating opens the new draft's sheet, where its pictures are rendered; the
+ * store does not show it until it is published.
  */
 export function NewProductForm({ options, limits }: NewProductFormProps) {
   const { state, formAction, isPending, formRef, noticeRef, handleSubmit, fieldError, noticeMessage } =
@@ -49,11 +51,14 @@ export function NewProductForm({ options, limits }: NewProductFormProps) {
   const [typedSlug, setTypedSlug] = useState<string | null>(null);
   const [categoryId, setCategoryId] = useState("");
   const [chosenFamily, setChosenFamily] = useState<string | null>(null);
+  const [chosenShape, setChosenShape] = useState<ModelFieldsValue | null>(null);
   const [colorKey, setColorKey] = useState("");
   const [typedSku, setTypedSku] = useState<string | null>(null);
 
   const slug = typedSlug ?? slugify(name).slice(0, limits.slug);
   const family = chosenFamily ?? options.familyByCategory[categoryId] ?? "";
+  // The shape set by hand belongs to its family: another family starts at its own defaults.
+  const model: ModelFieldsValue = { family, params: chosenShape?.family === family ? chosenShape.params : {} };
   const sku = typedSku ?? (slug && colorKey ? suggestSku([slug, colorKey]) : "");
   const swatch = options.colors.find((color) => color.key === colorKey);
   const colorOptions = options.colors.map((color) => ({ value: color.key, label: color.name }));
@@ -153,18 +158,20 @@ export function NewProductForm({ options, limits }: NewProductFormProps) {
         index={3}
         id="new-product-model"
         title="3D model"
-        description="The shape the viewer and the picture renderer draw it with, at the family's default proportions. It is set here, once."
+        description="The shape the 3D viewer and the picture renderer draw. Both can be changed later on its sheet, where its pictures are rendered."
       >
-        <Field
-          label="Family"
-          hint="Suggested from the category: the family most of its products use."
-          error={fieldError("family")}
-          isRequired
-        >
-          <Select name="family" value={family} onChange={(event) => setChosenFamily(event.target.value)}>
-            <OptionList options={options.families} placeholder="Choose a family" />
-          </Select>
-        </Field>
+        <ModelFields
+          families={options.families}
+          familyParams={options.familyParams}
+          value={model}
+          onChange={(next) => {
+            if (next.family !== family) setChosenFamily(next.family);
+            setChosenShape(next);
+          }}
+          placeholder="Choose a family"
+          familyHint="Suggested from the category: the family most of its products use."
+          fieldError={fieldError}
+        />
       </AdminFormSection>
 
       {state.status === "error" && noticeMessage ? (

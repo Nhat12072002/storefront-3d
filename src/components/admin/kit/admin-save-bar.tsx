@@ -27,6 +27,8 @@ export interface AdminSaveBarProps {
    * each new value marks the form clean again.
    */
   savedMarker?: unknown;
+  /** Told each time the form turns dirty or clean, for parts of the page that wait on a save. */
+  onDirtyChange?: (isDirty: boolean) => void;
   className?: string;
 }
 
@@ -42,6 +44,7 @@ export function AdminSaveBar({
   cancelLabel = "Cancel",
   status,
   savedMarker,
+  onDirtyChange,
   className,
 }: AdminSaveBarProps) {
   const barRef = useRef<HTMLDivElement>(null);
@@ -53,6 +56,14 @@ export function AdminSaveBar({
     setLastMarker(savedMarker);
     setIsDirty(false);
   }
+
+  const onDirtyChangeRef = useRef(onDirtyChange);
+  useEffect(() => {
+    onDirtyChangeRef.current = onDirtyChange;
+  });
+  useEffect(() => {
+    onDirtyChangeRef.current?.(isDirty);
+  }, [isDirty]);
 
   useEffect(() => {
     const form = barRef.current?.closest("form");
