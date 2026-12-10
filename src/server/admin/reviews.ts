@@ -14,6 +14,7 @@ import {
   type ReviewListQuery,
   type ReviewStatusChange,
 } from "@/lib/validation/admin/engagement";
+import { textContains } from "@/server/db/dialect";
 import { fail, ok, type ActionResult } from "@/types/action";
 
 /** One review in the moderation list. */
@@ -84,7 +85,7 @@ const REVIEW_ORDER: Record<ReviewListQuery["sort"], (dir: SortDirection) => Pris
   rating: (dir) => [{ rating: dir }, { createdAt: "desc" }, { id: "desc" }],
 };
 
-/** SQLite's LIKE, which Prisma's `contains` becomes, ignores ASCII case: "okuri" finds "Okuri A1". */
+/** The search ignores letter case on every database (textContains): "okuri" finds "Okuri A1". */
 function reviewWhere({ q, filters }: ReviewListQuery): Prisma.ReviewWhereInput {
   return {
     status: filters.status,
@@ -92,10 +93,10 @@ function reviewWhere({ q, filters }: ReviewListQuery): Prisma.ReviewWhereInput {
     ...(q
       ? {
           OR: [
-            { product: { name: { contains: q } } },
-            { authorName: { contains: q } },
-            { title: { contains: q } },
-            { body: { contains: q } },
+            { product: { name: textContains(q) } },
+            { authorName: textContains(q) },
+            { title: textContains(q) },
+            { body: textContains(q) },
           ],
         }
       : {}),
