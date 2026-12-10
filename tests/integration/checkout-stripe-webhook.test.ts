@@ -14,7 +14,8 @@ const { fakeStripe, sendEmail, findCheckoutSession } = vi.hoisted(() => ({
       method: "card",
       redirectUrl: `https://checkout.stripe.com/c/pay/cs_test_${request.orderNumber}`,
     }),
-    refundPayment: async () => ({ ok: true as const }),
+    refundPayment: async (sessionId: string): Promise<{ ok: true } | { ok: false; reason: string }> =>
+      sessionId.startsWith("cs_test_") ? { ok: true } : { ok: false, reason: "No such Checkout Session." },
     voidPayment: async () => ({ ok: true as const }),
   },
   sendEmail: vi.fn<(message: { to: string; subject: string }) => Promise<void>>(async () => {}),
@@ -36,6 +37,8 @@ vi.mock("@/lib/email", async (importOriginal) => ({
 vi.mock("@/lib/payments", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getPaymentProvider: () => fakeStripe,
+  // Every order of this file is paid with fakeStripe, so refunds go back through it too.
+  getPaymentProviderFor: () => fakeStripe,
   findStripeCheckoutSessionId: findCheckoutSession,
 }));
 
@@ -283,6 +286,71 @@ describe.skipIf(!hasSeededDatabase)("checkout: Stripe Checkout and its webhook",
         refund.mockRestore();
         logged.mockRestore();
       }
+    });
+
+    describe("of a payment that arrives after the order was cancelled", () => {
+      const REFUNDED_LINE = "Payment received after the order was cancelled. It was refunded.";
+
+      async function placeCancelledOrder(label: string): Promise<PendingOrder> {
+        const order = await placePendingOrder(label);
+        expect((await deliver(sessionEvent("checkout.session.expired", order, "unpaid"))).status).toBe(200);
+        return order;
+      }
+
+      function latePaymentLines(events: readonly { message: string }[]): string[] {
+        return events.map((event) => event.message).filter((message) => message.startsWith("Payment received after"));
+      }
+
+      it("gives the money back once, however often Stripe delivers the payment", async () => {
+        const order = await placeCancelledOrder("late-payment");
+        const refund = vi.spyOn(fakeStripe, "refundPayment");
+        try {
+          const paid = sessionEvent("checkout.session.completed", order, "paid");
+          expect((await deliver(paid)).status).toBe(200);
+          expect((await deliver(paid)).status).toBe(200);
+          expect(refund).toHaveBeenCalledTimes(1);
+          expect(refund).toHaveBeenCalledWith(order.sessionId);
+          const state = await paymentState(order.id);
+          expect(state).toMatchObject({ status: "CANCELLED", payments: [{ status: "REFUNDED" }] });
+          expect(latePaymentLines(state.events)).toEqual([REFUNDED_LINE]);
+        } finally {
+          refund.mockRestore();
+        }
+      });
+
+      it("keeps the refund when a second delivery at the same moment is refused by Stripe", async () => {
+        const order = await placeCancelledOrder("late-payment-twice");
+        // Both deliveries ask for the refund before either records it. Stripe refunds once (the
+        // idempotency key) and refuses the other call while the refund is in progress; that answer
+        // comes last here, after the refund was recorded, which is when a stale write would undo it.
+        const secondAsked = Promise.withResolvers<void>();
+        const firstRecorded = Promise.withResolvers<void>();
+        let calls = 0;
+        const refund = vi.spyOn(fakeStripe, "refundPayment").mockImplementation(async () => {
+          calls += 1;
+          if (calls === 1) {
+            await secondAsked.promise;
+            return { ok: true };
+          }
+          secondAsked.resolve();
+          await firstRecorded.promise;
+          return { ok: false, reason: "A refund of this payment is in progress." };
+        });
+        try {
+          const paid = sessionEvent("checkout.session.completed", order, "paid");
+          const first = deliver(paid);
+          const second = deliver(paid);
+          expect((await first).status).toBe(200);
+          firstRecorded.resolve();
+          expect((await second).status).toBe(200);
+          expect(refund).toHaveBeenCalledTimes(2);
+          const state = await paymentState(order.id);
+          expect(state.payments).toEqual([{ status: "REFUNDED" }]);
+          expect(latePaymentLines(state.events)).toEqual([REFUNDED_LINE]);
+        } finally {
+          refund.mockRestore();
+        }
+      });
     });
 
     it("leaves the payment alone after a partial refund", async () => {

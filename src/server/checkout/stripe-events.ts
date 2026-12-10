@@ -28,6 +28,8 @@ type SessionEvent = Exclude<StripePaymentEvent, { kind: "ignored" | "refunded" }
 type RefundEvent = Extract<StripePaymentEvent, { kind: "refunded" }>;
 
 const NOTHING_CHANGED: PaymentEventOutcome = { orderNumber: null, changed: false, restockedProductSlugs: [] };
+/** Deliveries of one event can arrive together and queue for the payment row; give them time. */
+const TRANSACTION_OPTIONS = { maxWait: 10_000, timeout: 20_000 } as const;
 
 const FAILURE_REASONS = {
   failed: "The payment failed.",
@@ -44,20 +46,28 @@ async function findSessionOrder(event: SessionEvent) {
   return payment;
 }
 
-/** Money arrived for an order that was cancelled meanwhile: give it back and say so on the timeline. */
-async function refundLatePayment(orderId: string, sessionId: string): Promise<void> {
+/**
+ * Money arrived for an order that was cancelled meanwhile: give it back and say so on the timeline.
+ * Stripe may deliver the event twice at once. Its idempotency key makes the refund happen once, and the
+ * write below never moves a payment back from REFUNDED nor repeats a line: when the other delivery got
+ * the refund and this one did not (Stripe answers "in progress" to the second call), the refund stands.
+ */
+async function refundLatePayment(orderId: string, sessionId: string): Promise<boolean> {
   const provider = getPaymentProviderFor("STRIPE");
   const refund = provider ? await provider.refundPayment(sessionId) : { ok: false as const, reason: "" };
+  const status = refund.ok ? PaymentStatus.REFUNDED : PaymentStatus.SUCCEEDED;
   const message = refund.ok
     ? "Payment received after the order was cancelled. It was refunded."
     : "Payment received after the order was cancelled. Refund it in the Stripe dashboard.";
-  await db.$transaction([
-    db.payment.updateMany({
-      where: { providerRef: sessionId },
-      data: { status: refund.ok ? PaymentStatus.REFUNDED : PaymentStatus.SUCCEEDED },
-    }),
-    db.orderEvent.create({ data: { orderId, type: "payment", message } }),
-  ]);
+  return db.$transaction(async (tx) => {
+    const updated = await tx.payment.updateMany({
+      where: { providerRef: sessionId, status: { notIn: [PaymentStatus.REFUNDED, status] } },
+      data: { status },
+    });
+    if (updated.count === 0) return false;
+    await tx.orderEvent.create({ data: { orderId, type: "payment", message } });
+    return true;
+  }, TRANSACTION_OPTIONS);
 }
 
 async function recordPaid(event: SessionEvent, order: { id: string; number: string }): Promise<PaymentEventOutcome> {
@@ -136,6 +146,6 @@ export async function handleStripePaymentEvent(event: StripePaymentEvent): Promi
   }
   const isRefundDue =
     event.kind === "paid" && order.status === OrderStatus.CANCELLED && payment.status !== PaymentStatus.REFUNDED;
-  if (isRefundDue) await refundLatePayment(order.id, event.sessionId);
-  return { orderNumber: order.number, changed: isRefundDue, restockedProductSlugs: [] };
+  const changed = isRefundDue && (await refundLatePayment(order.id, event.sessionId));
+  return { orderNumber: order.number, changed, restockedProductSlugs: [] };
 }
