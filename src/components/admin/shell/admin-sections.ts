@@ -15,7 +15,8 @@ export type AdminSectionKey =
   | "customers"
   | "reviews"
   | "messages"
-  | "newsletter";
+  | "newsletter"
+  | "settings";
 
 export interface AdminSection {
   key: AdminSectionKey;
@@ -35,6 +36,7 @@ const SECTION_LIST: ReadonlyArray<Omit<AdminSection, "number">> = [
   { key: "reviews", label: "Reviews", href: routes.adminReviews() },
   { key: "messages", label: "Messages", href: routes.adminMessages() },
   { key: "newsletter", label: "Newsletter", href: routes.adminNewsletter() },
+  { key: "settings", label: "Settings", href: routes.adminSettings() },
 ];
 
 export const ADMIN_SECTIONS: readonly AdminSection[] = SECTION_LIST.map((section, index) => ({
