@@ -18,6 +18,7 @@ export {
   type AppearanceRevisionRow,
   type SavedAppearance,
 } from "./appearance";
+export { getAdminSeasons, saveSeasons, type AdminSeasons } from "./seasons";
 export {
   countPendingReviews,
   listAdminReviews,
