@@ -40,9 +40,20 @@ export const STAGGER = {
 export const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 export const FINE_POINTER_QUERY = "(hover: hover) and (pointer: fine)";
 
-/** True when the visitor asked for reduced motion. Client only: call it in effects and handlers. */
+/** Attribute on <html> set by the root layout when the saved appearance reduces effects. */
+export const MOTION_ATTRIBUTE = "data-motion";
+
+/** True when the store's appearance asks every visitor's store to move as for reduced motion. Client only. */
+export function isStoreMotionReduced(): boolean {
+  return document.documentElement.getAttribute(MOTION_ATTRIBUTE) === "reduced";
+}
+
+/**
+ * True when the visitor asked for reduced motion, or the store reduces effects for everyone.
+ * Client only: call it in effects and handlers.
+ */
 export function prefersReducedMotion(): boolean {
-  return window.matchMedia(REDUCED_MOTION_QUERY).matches;
+  return window.matchMedia(REDUCED_MOTION_QUERY).matches || isStoreMotionReduced();
 }
 
 /**

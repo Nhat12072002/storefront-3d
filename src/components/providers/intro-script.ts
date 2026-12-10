@@ -3,7 +3,7 @@
  *
  * It runs before the first paint, so the wordmark never flashes in its resting state and then jumps.
  * It sets `data-intro` on <html> once per visit (tab session) unless the visitor prefers reduced
- * motion; globals.css animates `.wordmark[data-assemble]` letters only while that attribute is set.
+ * motion or the store's appearance reduces effects (`data-motion="reduced"`, set by the root layout); globals.css animates `.wordmark[data-assemble]` letters only while that attribute is set.
  * Without JavaScript nothing is set and the wordmark simply rests in place.
  */
 
@@ -20,4 +20,4 @@ export const INTRO_ATTRIBUTE = "data-intro";
  */
 const INTRO_DURATION_MS = 2600;
 
-export const INTRO_SCRIPT = `(function(){try{var d=document.documentElement;if(window.matchMedia("(prefers-reduced-motion: reduce)").matches)return;var s=window.sessionStorage;if(s.getItem("${INTRO_STORAGE_KEY}"))return;s.setItem("${INTRO_STORAGE_KEY}","1");d.setAttribute("${INTRO_ATTRIBUTE}","");window.setTimeout(function(){d.removeAttribute("${INTRO_ATTRIBUTE}")},${INTRO_DURATION_MS})}catch(e){}})();`;
+export const INTRO_SCRIPT = `(function(){try{var d=document.documentElement;if(window.matchMedia("(prefers-reduced-motion: reduce)").matches||d.getAttribute("data-motion")==="reduced")return;var s=window.sessionStorage;if(s.getItem("${INTRO_STORAGE_KEY}"))return;s.setItem("${INTRO_STORAGE_KEY}","1");d.setAttribute("${INTRO_ATTRIBUTE}","");window.setTimeout(function(){d.removeAttribute("${INTRO_ATTRIBUTE}")},${INTRO_DURATION_MS})}catch(e){}})();`;
