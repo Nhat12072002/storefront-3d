@@ -5,7 +5,8 @@ import Stripe from "stripe";
 /**
  * Stripe webhook verification and translation. The route handler passes the raw body and the
  * `stripe-signature` header; anything that is not a genuine Stripe event fails verification.
- * Only Checkout Session events matter to the store; every other type is reported as ignored.
+ * Checkout Session events decide orders; `charge.refunded` records refunds, whether this store made
+ * them or staff refunded in the Stripe dashboard. Every other type is reported as ignored.
  */
 
 /** Metadata keys the checkout puts on every Checkout Session (see src/server/checkout). */
@@ -27,6 +28,11 @@ export type StripePaymentEvent =
   | ({ kind: "failed" } & SessionFacts)
   /** The payment page expired unpaid. */
   | ({ kind: "expired" } & SessionFacts)
+  /**
+   * The payment was refunded in full. Stripe sends this however the refund was made, and keeps sending
+   * it until the store answers 200, so a refund whose recording failed is recorded on a later delivery.
+   */
+  | { kind: "refunded"; paymentIntentId: string; orderId: string | null }
   | { kind: "ignored"; type: string };
 
 function metadataValue(session: Stripe.Checkout.Session, key: string): string | null {
@@ -40,6 +46,12 @@ function sessionFacts(session: Stripe.Checkout.Session): SessionFacts {
     orderId: metadataValue(session, STRIPE_METADATA_KEYS.orderId) ?? session.client_reference_id,
     cartId: metadataValue(session, STRIPE_METADATA_KEYS.cartId),
   };
+}
+
+function chargePaymentIntentId(charge: Stripe.Charge): string | null {
+  const intent = charge.payment_intent;
+  if (!intent) return null;
+  return typeof intent === "string" ? intent : intent.id;
 }
 
 function isCollected(session: Stripe.Checkout.Session): boolean {
@@ -59,6 +71,15 @@ export function toStripePaymentEvent(event: Stripe.Event): StripePaymentEvent {
       return { kind: "failed", ...sessionFacts(event.data.object) };
     case "checkout.session.expired":
       return { kind: "expired", ...sessionFacts(event.data.object) };
+    case "charge.refunded": {
+      const charge = event.data.object;
+      const paymentIntentId = chargePaymentIntentId(charge);
+      // A partial refund (made in the dashboard: the store only refunds in full) leaves the payment
+      // collected, so the order has nothing to record.
+      if (!charge.refunded || !paymentIntentId) return { kind: "ignored", type: event.type };
+      const orderId = charge.metadata?.[STRIPE_METADATA_KEYS.orderId];
+      return { kind: "refunded", paymentIntentId, orderId: orderId ? orderId : null };
+    }
     default:
       return { kind: "ignored", type: event.type };
   }

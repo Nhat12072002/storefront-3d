@@ -21,5 +21,10 @@ export {
   type TrackOrderRequest,
 } from "./track-order";
 export { cancelOrderForCustomer, type CancelOrderRequest, type CustomerCancellation } from "./cancel";
-export { applyOrderTransition, type OrderTransitionRequest, type OrderTransitionResult } from "./transition";
+export {
+  applyOrderTransition,
+  recordProviderRefund,
+  type OrderTransitionRequest,
+  type OrderTransitionResult,
+} from "./transition";
 export { NOTE_EVENT_TYPE, toOrderDetailDTO, type OrderAudience } from "./mappers";

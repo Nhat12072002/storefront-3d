@@ -4,7 +4,7 @@ import Stripe from "stripe";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** Stands in for Stripe Checkout: every order gets a hosted page, the outcome arrives by webhook. */
-const { fakeStripe, sendEmail } = vi.hoisted(() => ({
+const { fakeStripe, sendEmail, findCheckoutSession } = vi.hoisted(() => ({
   fakeStripe: {
     kind: "STRIPE" as const,
     getMode: () => ({ provider: "STRIPE" as const, isTestMode: true, label: "Card payment", description: "Test" }),
@@ -18,6 +18,10 @@ const { fakeStripe, sendEmail } = vi.hoisted(() => ({
     voidPayment: async () => ({ ok: true as const }),
   },
   sendEmail: vi.fn<(message: { to: string; subject: string }) => Promise<void>>(async () => {}),
+  /** Stands in for asking Stripe which Checkout Session created a PaymentIntent ("pi_<session id>"). */
+  findCheckoutSession: vi.fn<(paymentIntentId: string) => Promise<string | null>>(async (paymentIntentId) =>
+    paymentIntentId.startsWith("pi_") ? paymentIntentId.slice("pi_".length) : null,
+  ),
 }));
 
 vi.mock("next/cache", async (importOriginal) => ({
@@ -32,6 +36,7 @@ vi.mock("@/lib/email", async (importOriginal) => ({
 vi.mock("@/lib/payments", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getPaymentProvider: () => fakeStripe,
+  findStripeCheckoutSessionId: findCheckoutSession,
 }));
 
 import { POST } from "@/app/api/webhooks/stripe/route";
@@ -39,6 +44,7 @@ import { db } from "@/lib/db";
 import { addCartLine } from "@/server/cart";
 import { CacheTags } from "@/server/cache-tags";
 import { placeOrder } from "@/server/checkout";
+import { applyOrderTransition } from "@/server/orders";
 
 import { hasSeededDatabase } from "../setup/test-db";
 import { cacheCalls, resetCacheCalls } from "../stubs/next-cache";
@@ -71,6 +77,29 @@ function sessionEvent(type: string, order: PendingOrder, paymentStatus: "paid" |
         payment_status: paymentStatus,
         client_reference_id: order.id,
         metadata: { orderId: order.id, orderNumber: order.number, cartId: order.cartId },
+      },
+    },
+  };
+}
+
+function refundEvent(
+  order: PendingOrder,
+  { isFullRefund = true, orderId = order.id }: { isFullRefund?: boolean; orderId?: string } = {},
+): Record<string, unknown> {
+  return {
+    id: `evt_${randomBytes(8).toString("hex")}`,
+    object: "event",
+    type: "charge.refunded",
+    created: Math.floor(Date.now() / 1000),
+    livemode: false,
+    pending_webhooks: 1,
+    data: {
+      object: {
+        id: `ch_${randomBytes(8).toString("hex")}`,
+        object: "charge",
+        payment_intent: `pi_${order.sessionId}`,
+        refunded: isFullRefund,
+        metadata: { orderId, orderNumber: order.number, cartId: order.cartId },
       },
     },
   };
@@ -121,6 +150,7 @@ describe.skipIf(!hasSeededDatabase)("checkout: Stripe Checkout and its webhook",
 
   beforeEach(() => {
     sendEmail.mockClear();
+    findCheckoutSession.mockClear();
     resetCacheCalls();
   });
 
@@ -186,6 +216,97 @@ describe.skipIf(!hasSeededDatabase)("checkout: Stripe Checkout and its webhook",
     } finally {
       vi.stubEnv("STRIPE_WEBHOOK_SECRET", WEBHOOK_SECRET);
     }
+  });
+
+  describe("refunds", () => {
+    async function placePaidOrder(label: string): Promise<PendingOrder> {
+      const order = await placePendingOrder(label);
+      expect((await deliver(sessionEvent("checkout.session.completed", order, "paid"))).status).toBe(200);
+      resetCacheCalls();
+      return order;
+    }
+
+    async function paymentState(orderId: string) {
+      return db.order.findUniqueOrThrow({
+        where: { id: orderId },
+        select: {
+          status: true,
+          payments: { select: { status: true } },
+          events: { where: { type: "payment" }, select: { message: true } },
+        },
+      });
+    }
+
+    it("records a full refund made in the Stripe dashboard once, and leaves the order to staff", async () => {
+      const order = await placePaidOrder("dashboard-refund");
+      const event = refundEvent(order);
+
+      expect((await deliver(event)).status).toBe(200);
+      expect(findCheckoutSession).toHaveBeenCalledWith(`pi_${order.sessionId}`);
+      expect(await paymentState(order.id)).toEqual({
+        status: "PAID",
+        payments: [{ status: "REFUNDED" }],
+        events: [{ message: "Payment refunded in full." }],
+      });
+      expect(cacheCalls).toContainEqual({ fn: "revalidateTag", args: [CacheTags.orders, "max"] });
+
+      resetCacheCalls();
+      expect((await deliver(event)).status).toBe(200);
+      expect((await paymentState(order.id)).events).toHaveLength(1);
+      expect(cacheCalls).toEqual([]);
+    });
+
+    it("records a refund the database refused at first, then lets staff cancel without refunding twice", async () => {
+      const order = await placePaidOrder("refused-refund");
+      const refund = vi.spyOn(fakeStripe, "refundPayment");
+      const refused = vi.spyOn(db, "$transaction").mockRejectedValueOnce(new Error("database is locked"));
+      const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      try {
+        // Stripe gets a 500 and delivers the event again later.
+        expect((await deliver(refundEvent(order))).status).toBe(500);
+        expect((await paymentState(order.id)).payments).toEqual([{ status: "SUCCEEDED" }]);
+        refused.mockRestore();
+
+        expect((await deliver(refundEvent(order))).status).toBe(200);
+        expect((await paymentState(order.id)).payments).toEqual([{ status: "REFUNDED" }]);
+
+        const cancelled = await applyOrderTransition({ orderId: order.id, status: "CANCELLED" });
+        expect(cancelled.ok).toBe(true);
+        expect(refund).not.toHaveBeenCalled();
+        const stored = await db.order.findUniqueOrThrow({
+          where: { id: order.id },
+          select: { status: true, paymentStatus: true },
+        });
+        expect(stored).toEqual({ status: "CANCELLED", paymentStatus: "REFUNDED" });
+      } finally {
+        refused.mockRestore();
+        refund.mockRestore();
+        logged.mockRestore();
+      }
+    });
+
+    it("leaves the payment alone after a partial refund", async () => {
+      const order = await placePaidOrder("partial-refund");
+      expect((await deliver(refundEvent(order, { isFullRefund: false }))).status).toBe(200);
+      expect(findCheckoutSession).not.toHaveBeenCalledWith(`pi_${order.sessionId}`);
+      expect((await paymentState(order.id)).payments).toEqual([{ status: "SUCCEEDED" }]);
+    });
+
+    it("acknowledges refunds of payments this store does not know, or of another order", async () => {
+      const order = await placePaidOrder("foreign-refund");
+      const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      try {
+        const unknown = { ...order, sessionId: "cs_test_unknown" };
+        expect((await deliver(refundEvent(unknown))).status).toBe(200);
+        findCheckoutSession.mockResolvedValueOnce(null);
+        expect((await deliver(refundEvent(order))).status).toBe(200);
+        expect((await deliver(refundEvent(order, { orderId: "another-order" }))).status).toBe(200);
+        expect((await paymentState(order.id)).payments).toEqual([{ status: "SUCCEEDED" }]);
+        expect(warned).toHaveBeenCalledTimes(3);
+      } finally {
+        warned.mockRestore();
+      }
+    });
   });
 
   it("acknowledges events about sessions this store does not know", async () => {

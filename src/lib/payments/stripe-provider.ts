@@ -114,6 +114,16 @@ async function expireCheckoutSession(stripe: Stripe, sessionId: string): Promise
   }
 }
 
+/**
+ * The Checkout Session that created a PaymentIntent (the store keeps Checkout Session ids as payment
+ * references), or null when no session did. Errors propagate: the webhook answers 500 and Stripe
+ * delivers the event again.
+ */
+export async function findCheckoutSessionId(stripe: Stripe, paymentIntentId: string): Promise<string | null> {
+  const sessions = await stripe.checkout.sessions.list({ payment_intent: paymentIntentId, limit: 1 });
+  return sessions.data[0]?.id ?? null;
+}
+
 /** Build the provider for a secret key (see getPaymentProvider in ./index.ts). */
 export function createStripePaymentProvider(secretKey: string): PaymentProvider {
   const stripe = getStripeClient(secretKey);
