@@ -17,7 +17,7 @@ import { CheckoutBackLink } from "./checkout-back-link";
  */
 export function CheckoutHeader() {
   return (
-    <header className="border-b border-line">
+    <header data-season-anchor="" className="border-b border-line">
       <Container className="grid h-header grid-cols-[1fr_auto] items-center gap-6 md:grid-cols-[1fr_auto_1fr]">
         <Link
           href={routes.home()}
