@@ -6,6 +6,9 @@ import { Button } from "@/components/ui/button";
 import { ButtonLink } from "@/components/ui/button-link";
 import { cn } from "@/lib/utils";
 
+/** Room left between a field scrolled into view and the top of the bar. */
+const SCROLL_GAP_PX = 16;
+
 export interface AdminSaveBarProps {
   /** Verb + object: "Save product". */
   saveLabel: string;
@@ -63,6 +66,23 @@ export function AdminSaveBar({
       form.removeEventListener("input", markDirty);
       form.removeEventListener("change", markDirty);
       form.removeEventListener("reset", markClean);
+    };
+  }, []);
+
+  // Keyboard focus must not land under the bar (WCAG 2.4.11): while it is mounted, the page keeps the
+  // bar's height free at the bottom whenever the browser scrolls a focused field into view.
+  useEffect(() => {
+    const bar = barRef.current;
+    if (!bar) return;
+    const root = document.documentElement;
+    const previous = root.style.scrollPaddingBottom;
+    const observer = new ResizeObserver(() => {
+      root.style.scrollPaddingBottom = `${bar.offsetHeight + SCROLL_GAP_PX}px`;
+    });
+    observer.observe(bar);
+    return () => {
+      observer.disconnect();
+      root.style.scrollPaddingBottom = previous;
     };
   }, []);
 
