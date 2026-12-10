@@ -493,6 +493,25 @@ describe.skipIf(!hasSeededDatabase)("admin pictures", () => {
       expect(await db.productImage.count({ where: { productId: productId() } })).toBe(6);
     });
 
+    it("takes two saves sent at once in turn: one set replaces the pictures whole, the other is refused", async () => {
+      const sheet = await readSheet();
+      // Each set has files the other does not use, so whichever is saved first deletes some of the other's.
+      const sets = [await uploadSet(sheet, CUTOUT_FILES), await uploadSet(sheet, CUTOUT_FILES.slice(4))];
+      const results = await Promise.all(sets.map((set) => asAdmin(() => savePicturesAction(productId(), set))));
+
+      const winner = results.findIndex((result) => result.ok);
+      expect(results.filter((result) => result.ok)).toHaveLength(1);
+      expect(results[1 - winner]).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
+      const images = await db.productImage.findMany({ where: { productId: productId() }, select: { url: true } });
+      const files = new Set((await db.productMedia.findMany({ where: { productId: productId() }, select: { sha256: true } })).map((file) => file.sha256));
+      const hashOf = (url: string) => url.split(".").at(-2) ?? "";
+      expect(images.map((image) => hashOf(image.url)).sort()).toEqual(
+        sets[winner]?.pictures.filter((picture) => picture.slot !== "social").map((picture) => picture.sha256).sort(),
+      );
+      expect(images.every((image) => files.has(hashOf(image.url)))).toBe(true);
+      expect((await readSheet()).pictures.state).toBe("current");
+    });
+
     it("asks for a render when a variant adds a colour the pictures do not show", async () => {
       const state = await asAdmin(() =>
         addVariantAction(
