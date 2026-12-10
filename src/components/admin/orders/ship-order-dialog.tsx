@@ -4,7 +4,6 @@ import { useId, useRef, useState } from "react";
 
 import { shipOrderAction } from "@/actions/admin/orders";
 import { FormNotice, useActionForm } from "@/components/account/form-notice";
-import { useCloseDialogsOnHide } from "@/components/account/dashboard/use-close-dialogs-on-hide";
 import { Button } from "@/components/ui/button";
 import { buttonStyles } from "@/components/ui/button-styles";
 import { Dialog } from "@/components/ui/dialog";
@@ -174,8 +173,6 @@ export interface ShipOrderDialogProps {
 export function ShipOrderDialog({ label, isPrimary, disabled, ...formProps }: ShipOrderDialogProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [openings, setOpenings] = useState(0);
-  const hostRef = useRef<HTMLDivElement>(null);
-  useCloseDialogsOnHide(hostRef);
 
   const open = () => {
     setOpenings((count) => count + 1);
@@ -188,7 +185,7 @@ export function ShipOrderDialog({ label, isPrimary, disabled, ...formProps }: Sh
   };
 
   return (
-    <div ref={hostRef} className="contents">
+    <>
       <Button
         variant={isPrimary ? "primary" : "secondary"}
         size="sm"
@@ -200,6 +197,6 @@ export function ShipOrderDialog({ label, isPrimary, disabled, ...formProps }: Sh
         {label}
       </Button>
       <ShipOrderForm key={openings} open={isOpen} onOpenChange={setIsOpen} onShipped={handleShipped} {...formProps} />
-    </div>
+    </>
   );
 }
