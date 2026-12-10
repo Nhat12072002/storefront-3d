@@ -3,6 +3,7 @@ import { Suspense } from "react";
 
 import { AdminArea, ADMIN_AREA_SCRIPT } from "@/components/admin/shell/admin-area";
 import { AdminShell, AdminShellFallback } from "@/components/admin/shell/admin-shell";
+import { FocusedSeason } from "@/components/seasons/focused-season";
 import { DEFAULT_APPEARANCE } from "@/domain/appearance";
 import { MainLandmark } from "@/components/ui/skip-link";
 import { STORE } from "@/config/store";
@@ -25,7 +26,8 @@ export const viewport: Viewport = {
  * passed (AdminShell, under <Suspense>), so the static shell holds nothing but the wordmark and the
  * page's own static parts. This layout renders the document's one <main>; pages never add another.
  * Every page and action still checks the admin itself. The admin never takes the store's saved
- * appearance (AdminArea says why).
+ * appearance (AdminArea says why), nor a season's accent or ribbon; a season's effect shows here
+ * only when the admin opted it in (FocusedSeason).
  */
 export default function AdminLayout({ children }: LayoutProps<"/">) {
   return (
@@ -38,6 +40,9 @@ export default function AdminLayout({ children }: LayoutProps<"/">) {
       <MainLandmark className="min-w-0 px-5 pt-4 pb-16 sm:px-6 lg:px-10 lg:pt-6 lg:pb-20 xl:px-12">
         <div className="mx-auto w-full max-w-page">{children}</div>
       </MainLandmark>
+      <Suspense fallback={null}>
+        <FocusedSeason previews={false} />
+      </Suspense>
     </div>
   );
 }

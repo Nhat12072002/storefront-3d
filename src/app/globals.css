@@ -124,6 +124,8 @@
   --default-border-width: var(--rule-width);
 
   --z-index-raised: 10;
+  /* A season's effect: over the page, under the sticky header and every overlay. */
+  --z-index-effect: 20;
   --z-index-sticky: 30;
   --z-index-overlay: 40;
   --z-index-modal: 50;
@@ -199,6 +201,15 @@
   --font-sans: var(--font-text);
   --font-mono: var(--font-code);
 }
+
+/*
+ * Seasonal effects mark <html> while a season shows (src/components/seasons/season-attributes.ts):
+ * the announcement bar swaps its promises for the season's ribbon, and the visitor's switch shows
+ * while an effect draws and follows their choice before the page has hydrated.
+ */
+@custom-variant season-ribbon (&:where([data-season-ribbon] *));
+@custom-variant season-effect (&:where([data-season-effect] *));
+@custom-variant effects-off (&:where([data-effects="off"] *));
 
 /* Grounds: background plus the role colours that read on it. Section, Dialog and Drawer apply them. */
 @utility ground-stone {

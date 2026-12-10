@@ -3,10 +3,13 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { TemplateThumb } from "@/components/admin/appearance/template-gallery";
+import { EffectGlyph } from "@/components/admin/seasons/effect-glyph";
+import { formatDay } from "@/components/admin/seasons/season-format";
 import { ICON_PROPS } from "@/components/ui/icon";
 import { Skeleton } from "@/components/ui/skeleton";
 import { APPEARANCE_TEMPLATES, sameAppearance } from "@/domain/appearance";
-import { getAdminAppearance } from "@/server/admin";
+import { daysBetween, resolveSeason, SEASON_INFO, storeDate, upcomingWindows } from "@/domain/seasons";
+import { getAdminAppearance, getAdminSeasons } from "@/server/admin";
 
 export interface SettingsCardProps {
   href: string;
@@ -60,6 +63,31 @@ export async function AppearanceState() {
           {isEdited ? ", edited" : ""}
         </span>
         <span className="text-fg-muted">{updatedAt ? "Saved in the admin." : "As the store shipped."}</span>
+      </p>
+    </div>
+  );
+}
+
+/** The season the store shows today, or the next one. Checks the admin; render under <Suspense>. */
+export async function SeasonsState() {
+  const { settings, now } = await getAdminSeasons();
+  const today = storeDate(new Date(now));
+  const active = resolveSeason(settings, today);
+  const next = active ? null : upcomingWindows(settings, today).find((window) => daysBetween(today, window.start) > 0);
+  return (
+    <div className="flex items-center gap-4">
+      <EffectGlyph kind={active?.season.effect ?? "none"} className={active ? "size-12 text-accent" : "size-12 text-fg-muted"} />
+      <p className="flex flex-col gap-1 text-small">
+        <span className="font-medium text-fg">{active ? `${SEASON_INFO[active.id].name} shows today` : "No season shows today"}</span>
+        <span className="text-fg-muted">
+          {active?.source === "forced"
+            ? "Switched on by hand."
+            : active?.window
+              ? `Until ${formatDay(active.window.end, true)}.`
+              : next
+                ? `Next: ${SEASON_INFO[next.id].name}, from ${formatDay(next.start, true)}.`
+                : "Every season is off."}
+        </span>
       </p>
     </div>
   );
