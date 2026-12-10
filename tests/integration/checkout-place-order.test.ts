@@ -14,7 +14,9 @@ vi.mock("@/lib/email", async (importOriginal) => ({
   sendEmail,
 }));
 
+import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
+import { storedProductImagePath } from "@/lib/product-images";
 import { addCartLine, applyCartCoupon, getCart } from "@/server/cart";
 import { getPlacedOrder, placeOrder } from "@/server/checkout";
 
@@ -36,6 +38,25 @@ function stockOf(variantId: string): Promise<number> {
   return db.inventory
     .findUniqueOrThrow({ where: { variantId }, select: { quantity: true } })
     .then((row) => row.quantity);
+}
+
+type TransactionWork = (tx: Prisma.TransactionClient) => Promise<unknown>;
+type RunTransaction = (work: TransactionWork, options?: { maxWait?: number; timeout?: number }) => Promise<unknown>;
+
+/**
+ * Run `change` at the start of the next interactive transaction, before its own work. The transaction
+ * then reads the database as if another request had committed `change` just before it began.
+ */
+function changeBeforeNextTransaction(change: (tx: Prisma.TransactionClient) => Promise<unknown>) {
+  const run = db.$transaction.bind(db) as unknown as RunTransaction;
+  const next: RunTransaction = (work, options) => {
+    if (typeof work !== "function") throw new Error("The next transaction was expected to be an interactive one.");
+    return run(async (tx) => {
+      await change(tx);
+      return work(tx);
+    }, options);
+  };
+  return vi.spyOn(db, "$transaction").mockImplementationOnce(next as unknown as typeof db.$transaction);
 }
 
 describe.skipIf(!hasSeededDatabase)("checkout: placing an order", () => {
@@ -90,6 +111,32 @@ describe.skipIf(!hasSeededDatabase)("checkout: placing an order", () => {
     const confirmation = await runInRequest(jar, () => getPlacedOrder(outcome.orderNumber));
     expect(confirmation?.order.number).toBe(outcome.orderNumber);
     expect(await runInRequest(new CookieJar(), () => getPlacedOrder(outcome.orderNumber))).toBeNull();
+  });
+
+  it("keeps the picture the product has when the order is written, not the one the cart showed", async () => {
+    const product = fixture.products.sized;
+    const jar = await guestWithItem(product.variantIds[0]);
+    // A pictures save that commits after checkout priced the cart: the cart's picture (none here) is
+    // gone, and only the new one has a file.
+    const picture = storedProductImagePath(product.id, "black", "hero", "a".repeat(64));
+    const save = changeBeforeNextTransaction((tx) =>
+      tx.productImage.create({
+        data: { productId: product.id, url: picture, alt: "Black, front", colorKey: "black", width: 1600, height: 1600 },
+      }),
+    );
+    try {
+      const result = await runInRequest(jar, () =>
+        placeOrder(null, checkoutInput(fixture, { email: fixture.email("picture-buyer") })),
+      );
+      if (!result.ok) throw new Error(result.error.message);
+      const item = await db.orderItem.findFirstOrThrow({
+        where: { order: { number: result.data.outcome.orderNumber } },
+        select: { imageUrl: true },
+      });
+      expect(item.imageUrl).toBe(picture);
+    } finally {
+      save.mockRestore();
+    }
   });
 
   it("refuses to charge a total the shopper was not shown", async () => {

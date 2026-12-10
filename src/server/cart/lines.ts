@@ -27,8 +27,14 @@ export function isVariantForSale(variant: Pick<CartVariantRow, "product">): bool
   return variant.product.status === ProductStatus.ACTIVE;
 }
 
+/** What pickVariantImage reads: the variant's colour and its product's images, in display order. */
+export interface VariantImageSource {
+  colorKey: string;
+  product: { images: readonly { url: string; colorKey: string | null }[] };
+}
+
 /** The cut-out of the variant's colour (its hero view first), else any image of the product. */
-export function pickVariantImage(variant: Pick<CartVariantRow, "colorKey" | "product">): string | null {
+export function pickVariantImage(variant: VariantImageSource): string | null {
   const { images } = variant.product;
   const ofColor = images.filter((image) => image.colorKey === variant.colorKey);
   const image =

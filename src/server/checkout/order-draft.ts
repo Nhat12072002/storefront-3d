@@ -23,7 +23,6 @@ export interface OrderDraftLine {
   /** "Product (Variant)", for messages. */
   itemName: string;
   sku: string;
-  imageUrl: string | null;
   unitPrice: Money;
   quantity: number;
   lineTotal: Money;
@@ -131,7 +130,6 @@ function toDraftLines(view: CartView): OrderDraftLine[] {
     variantName: dto.variantName,
     itemName: `${dto.productName} (${dto.variantName})`,
     sku: dto.sku,
-    imageUrl: dto.imageUrl,
     unitPrice: dto.unitPrice,
     quantity: dto.quantity,
     lineTotal: dto.lineTotal,

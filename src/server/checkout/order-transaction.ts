@@ -15,6 +15,7 @@ import {
   findCoupon,
   isRetryableTransactionError,
   isUniqueConstraintViolation,
+  pickVariantImage,
   shippingMethodSelect,
   toShippingMethodRecord,
 } from "@/server/cart";
@@ -93,6 +94,30 @@ async function countSales(tx: Prisma.TransactionClient, lines: readonly OrderDra
   }
 }
 
+const variantImageSelect = {
+  id: true,
+  colorKey: true,
+  product: {
+    select: { images: { orderBy: [{ position: "asc" }, { id: "asc" }], select: { url: true, colorKey: true } } },
+  },
+} satisfies Prisma.ProductVariantSelect;
+
+/**
+ * The picture each line's item keeps, by variant id, read again once countSales holds the products.
+ * The cart's picture was read before the transaction: a pictures save that committed since then has
+ * replaced it and deleted its file, so an item that kept it would show a missing picture in the order
+ * history. A save waits for the product too (savePictures locks it first), so the pictures read here
+ * stay the product's until this order is committed, and the save after it keeps their files, because
+ * an order now shows them.
+ */
+async function readLineImages(tx: Prisma.TransactionClient, lines: readonly OrderDraftLine[]): Promise<Map<string, string | null>> {
+  const variants = await tx.productVariant.findMany({
+    where: { id: { in: lines.map((line) => line.variantId) } },
+    select: variantImageSelect,
+  });
+  return new Map(variants.map((variant) => [variant.id, pickVariantImage(variant)]));
+}
+
 /**
  * Re-evaluate the code inside the transaction and count the redemption against its usage limit. The
  * coupon row is locked first: a second checkout with the same code waits there until this one ends,
@@ -144,7 +169,7 @@ async function checkShipping(tx: Prisma.TransactionClient, draft: OrderDraft): P
   }
 }
 
-function toOrderItem(line: OrderDraftLine) {
+function toOrderItem(line: OrderDraftLine, imageUrl: string | null) {
   return {
     variantId: line.variantId,
     productId: line.productId,
@@ -152,7 +177,7 @@ function toOrderItem(line: OrderDraftLine) {
     productName: line.productName,
     variantName: line.variantName,
     sku: line.sku,
-    imageUrl: line.imageUrl,
+    imageUrl,
     unitPrice: line.unitPrice,
     quantity: line.quantity,
     lineTotal: line.lineTotal,
@@ -163,9 +188,11 @@ interface OrderIdentity {
   number: string;
   couponId: string | null;
   provider: PaymentProviderKind;
+  /** The picture each item keeps, by variant id (see readLineImages). */
+  imageByVariant: ReadonlyMap<string, string | null>;
 }
 
-function orderData(draft: OrderDraft, { number, couponId, provider }: OrderIdentity) {
+function orderData(draft: OrderDraft, { number, couponId, provider, imageByVariant }: OrderIdentity) {
   return {
     number,
     userId: draft.userId,
@@ -186,7 +213,7 @@ function orderData(draft: OrderDraft, { number, couponId, provider }: OrderIdent
     shippingAddress: draft.shippingAddress,
     billingAddress: draft.billingAddress,
     customerNote: draft.customerNote,
-    items: { create: draft.lines.map(toOrderItem) },
+    items: { create: draft.lines.map((line) => toOrderItem(line, imageByVariant.get(line.variantId) ?? null)) },
     events: {
       create: { type: "created", message: STATUS_EVENT_MESSAGES.PENDING, toStatus: OrderStatus.PENDING },
     },
@@ -211,10 +238,11 @@ async function writeOrder(
   const lines = [...draft.lines].sort((a, b) => compareLockOrder(a.variantId, b.variantId));
   for (const line of lines) await takeStock(tx, line);
   await countSales(tx, lines);
+  const imageByVariant = await readLineImages(tx, lines);
   const couponId = await redeemCoupon(tx, draft);
   await checkShipping(tx, draft);
   const order = await tx.order.create({
-    data: orderData(draft, { number: generateOrderNumber(randomInt), couponId, provider }),
+    data: orderData(draft, { number: generateOrderNumber(randomInt), couponId, provider, imageByVariant }),
     select: { id: true, number: true, payments: { select: { id: true } } },
   });
   const payment = order.payments[0];
