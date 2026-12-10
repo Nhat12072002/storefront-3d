@@ -57,7 +57,7 @@ export function compareLockOrder(a: string, b: string): number {
 }
 
 /** Tables whose rows a transaction locks before it reads what it is about to change. */
-export type LockableTable = "Coupon" | "Product" | "User";
+export type LockableTable = "Coupon" | "Product" | "ProductCategory" | "User";
 
 /**
  * Lock rows until the transaction ends, so a read-then-write on what they guard (a product's rating or
