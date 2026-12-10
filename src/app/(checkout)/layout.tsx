@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { AppearancePreview } from "@/components/appearance/appearance-preview";
 import { CheckoutFooter } from "@/components/checkout/checkout-footer";
 import { CheckoutHeader } from "@/components/checkout/checkout-header";
+import { FocusedSeason } from "@/components/seasons/focused-season";
 import { MainLandmark } from "@/components/ui/skip-link";
 
 /**
@@ -10,7 +11,8 @@ import { MainLandmark } from "@/components/ui/skip-link";
  * cart and a quiet footer, without the store navigation. The root layout still wraps it with the app
  * providers (motion defaults, smooth scroll, toasts and their live regions). Like the store shell it
  * owns the one <main id="main">; the pages render inside it. An administrator's draft appearance
- * streams in under <Suspense> while they preview it, as in the store shell.
+ * streams in under <Suspense> while they preview it, as in the store shell. A season's effect
+ * shows here only when the admin opted checkout in (FocusedSeason), read at request time.
  */
 export default function CheckoutLayout({ children }: LayoutProps<"/">) {
   return (
@@ -20,6 +22,9 @@ export default function CheckoutLayout({ children }: LayoutProps<"/">) {
       <CheckoutFooter />
       <Suspense fallback={null}>
         <AppearancePreview />
+      </Suspense>
+      <Suspense fallback={null}>
+        <FocusedSeason previews />
       </Suspense>
     </>
   );

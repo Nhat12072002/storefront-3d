@@ -47,8 +47,9 @@ export async function generateViewport(): Promise<Viewport> {
  * its own for unknown URLs.
  *
  * `suppressHydrationWarning` on <html>: the intro script in <head> sets and later removes
- * `data-intro` before React hydrates, the admin layout's script sets `data-area`, and Lenis adds
- * its classes after.
+ * `data-intro` before React hydrates, the admin layout's script sets `data-area`, the store's
+ * season script sets the season's marks (`data-season` and the rest), and Lenis adds its classes
+ * after.
  */
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   const appearance = await getStoreAppearance();

@@ -59,6 +59,7 @@ export const routes = {
   adminNewsletterExport: () => "/admin/newsletter/export",
   adminSettings: () => "/admin/settings",
   adminAppearance: () => "/admin/settings/appearance",
+  adminSeasons: () => "/admin/settings/seasons",
 
   // API
   api: {
