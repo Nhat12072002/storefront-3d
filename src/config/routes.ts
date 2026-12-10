@@ -55,6 +55,8 @@ export const routes = {
   adminMessages: () => "/admin/messages",
   adminMessage: (messageId: string) => `/admin/messages/${messageId}`,
   adminNewsletter: () => "/admin/newsletter",
+  /** CSV of the subscriber list (a route handler); takes the list's search and filter params. */
+  adminNewsletterExport: () => "/admin/newsletter/export",
 
   // API
   api: {
