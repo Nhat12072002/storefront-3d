@@ -14,6 +14,7 @@ import { addVariantAction, createProductAction, savePicturesAction, saveProductA
 import { POST as uploadPictureRoute } from "@/app/api/admin/products/[productId]/pictures/route";
 import { GET as mediaRoute } from "@/app/media/products/[productId]/[file]/route";
 import { moneyInputValue } from "@/components/admin/catalog/labels";
+import type { Prisma } from "@/generated/prisma/client";
 import { ProductStatus, Role } from "@/generated/prisma/enums";
 import { createSession } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -509,6 +510,39 @@ describe.skipIf(!hasSeededDatabase)("admin pictures", () => {
         sets[winner]?.pictures.filter((picture) => picture.slot !== "social").map((picture) => picture.sha256).sort(),
       );
       expect(images.every((image) => files.has(hashOf(image.url)))).toBe(true);
+      expect((await readSheet()).pictures.state).toBe("current");
+    });
+
+    it("refuses a set when a sheet edit changes what it was drawn from while the save waits", async () => {
+      const sheet = await readSheet();
+      const set = await uploadSet(sheet, CUTOUT_FILES);
+      const { model3d } = await db.product.findUniqueOrThrow({ where: { id: productId() }, select: { model3d: true } });
+      // A sheet edit is inside its transaction: it has changed the 3D model but not committed yet.
+      let release = (): void => {};
+      let isHolding = false;
+      const editing = db.$transaction(
+        async (tx) => {
+          await tx.product.update({
+            where: { id: productId() },
+            data: { model3d: { kind: "procedural", family: "earbuds", params: {}, colorways: { graphite: COLORWAY, sand: COLORWAY } } },
+          });
+          isHolding = true;
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        },
+        { timeout: 20_000 },
+      );
+      while (!isHolding) await new Promise((resolve) => setTimeout(resolve, 10));
+
+      const saving = asAdmin(() => savePicturesAction(productId(), set));
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      release();
+      await editing;
+
+      expect(await saving).toMatchObject({ ok: false, error: { code: "CONFLICT", message: expect.stringContaining("changed while its pictures were rendering") } });
+      expect((await readSheet()).pictures.state).toBe("stale");
+      await db.product.update({ where: { id: productId() }, data: { model3d: model3d as Prisma.InputJsonValue } });
       expect((await readSheet()).pictures.state).toBe("current");
     });
 
