@@ -67,10 +67,12 @@ test.describe("admin access", () => {
     await signUp(page, newCustomer("admin-gate"));
     await expect(page.getByRole("banner").getByRole("link", { name: "Admin", exact: true })).toHaveCount(0);
 
-    await page.goto("/admin/orders");
+    const response = await page.goto("/admin/orders");
+    expect(response?.status()).toBe(404);
     await expect(page.getByRole("heading", { level: 1, name: "This page is not on the shelf." })).toBeVisible({
       timeout: FIRST_VISIT_TIMEOUT_MS,
     });
+    await expect(page).toHaveTitle(/Page not found/);
     await expect(page.getByRole("navigation", { name: "Admin" })).toHaveCount(0);
   });
 });
