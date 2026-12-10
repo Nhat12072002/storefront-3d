@@ -10,6 +10,7 @@ import {
   FIRST_VISIT_TIMEOUT_MS,
   newCustomer,
   openPage,
+  openProduct,
   pickSwatch,
   placeGuestOrder,
   PRODUCTS,
@@ -40,6 +41,9 @@ const SECTIONS = ["Orders", "Products", "Categories", "Coupons", "Customers", "R
 
 /** The parcel's routine steps after shipping, one press each. */
 const DELIVERY_STEPS = ["Mark in transit", "Mark out for delivery", "Mark as delivered"];
+
+/** Drawing a set in the browser: five stills of a new product, each a 3D scene that settles first. */
+const RENDER_TIMEOUT_MS = 180_000;
 
 /** A link or heading whose name starts with `label` (a badge count may follow it). */
 function startsWith(label: string): RegExp {
@@ -173,6 +177,90 @@ test.describe("admin", () => {
       await expect(tracker).toContainText("DHL Express");
     });
     await shopperContext.close();
+  });
+
+  test("a new product's pictures are rendered on its sheet, and the store shows them", async ({ page, browser, pageErrors }, testInfo) => {
+    test.setTimeout(360_000);
+    const suffix = randomInt(100_000, 999_999);
+    const name = `E2E Lantern ${suffix}`;
+    const slug = `e2e-lantern-${suffix}`;
+    const main = page.getByRole("main");
+    let colourName = "";
+
+    await test.step("create a draft drawn as a portable speaker with a pill shape", async () => {
+      const form = await openPage(page, "/admin/products/new");
+      await form.getByRole("textbox", { name: startsWith("Name") }).fill(name);
+      await expect(form.getByRole("textbox", { name: startsWith("Slug") })).toHaveValue(slug);
+      await form.getByRole("combobox", { name: startsWith("Brand") }).selectOption({ index: 1 });
+      await form.getByRole("combobox", { name: startsWith("Category") }).selectOption({ index: 1 });
+      await form.getByRole("textbox", { name: startsWith("Price") }).fill("189");
+      const colour = form.getByRole("combobox", { name: startsWith("Colour") });
+      await colour.selectOption({ index: 1 });
+      colourName = (await colour.locator("option:checked").textContent()) ?? "";
+      await form.getByRole("combobox", { name: startsWith("Family") }).selectOption({ label: "Portable speaker" });
+      await form.getByRole("combobox", { name: "Shape", exact: true }).selectOption({ label: "Pill" });
+      await expect(form.getByRole("switch", { name: "Strap" })).toBeChecked();
+      await form.getByRole("button", { name: "Create draft" }).click();
+      await expect(main.getByRole("heading", { level: 1, name })).toBeVisible({ timeout: FIRST_VISIT_TIMEOUT_MS });
+    });
+
+    await test.step("fill what the store prints, and publish it", async () => {
+      await main.getByRole("textbox", { name: startsWith("Tagline") }).fill("A pill of a speaker, for the shelf and the road.");
+      await main.getByRole("textbox", { name: startsWith("Description") }).fill("Rendered in the admin by the end-to-end suite.");
+      await main.getByRole("textbox", { name: startsWith("Materials") }).fill("Anodised aluminium, woven strap");
+      await main.getByRole("textbox", { name: startsWith("Dimensions") }).fill("180 × 72 × 72 mm");
+      await pickSwatch(main.getByRole("radio", { name: startsWith("Active") }));
+      await main.getByRole("button", { name: "Save product" }).click();
+      await expect(page.getByText(`${name} is saved and on sale in the store.`).first()).toBeVisible({
+        timeout: FIRST_VISIT_TIMEOUT_MS,
+      });
+    });
+
+    const pictures = main.getByRole("region", { name: /Pictures$/ });
+    await test.step("render the pictures in the browser and save them", async () => {
+      await expect(pictures.getByText("Not rendered", { exact: true }).first()).toBeVisible();
+      const render = pictures.getByRole("button", { name: "Render pictures" });
+      // Opening the sheet leaves the focus where it was: only a change of step moves it.
+      await expect(render).not.toBeFocused();
+      await render.click();
+      await expect(pictures.getByRole("progressbar", { name: "Drawing" })).toBeVisible();
+      await expect(pictures.getByRole("button", { name: "Stop rendering" })).toBeFocused();
+      const save = pictures.getByRole("button", { name: "Save pictures" });
+      await expect(save).toBeVisible({ timeout: RENDER_TIMEOUT_MS });
+      await expect(save).toBeFocused();
+      // The new stills replace the empty frames as they arrive: four views and the social card.
+      await expect(pictures.locator("img")).toHaveCount(5);
+      await save.click();
+      await expect(page.getByText(`5 pictures of ${name} are saved. The store shows them now.`).first()).toBeVisible({
+        timeout: FIRST_VISIT_TIMEOUT_MS,
+      });
+      await expect(pictures.getByText("Up to date", { exact: true })).toBeVisible({ timeout: FIRST_VISIT_TIMEOUT_MS });
+    });
+
+    await test.step("a shopper sees them on the product page and in its shared card", async () => {
+      const shopperContext = await newShopperContext(browser, testInfo);
+      const shopper = await shopperContext.newPage();
+      const top = await openProduct(shopper, { slug, name });
+      const hero = top.getByRole("img", { name: `${name} in ${colourName}, front view` });
+      await expect(hero).toBeVisible();
+      await expect(hero).toHaveAttribute("src", /%2Fmedia%2Fproducts%2F/);
+      await expect.poll(() => hero.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
+
+      const card = await shopper.locator('meta[property="og:image"]').first().getAttribute("content");
+      expect(card).toMatch(/\/media\/products\/[a-z0-9]+\/social\.[0-9a-f]{64}\.jpg$/);
+      const response = await shopper.request.get(new URL(card ?? "").pathname);
+      expect(response.status()).toBe(200);
+      expect(response.headers()["content-type"]).toBe("image/jpeg");
+      expect(response.headers()["cache-control"]).toBe("public, max-age=31536000, immutable");
+      await shopperContext.close();
+    });
+
+    await test.step("archive it, so the rest of the suite sees the seeded catalogue", async () => {
+      await main.getByRole("button", { name: "Archive", exact: true }).click();
+      await page.getByRole("dialog", { name: `Archive ${name}?` }).getByRole("button", { name: "Archive product" }).click();
+      await expect(main.getByText(/Archived/).first()).toBeVisible({ timeout: FIRST_VISIT_TIMEOUT_MS });
+    });
+    expect(pageErrors).toEqual([]);
   });
 
   test("a coupon made in the admin applies in the cart, and can be deleted while unused", async ({ page, browser }, testInfo) => {
