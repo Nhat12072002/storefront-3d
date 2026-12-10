@@ -45,8 +45,9 @@ SOTTO sells headphones, earbuds, speakers, hi-fi and accessories from five ficti
 
 - **Storefront**: a home page with a live 3D hero, shop and category listings with filters, collections, search, product pages with a live 3D viewer, cart, checkout, order confirmation and tracking, a wishlist, a customer account, and help and content pages.
 - **Commerce**: carts and wishlists for guests and signed-in customers (merged at sign-in), coupons, shipping methods, tax, checkout through Stripe (test mode) or a demo payment flow, order tracking and cancellation, and transactional email.
-- **Admin**: a dashboard with sales figures and a daily revenue chart, and the work of running the store: orders from payment to delivery (cancellations and refunds included), products and stock, categories, coupons, customers, review moderation, the contact inbox and the newsletter list.
-- **3D**: a studio stage with physically based materials and procedural models for nine product families, driven by a typed descriptor. A headless render route produces every catalogue image from the same models.
+- **Admin**: a dashboard with sales figures and a daily revenue chart, and the work of running the store: orders from payment to delivery (cancellations and refunds included), products and stock with pictures rendered on the product's own sheet, categories, coupons, customers, review moderation, the contact inbox and the newsletter list.
+- **3D**: a studio stage with physically based materials and procedural models for nine product families, driven by a typed descriptor. A headless render route produces every catalogue image from the same models, and the admin renders a new product's pictures in the browser.
+- **Data**: SQLite for local development or PostgreSQL for hosting, chosen by `DATABASE_URL`, with rate limits shared by every server instance.
 
 **Design direction, "Measured sound":** the store reads like a technical drawing sheet. Warm stone surfaces (`#dfdedb`), ink type (`#26251e`) and a single blueprint-blue accent (`#2456d6`) are set in Reddit Sans and Reddit Mono. Sheet rules, figure labels, crop marks, dimension lines and numbered annotations carry the product story.
 
@@ -88,7 +89,7 @@ SOTTO sells headphones, earbuds, speakers, hi-fi and accessories from five ficti
 | Cart and checkout | Cart drawer and cart page with coupons; single-page checkout with live shipping and tax quotes; demo or Stripe payment; confirmation page with the tracking view |
 | Account | Sign in, sign up, password reset; overview, order history and order detail with cancellation, address book, profile, password and signed-in devices |
 | Help and content | Order tracking, contact form, questions and answers, store policies, the studio (about) page, sitemap and robots rules |
-| Admin | Dashboard (sales against the previous period, daily revenue, best sellers, work waiting, recent orders); orders with search, filters and every step from packing to delivery, plus cancellations, refunds, returns and internal notes; products with variants, prices, stock and publishing; categories; coupons; customers with sign-out from every device; review moderation with undo; the contact inbox; the newsletter list with CSV export |
+| Admin | Dashboard (sales against the previous period, daily revenue, best sellers, work waiting, recent orders); orders with search, filters and every step from packing to delivery, plus cancellations, refunds, returns and internal notes; products with variants, prices, stock and publishing, a 3D family and shape that can change after creation, and pictures rendered and saved from the product's sheet; categories; coupons; customers with sign-out from every device; review moderation with undo; the contact inbox; the newsletter list with CSV export |
 | Design system | Tokens, typography, UI kit, motion primitives and drawing pieces, shown at `/dev/design` |
 
 ## Tech stack
@@ -98,7 +99,7 @@ SOTTO sells headphones, earbuds, speakers, hi-fi and accessories from five ficti
 | Framework | Next.js 16.5 (App Router, Cache Components, Partial Prefetching, Turbopack), React 19.3, TypeScript 5.9 in strict mode |
 | Styling and motion | Tailwind CSS 4.3, GSAP 3.15, Motion 15, Lenis |
 | 3D | three.js 0.187, React Three Fiber 9.8, drei 10.7 |
-| Data | Prisma 7.10 with the libSQL adapter, SQLite for local development |
+| Data | Prisma 7.10: SQLite through the libSQL adapter for local development, PostgreSQL through the pg adapter for hosting ([docs/DATABASES.md](docs/DATABASES.md)) |
 | Validation and state | Zod 4, Zustand 5 |
 | Payments and email | Stripe or a demo provider; console or Resend email |
 | Testing | Vitest 5, Playwright 1.65 |
@@ -118,6 +119,8 @@ npm run dev
 ```
 
 Open <http://localhost:3000>.
+
+The store runs on a local SQLite file by default. To run it on PostgreSQL (Neon, Supabase, Amazon RDS or your own server), set `DATABASE_URL` to a `postgresql://` URL and follow [docs/DATABASES.md](docs/DATABASES.md).
 
 ### Routes to try
 
@@ -147,7 +150,8 @@ Open <http://localhost:3000>.
 
 | Command | What it does |
 | --- | --- |
-| `npm run dev` | Start the development server |
+| `npm run dev` | Start the development server; clears the development cache first when it was built on another branch |
+| `npm run dev:fresh` | Clear the development cache, then start the development server |
 | `npm run build` / `npm start` | Production build and server |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | TypeScript type check |
@@ -155,6 +159,8 @@ Open <http://localhost:3000>.
 | `npm run test:e2e` | End-to-end tests (Playwright, against a running server) |
 | `npm run db:setup` | Apply migrations and seed the database |
 | `npm run db:reset` | Drop, migrate and reseed the database |
+| `npm run db:generate` | Generate the Prisma client for the database `DATABASE_URL` names (run it after switching between SQLite and PostgreSQL) |
+| `npm run db:schema:postgres` | Write the PostgreSQL schema from `prisma/schema.prisma` (after a schema change) |
 | `npm run db:studio` | Browse the data in Prisma Studio |
 | `npm run assets:render` | Render product images from the 3D models (needs `npm run dev`) |
 
@@ -164,7 +170,9 @@ Copy `.env.example` to `.env`. Never commit `.env`.
 
 | Variable | Purpose |
 | --- | --- |
-| `DATABASE_URL` | SQLite file, `file:./prisma/dev.db` by default |
+| `DATABASE_URL` | The database, chosen by the URL scheme: `file:./prisma/dev.db` (SQLite, the default) or `postgresql://…` (see [docs/DATABASES.md](docs/DATABASES.md)) |
+| `DIRECT_DATABASE_URL` | PostgreSQL only, optional: an unpooled URL for migrations when `DATABASE_URL` goes through a connection pooler |
+| `DATABASE_AUTH_TOKEN` | Hosted libSQL (Turso) only; untested |
 | `NEXT_PUBLIC_SITE_URL` | Public URL for canonical links, the sitemap, Open Graph and Stripe redirects |
 | `AUTH_SECRET` | Secret that signs sessions and short-lived tokens |
 | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | Admin account created by the seed |
@@ -172,6 +180,9 @@ Copy `.env.example` to `.env`. Never commit `.env`.
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Stripe test keys; leave empty for the demo payment flow |
 | `EMAIL_PROVIDER` | `console` prints emails to the server log; `resend` sends them |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Resend settings, used only when `EMAIL_PROVIDER=resend` |
+| `RATE_LIMIT_STORE` | `database` (default) keeps rate-limit counts in the database, shared by every instance and kept across restarts; `memory` keeps them in one server process |
+| `TRUSTED_PROXY_HOPS` | How many reverse proxies stand in front of the store (default `0`); per-address limits read `X-Forwarded-For` from the right, past the entries those proxies wrote |
+| `CLIENT_IP_HEADER` | Optional: a header your proxy overwrites with the client address on every request, such as `cf-connecting-ip`; read before `X-Forwarded-For` |
 
 ## 3D: live views and product imagery
 
@@ -179,7 +190,7 @@ Copy `.env.example` to `.env`. Never commit `.env`.
 
 There are no photographs and no downloaded 3D files in this store. Every product is built in code from a typed descriptor, and the same model serves three purposes:
 
-1. **Catalogue images.** `npm run assets:render` opens a development-only render route (`/render/product`) in headless Chrome for each product, colourway and view. It saves transparent WebP cut-outs (hero, angle, side and detail) and JPEG Open Graph cards: 210 images for 26 products.
+1. **Catalogue images.** `npm run assets:render` opens a development-only render route (`/render/product`) in headless Chrome for each product, colourway and view. It saves transparent WebP cut-outs (hero, angle, side and detail) and JPEG Open Graph cards: 210 images for 26 products. A product added in the admin gets the same set from its own sheet: the admin's browser draws each still with the store's scene, and the store keeps the files in the database and serves them from `/media/products/`, cached for a year under names that change with their content.
 2. **The live product viewer.** On the product page, the 3D thumbnail opens a live view in the gallery stage. You can orbit, zoom, explode the parts and switch colourways, with the mouse, by touch or with the keyboard. three.js is downloaded only when the viewer opens, or on hover where the browser has hardware 3D.
 3. **The live home hero.** The flagship headphones drift on the studio stage, turn toward the pointer and open their cups as the hero scrolls away. The framing, lens and light match the hero still, so the switch from the picture to 3D is not visible.
 
@@ -190,6 +201,7 @@ There are no photographs and no downloaded 3D files in this store. Every product
 | Geometry and materials | `src/components/three/geometry/`, `materials/` | Shared lofts, wells, knobs and grain UVs; physically based materials with seamless procedural textures |
 | Studio stage | `src/components/three/stage/` | Key, fill and rim lights, a two-layer contact shadow that fades out before the edge of its plane, and camera framing that keeps the whole product and its shadow in view |
 | Canvas toolkit | `src/components/three/canvas/` | At most two live WebGL canvases at a time; each one pauses off screen, caps its pixel ratio per device class and compiles its shaders before the first frame |
+| Pictures | `src/lib/product-pictures.ts`, `src/components/three/render/` | One plan of the stills a product needs (colourways, views and the social card), shared by the render script and the admin, whose still renderer draws them in an off-screen canvas |
 
 Live 3D is an enhancement: the server-rendered still is always the first paint and the largest contentful paint. A device without WebGL, with reduced motion or Save-Data turned on, or with a lost WebGL context keeps the still and the store works as before.
 
@@ -229,10 +241,10 @@ src/
 ├── lib/           Database, auth, payments, email, validation, money
 ├── server/        Data access and services: catalogue, cart, checkout, orders, account, admin
 └── stores/        Client state (Zustand)
-prisma/            Schema, migrations, seed script and seed data
-scripts/           Render pipeline and development helpers
+prisma/            Schema, migrations, seed script and seed data; postgres/ holds the PostgreSQL schema and migrations
+scripts/           Render pipeline, the PostgreSQL schema generator and development helpers
 tests/             Unit, integration and end-to-end tests
-docs/              Conventions, Next.js 16 notes, the catalogue plan and screenshots
+docs/              Conventions, Next.js 16 notes, the database guide, the catalogue plan and screenshots
 ```
 
 Further reading:
@@ -240,6 +252,7 @@ Further reading:
 - [CHANGELOG.md](CHANGELOG.md): what changed in each release
 - [docs/CONVENTIONS.md](docs/CONVENTIONS.md): code conventions and file ownership
 - [docs/NEXT16-NOTES.md](docs/NEXT16-NOTES.md): Next.js 16 rules this codebase follows (Cache Components, `proxy.ts`, caching)
+- [docs/DATABASES.md](docs/DATABASES.md): running on SQLite or PostgreSQL, tests on each, migrations and how concurrent writes stay correct
 - [docs/CATALOG-PLAN.md](docs/CATALOG-PLAN.md): products, colourways, coupons and shipping scenarios
 
 ## Branches, commits and releases
@@ -368,19 +381,16 @@ The admin tests sign in as the seeded admin. They read `SEED_ADMIN_EMAIL` and `S
 
 ## Known issues
 
-- **Rate limits live in one server process.** Sign-in, sign-up, password reset and change, order placement, order tracking and the contact and newsletter forms are limited in memory. The counts reset when the server restarts and are not shared between instances. `src/lib/rate-limit.ts` explains how to back them with Redis.
-- **Client addresses come from proxy headers.** Per-address limits read `X-Forwarded-For`, then `X-Real-IP`. Run the store behind a reverse proxy that overwrites both headers. Sign-in is also limited per email address, so a forged header alone does not lift that limit.
-- **Only tested with a local SQLite file.** The Prisma schema and the libSQL adapter have not yet been run against a hosted database.
-- **Admin pages answer customers with HTTP 200.** A signed-in customer who opens an admin page sees the not-found page and no data, but the status is 200 and the tab keeps the admin title, because the admin check streams inside `<Suspense>`. Signed-out visitors are redirected to sign in.
-- **New products have no pictures** until `npm run assets:render` renders them, and a product's 3D family is fixed once it is created.
-- **Stripe edge case.** If the database refuses every write in the moment after a Stripe refund, the refund is written to the server log but not recorded on the order.
-- **Stale development cache.** If `npm run dev` keeps reloading on an error you have already fixed (this can happen after switching branches), stop the server, delete `.next/dev` and start it again.
+- **Per-address limits trust the proxy setup you declare.** Set `TRUSTED_PROXY_HOPS` to the number of reverse proxies in front of the store. With no proxy (`0`), `next start` keeps an `X-Forwarded-For` header the client sent, so a client can choose the address its limits count against. Do not expose `next start` directly. Sign-in is also limited per email address, so a forged header alone does not lift that limit.
+- **Hosted libSQL (Turso) is untested.** `DATABASE_URL` accepts a `libsql://` URL, but nothing has run against Turso yet, and its migrations must be applied by hand. SQLite files and PostgreSQL run every test suite.
+- **Pictures rendered in the admin live in the database.** The store serves them itself, with a one-year cache. That suits a catalogue of this size; a large one would keep them in object storage behind a CDN.
+- **Rendering pictures needs WebGL 2** in the admin's browser, and the tab has to stay open in front while it renders: browsers stop drawing in background tabs, and the render then stops with a message.
 
 ## Roadmap
 
-1. **Continuous integration:** lint, type check, unit and integration tests and a production build on every pull request, then the end-to-end suite against a preview deployment.
-2. **Deployment:** a hosted database, a shared rate-limit store and a deployment guide.
-3. **Admin:** render a new product's pictures from its sheet, keep an audit log of staff actions, and add staff roles with narrower rights.
+1. **Continuous integration:** lint, type check, unit and integration tests on SQLite and PostgreSQL and a production build on every pull request, then the end-to-end suite against a preview deployment.
+2. **Deployment:** a deployment guide (hosting, a managed PostgreSQL database, the proxy settings) and a public demo.
+3. **Admin:** keep an audit log of staff actions, and add staff roles with narrower rights.
 4. **3D in the room:** export the procedural models as glTF and USDZ, so phones can place a product in the room with AR.
 5. **Performance budgets:** Lighthouse checks in CI and real-user Core Web Vitals.
 
