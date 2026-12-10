@@ -14,7 +14,7 @@ import {
   type ReviewListQuery,
   type ReviewStatusChange,
 } from "@/lib/validation/admin/engagement";
-import { textContains } from "@/server/db/dialect";
+import { lockRowsForUpdate, textContains } from "@/server/db/dialect";
 import { fail, ok, type ActionResult } from "@/types/action";
 
 /** One review in the moderation list. */
@@ -164,7 +164,9 @@ function reviewStatusMessage(status: ReviewStatus, isInStore: boolean): string {
 /**
  * Recompute the product's denormalised rating from its published reviews inside the transaction that
  * changed one of them, as submitReview does, so the cards, the rating filter and the product page
- * never disagree with the reviews they are computed from.
+ * never disagree with the reviews they are computed from. The transaction locks the product row before
+ * it changes a review (lockRowsForUpdate), so two changes to one product's reviews take turns and the
+ * second recount sees the first.
  */
 async function refreshProductRating(tx: Prisma.TransactionClient, productId: string): Promise<void> {
   const groups = await tx.review.groupBy({
@@ -213,6 +215,7 @@ export async function setReviewStatus(input: ReviewStatusChange): Promise<Action
 
   const expected = from ?? review.status;
   const isWritten = await db.$transaction(async (tx) => {
+    await lockRowsForUpdate(tx, "Product", [review.productId]);
     const { count } = await tx.review.updateMany({ where: { id: reviewId, status: expected }, data: { status } });
     if (count === 0) return false;
     await refreshProductRating(tx, review.productId);

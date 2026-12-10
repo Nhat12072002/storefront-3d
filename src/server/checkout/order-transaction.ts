@@ -12,12 +12,13 @@ import { db } from "@/lib/db";
 import type { PaymentProviderKind } from "@/lib/payments";
 import {
   checkCoupon,
+  findCoupon,
   isRetryableTransactionError,
   isUniqueConstraintViolation,
   shippingMethodSelect,
   toShippingMethodRecord,
 } from "@/server/cart";
-import { compareLockOrder } from "@/server/db/dialect";
+import { compareLockOrder, lockRowsForUpdate } from "@/server/db/dialect";
 import type { ActionErrorCode } from "@/types/action";
 
 import type { OrderDraft, OrderDraftLine } from "./order-draft";
@@ -92,9 +93,16 @@ async function countSales(tx: Prisma.TransactionClient, lines: readonly OrderDra
   }
 }
 
-/** Re-evaluate the code inside the transaction and count the redemption against its usage limit. */
+/**
+ * Re-evaluate the code inside the transaction and count the redemption against its usage limit. The
+ * coupon row is locked first: a second checkout with the same code waits there until this one ends,
+ * then counts this one's order among the email's earlier uses, so a per-customer limit holds on
+ * PostgreSQL too (the total limit is also guarded by the conditional increment below).
+ */
 async function redeemCoupon(tx: Prisma.TransactionClient, draft: OrderDraft): Promise<string | null> {
   if (!draft.coupon) return null;
+  const stored = await findCoupon(draft.coupon.code, tx);
+  if (stored) await lockRowsForUpdate(tx, "Coupon", [stored.id]);
   const context = { subtotal: draft.subtotal, now: new Date(), email: draft.email };
   const check = await checkCoupon(draft.coupon.code, context, tx);
   if (check.kind === "rejected") throw new CheckoutRejection("COUPON_INVALID", check.message);

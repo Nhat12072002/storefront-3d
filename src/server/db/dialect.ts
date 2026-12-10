@@ -48,10 +48,35 @@ export function utcDayOf(column: Prisma.Sql): Prisma.Sql {
 
 /**
  * The one order in which transactions take rows of a table: by id, as plain code-unit comparison. Every
- * transaction that writes several rows of a table (stock, sales counts) goes in this order, so two of
- * them never wait for each other in a circle.
+ * transaction that writes several rows of a table (stock, sales counts, these locks) goes in this order,
+ * so two of them never wait for each other in a circle.
  */
 export function compareLockOrder(a: string, b: string): number {
   if (a === b) return 0;
   return a < b ? -1 : 1;
+}
+
+/** Tables whose rows a transaction locks before it reads what it is about to change. */
+export type LockableTable = "Coupon" | "Product" | "User";
+
+/**
+ * Lock rows until the transaction ends, so a read-then-write on what they guard (a product's rating, a
+ * coupon's per-customer uses, an address book's defaults) cannot interleave with another transaction
+ * doing the same. Ids are locked in compareLockOrder's order (COLLATE "C" is the same byte order), so
+ * two transactions never deadlock on them.
+ *
+ * PostgreSQL runs transactions side by side (READ COMMITTED): `SELECT ... FOR UPDATE` makes the second
+ * one wait for the first to commit, and its later reads then see what the first wrote. SQLite needs
+ * nothing: the libSQL adapter runs one transaction at a time per process, and SQLite itself lets one
+ * write at a time and fails (SQLITE_BUSY) a transaction whose reads another one changed, rather than
+ * letting it overwrite them.
+ */
+export async function lockRowsForUpdate(
+  tx: Prisma.TransactionClient,
+  table: LockableTable,
+  ids: readonly string[],
+): Promise<void> {
+  if (!isPostgres || ids.length === 0) return;
+  const ordered = [...new Set(ids)].sort(compareLockOrder);
+  await tx.$queryRaw`SELECT 1 FROM ${Prisma.raw(`"${table}"`)} WHERE "id" IN (${Prisma.join(ordered)}) ORDER BY "id" COLLATE "C" FOR UPDATE`;
 }

@@ -7,6 +7,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import type { AddressBookEntryInput, DefaultAddressInput } from "@/lib/validation/account";
+import { lockRowsForUpdate } from "@/server/db/dialect";
 import type { AddressDTO, SessionUser } from "@/types/account";
 import { fail, ok, type ActionResult } from "@/types/action";
 
@@ -17,6 +18,15 @@ export const MAX_SAVED_ADDRESSES = 20;
 const ADDRESS_NOT_FOUND_MESSAGE = "This address is no longer in your address book.";
 
 type Tx = Prisma.TransactionClient;
+
+/**
+ * Every change to an address book starts by locking the account's row, so two changes to one book take
+ * turns: otherwise, on PostgreSQL, two "make default" requests could each clear the old default and
+ * leave two, and two first addresses could both become the default or pass the size limit.
+ */
+function lockAddressBook(tx: Tx, user: SessionUser): Promise<void> {
+  return lockRowsForUpdate(tx, "User", [user.id]);
+}
 
 /**
  * The signed-in customer's address book: default shipping first, then default billing, then the most
@@ -56,6 +66,7 @@ export async function saveAddress(
 ): Promise<ActionResult<AddressDTO>> {
   const { addressId, entry } = request;
   return db.$transaction(async (tx): Promise<ActionResult<AddressDTO>> => {
+    await lockAddressBook(tx, user);
     if (addressId) {
       const current = await ownedAddress(tx, user, addressId);
       if (!current) return fail("NOT_FOUND", ADDRESS_NOT_FOUND_MESSAGE);
@@ -90,6 +101,7 @@ async function promoteSuccessor(tx: Tx, userId: string, kind: "isDefaultShipping
 /** Remove one of the customer's addresses; a default it held passes to the most recent remaining one. */
 export async function deleteAddress(user: SessionUser, addressId: string): Promise<ActionResult> {
   return db.$transaction(async (tx): Promise<ActionResult> => {
+    await lockAddressBook(tx, user);
     const address = await ownedAddress(tx, user, addressId);
     if (!address) return fail("NOT_FOUND", ADDRESS_NOT_FOUND_MESSAGE);
     await tx.address.delete({ where: { id: address.id } });
@@ -103,6 +115,7 @@ export async function deleteAddress(user: SessionUser, addressId: string): Promi
 export async function setDefaultAddress(user: SessionUser, input: DefaultAddressInput): Promise<ActionResult> {
   const isShipping = input.kind === "shipping";
   return db.$transaction(async (tx): Promise<ActionResult> => {
+    await lockAddressBook(tx, user);
     if (!(await ownedAddress(tx, user, input.addressId))) return fail("NOT_FOUND", ADDRESS_NOT_FOUND_MESSAGE);
     await releaseDefaults(tx, user.id, { isDefaultShipping: isShipping, isDefaultBilling: !isShipping });
     await tx.address.update({
