@@ -567,3 +567,16 @@ model ContactMessage {
 
   @@index([status, createdAt])
 }
+
+// ───────────────────────────── Security ─────────────────────────────
+
+/// One sliding-window rate-limit counter (src/lib/rate-limit). Every server instance reads and
+/// writes the same row; writes are compare-and-set on `version`, so concurrent calls never lose a hit.
+model RateLimitBucket {
+  key       String   @id // e.g. "account:signInPerIp:203.0.113.7"; never holds a secret
+  hits      Json // accepted calls still inside the window, epoch milliseconds, oldest first
+  expiresAt DateTime // when the newest hit leaves the window; expired rows are deleted in batches
+  version   Int      @default(0)
+
+  @@index([expiresAt])
+}
