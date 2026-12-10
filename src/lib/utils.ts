@@ -32,6 +32,7 @@ const mergeClasses = extendTailwindMerge({
       ease: ["standard", "draw"],
       container: ["page"],
       animate: ANIMATION_TOKENS,
+      radius: ["xs", "sm", "button", "field"],
     },
     classGroups: {
       duration: [{ duration: DURATION_TOKENS }],

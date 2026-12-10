@@ -1,7 +1,7 @@
 import "server-only";
 
 import { formatMoney } from "@/lib/money";
-import { publicFileExists } from "@/lib/public-files";
+import { pictureExists } from "@/lib/public-files";
 import { padFigure } from "@/lib/utils";
 import { listProducts } from "@/server/catalog";
 import type { ProductListQuery } from "@/types/catalog";
@@ -25,7 +25,7 @@ export async function summarizeListing(scope: Pick<ProductListQuery, "category" 
   const makers = facets.brands.filter((option) => option.count > 0).length;
   const colourways = facets.colors.filter((option) => option.count > 0).length;
   const { min, max } = facets.priceRange;
-  const standIn = items.map((item) => item.image?.url).find((url) => url !== undefined && publicFileExists(url));
+  const standIn = items.map((item) => item.image?.url).find((url) => url !== undefined && pictureExists(url));
 
   return {
     total,

@@ -30,10 +30,11 @@ export const TRACK_ORDER_RATE_LIMITS = {
 export const TRACK_ORDER_NOT_FOUND_MESSAGE =
   "We could not find an order with that number and email address. Check both and try again.";
 
-function checkBudget(clientIp: string, orderNumber: string): ReturnType<typeof fail> | null {
-  const byClient = rateLimit(`track-order:ip:${clientIp}`, TRACK_ORDER_RATE_LIMITS.perClient);
+/** Fails closed like the sign-in limits: this budget is what stops order numbers from being guessed. */
+async function checkBudget(clientIp: string, orderNumber: string): Promise<ReturnType<typeof fail> | null> {
+  const byClient = await rateLimit(`track-order:ip:${clientIp}`, TRACK_ORDER_RATE_LIMITS.perClient);
   if (!byClient.ok) return fail("RATE_LIMITED", getRateLimitMessage(byClient.retryAfterMs));
-  const byOrder = rateLimit(`track-order:number:${orderNumber}`, TRACK_ORDER_RATE_LIMITS.perOrder);
+  const byOrder = await rateLimit(`track-order:number:${orderNumber}`, TRACK_ORDER_RATE_LIMITS.perOrder);
   return byOrder.ok ? null : fail("RATE_LIMITED", getRateLimitMessage(byOrder.retryAfterMs));
 }
 
@@ -48,7 +49,7 @@ export async function trackOrder(input: TrackOrderRequest): Promise<ActionResult
   }
   await io();
   const { orderNumber, email } = parsed.data;
-  const overBudget = checkBudget(await getClientIp(), orderNumber);
+  const overBudget = await checkBudget(await getClientIp(), orderNumber);
   if (overBudget) return overBudget;
 
   const row = await loadOrderRow({ number: orderNumber });

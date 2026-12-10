@@ -18,6 +18,7 @@ import { fail, ok, type ActionErrorCode, type ActionResult } from "@/types/actio
 import type { CartDTO } from "@/types/cart";
 
 import { cartVariantSelect, loadCartVariant, type CartVariantRow } from "./cart-rows";
+import { isUniqueConstraintViolation } from "./db-errors";
 import { ensureVisitorCart, findVisitorCart } from "./identity";
 import { describeCartItem, isVariantForSale } from "./lines";
 import { settleCart } from "./read";
@@ -32,6 +33,12 @@ import { settleCart } from "./read";
 const PRODUCT_UNAVAILABLE_MESSAGE = "This product is no longer available.";
 const LINE_MISSING_MESSAGE = "This item is no longer in your cart.";
 const INVALID_QUANTITY_MESSAGE = "Check the quantity and try again.";
+const CART_BUSY_MESSAGE = "Your cart changed at the same moment. Try again.";
+/**
+ * Rounds of read, fit and compare-and-set for one add. A round is lost only when another change to the
+ * same line landed in between, so this many covers any real burst of clicks or tabs.
+ */
+const MAX_ADD_ATTEMPTS = 8;
 
 type QuantityPlan =
   | { kind: "set"; quantity: number; message: string | null }
@@ -53,7 +60,45 @@ function planQuantity(requested: number, variant: CartVariantRow, inCart: number
   return { kind: "set", quantity: check.available, message: `${problem} Your cart now has ${check.available}.` };
 }
 
-/** Add units of a variant, merging with the line that already holds it. */
+/** The units the visitor's cart line of a variant holds, or null when there is no such line (or no cart). */
+async function unitsInCart(cartId: string | null, variantId: string): Promise<number | null> {
+  if (!cartId) return null;
+  const line = await db.cartItem.findUnique({
+    where: { cartId_variantId: { cartId, variantId } },
+    select: { quantity: true },
+  });
+  return line ? line.quantity : null;
+}
+
+/**
+ * Set a line to `quantity` units only if it still holds the `expected` units this add was planned from
+ * (null: no line yet). False when another change got there first; the caller reads and plans again. A
+ * plain upsert would let two simultaneous adds both write "what I read + mine" and lose one of them.
+ */
+async function setLineIfUnchanged(
+  cartId: string,
+  variantId: string,
+  expected: number | null,
+  quantity: number,
+): Promise<boolean> {
+  if (expected === null) {
+    try {
+      await db.cartItem.create({ data: { cartId, variantId, quantity }, select: { id: true } });
+      return true;
+    } catch (error) {
+      if (isUniqueConstraintViolation(error)) return false;
+      throw error;
+    }
+  }
+  const { count } = await db.cartItem.updateMany({ where: { cartId, variantId, quantity: expected }, data: { quantity } });
+  return count === 1;
+}
+
+/**
+ * Add units of a variant, merging with the line that already holds it. Two adds at the same moment (a
+ * double click, two tabs) both count: each one writes only over the quantity it planned from, and the
+ * one that finds the line changed plans again from the new quantity.
+ */
 export async function addCartLine(user: SessionUser | null, input: AddToCartInput): Promise<ActionResult<CartDTO>> {
   const parsed = addToCartSchema.safeParse(input);
   if (!parsed.success) return fail("VALIDATION", INVALID_QUANTITY_MESSAGE, toFieldErrors(parsed.error));
@@ -61,25 +106,20 @@ export async function addCartLine(user: SessionUser | null, input: AddToCartInpu
 
   const variant = await loadCartVariant(parsed.data.variantId);
   if (!variant || !isVariantForSale(variant)) return fail("NOT_FOUND", PRODUCT_UNAVAILABLE_MESSAGE);
-  const existingCart = await findVisitorCart(user);
-  const existingLine = existingCart
-    ? await db.cartItem.findUnique({
-        where: { cartId_variantId: { cartId: existingCart.id, variantId: variant.id } },
-        select: { quantity: true },
-      })
-    : null;
-  const inCart = existingLine?.quantity ?? 0;
-  const plan = planQuantity(inCart + parsed.data.quantity, variant, inCart);
-  if (plan.kind === "rejected") return fail(plan.code, plan.message);
+  for (let attempt = 1; attempt <= MAX_ADD_ATTEMPTS; attempt += 1) {
+    const existingCart = await findVisitorCart(user);
+    const stored = await unitsInCart(existingCart?.id ?? null, variant.id);
+    const inCart = stored ?? 0;
+    const plan = planQuantity(inCart + parsed.data.quantity, variant, inCart);
+    if (plan.kind === "rejected") return fail(plan.code, plan.message);
 
-  const cart = await ensureVisitorCart(user);
-  await db.cartItem.upsert({
-    where: { cartId_variantId: { cartId: cart.id, variantId: variant.id } },
-    create: { cartId: cart.id, variantId: variant.id, quantity: plan.quantity },
-    update: { quantity: plan.quantity },
-  });
-  const view = await settleCart(cart, user);
-  return ok(view.cart, plan.message ?? `${describeCartItem(variant)} is in your cart.`);
+    // Only now is a cart created (and its cookie written), once something can go in it.
+    const cart = await ensureVisitorCart(user);
+    if (!(await setLineIfUnchanged(cart.id, variant.id, stored, plan.quantity))) continue;
+    const view = await settleCart(cart, user);
+    return ok(view.cart, plan.message ?? `${describeCartItem(variant)} is in your cart.`);
+  }
+  return fail("CONFLICT", CART_BUSY_MESSAGE);
 }
 
 /** Set a line's quantity; 0 removes the line. */

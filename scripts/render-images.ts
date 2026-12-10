@@ -13,7 +13,9 @@
  *   --base <url>                   Dev server (default http://localhost:3000)
  *
  * Source of truth: SEED_PRODUCTS and buildModelDescriptor (prisma/seed-data), the same data the
- * seed writes to the database, so every image matches its product's descriptor and colours.
+ * seed writes to the database, so every image matches its product's descriptor and colours. Which
+ * stills a product gets, and how they are encoded, comes from src/lib/product-pictures.ts, which the
+ * admin's picture renderer shares.
  * Each image is one visit to /render/product or /render/editorial (development only) in the
  * system Chrome through Playwright; the page draws a supersampled canvas and hands back the
  * encoded image (WebP cut-outs with alpha, JPEG social cards and editorial images).
@@ -29,17 +31,9 @@ import { buildModelDescriptor } from "../prisma/seed-data/build/model-descriptor
 import { SEED_PRODUCTS, type SeedProduct } from "../prisma/seed-data/products";
 import { EDITORIAL_LAYOUTS } from "../src/components/three/editorial/layouts";
 import type { RenderCaptureOptions } from "../src/components/three/render/render-capture";
-import { encodeRenderInput, RENDER_INPUT_PARAM, type ProductRenderInputData } from "../src/components/three/render/render-input";
-import {
-  DEFAULT_COLOR_VIEWS,
-  OTHER_COLOR_VIEWS,
-  PRODUCT_IMAGE_SIZE,
-  PRODUCT_SOCIAL_IMAGE_BACKGROUND,
-  PRODUCT_SOCIAL_IMAGE_SIZE,
-  productImagePath,
-  productSocialImagePath,
-  type ProductImageView,
-} from "../src/lib/product-images";
+import { encodeRenderInput, RENDER_INPUT_PARAM } from "../src/components/three/render/render-input";
+import { productImagePath, productSocialImagePath } from "../src/lib/product-images";
+import { JPEG_EDITORIAL_CAPTURE, planProductPictures, type PictureSlot } from "../src/lib/product-pictures";
 
 const KINDS = ["products", "og", "editorial"] as const;
 type Kind = (typeof KINDS)[number];
@@ -49,10 +43,6 @@ type Kind = (typeof KINDS)[number];
  * --all-families is passed. Every family is modelled now; list a family here while it is not.
  */
 const PLACEHOLDER_FAMILIES: ReadonlySet<string> = new Set<string>();
-const WEBP_QUALITY = 0.92;
-const JPEG_QUALITY = 0.9;
-/** How much of the social card's height the product fills. */
-const SOCIAL_FILL = 0.74;
 const FIRST_VISIT_TIMEOUT_MS = 180_000;
 const RENDER_TIMEOUT_MS = 90_000;
 
@@ -104,47 +94,43 @@ function parseOptions(argv: readonly string[]): Options {
   };
 }
 
-function productJobs(product: SeedProduct, options: Options): RenderJob[] {
-  const descriptor = buildModelDescriptor(product);
-  const jobs: RenderJob[] = [];
-  product.colorways.forEach((colorway, index) => {
-    if (options.colors && !options.colors.has(colorway.key)) return;
-    const views: readonly ProductImageView[] = index === 0 ? DEFAULT_COLOR_VIEWS : OTHER_COLOR_VIEWS;
-    for (const view of views) {
-      if (options.views && !options.views.has(view)) continue;
-      const input: ProductRenderInputData = { descriptor, colorKey: colorway.key, view, dimensions: product.dimensions, ...PRODUCT_IMAGE_SIZE };
-      jobs.push({
-        label: `${product.slug} ${colorway.key} ${view}`,
-        route: "/render/product",
-        input,
-        ...PRODUCT_IMAGE_SIZE,
-        file: path.join(options.outDir, productImagePath(product.slug, colorway.key, view)),
-        capture: { type: "image/webp", quality: WEBP_QUALITY },
-      });
-    }
+/** Every still of a product, as the admin's renderer plans them too; the first colourway is the default. */
+function productSlots(product: SeedProduct): PictureSlot[] {
+  return planProductPictures({
+    descriptor: buildModelDescriptor(product),
+    dimensions: product.dimensions,
+    colorKeys: product.colorways.map((colorway) => colorway.key),
   });
-  return jobs;
 }
 
-function socialJob(product: SeedProduct, options: Options): RenderJob {
-  const [colorway] = product.colorways;
-  const input: ProductRenderInputData = {
-    descriptor: buildModelDescriptor(product),
-    colorKey: colorway.key,
-    view: "hero",
-    dimensions: product.dimensions,
-    ...PRODUCT_SOCIAL_IMAGE_SIZE,
-    background: PRODUCT_SOCIAL_IMAGE_BACKGROUND,
-    fill: SOCIAL_FILL,
-  };
+function slotJob(product: SeedProduct, slot: PictureSlot, options: Options): RenderJob {
+  const file = slot.kind === "social" ? productSocialImagePath(product.slug) : productImagePath(product.slug, slot.colorKey, slot.view);
   return {
-    label: `${product.slug} social card`,
+    label: slot.kind === "social" ? `${product.slug} social card` : `${product.slug} ${slot.colorKey} ${slot.view}`,
     route: "/render/product",
-    input,
-    ...PRODUCT_SOCIAL_IMAGE_SIZE,
-    file: path.join(options.outDir, productSocialImagePath(product.slug)),
-    capture: { type: "image/jpeg", quality: JPEG_QUALITY },
+    input: slot.input,
+    width: slot.input.width,
+    height: slot.input.height,
+    file: path.join(options.outDir, file),
+    capture: slot.capture,
   };
+}
+
+function productJobs(product: SeedProduct, options: Options): RenderJob[] {
+  return productSlots(product)
+    .filter(
+      (slot) =>
+        slot.kind === "cutout" &&
+        (!options.colors || options.colors.has(slot.colorKey)) &&
+        (!options.views || options.views.has(slot.view)),
+    )
+    .map((slot) => slotJob(product, slot, options));
+}
+
+function socialJob(product: SeedProduct, options: Options): RenderJob[] {
+  return productSlots(product)
+    .filter((slot) => slot.kind === "social")
+    .map((slot) => slotJob(product, slot, options));
 }
 
 function editorialJobs(options: Options): RenderJob[] {
@@ -155,7 +141,7 @@ function editorialJobs(options: Options): RenderJob[] {
     width: layout.width,
     height: layout.height,
     file: path.join(options.outDir, "images", "editorial", `${layout.id}.jpg`),
-    capture: { type: "image/jpeg", quality: JPEG_QUALITY },
+    capture: JPEG_EDITORIAL_CAPTURE,
   }));
 }
 
@@ -165,7 +151,7 @@ function planJobs(options: Options): RenderJob[] {
   );
   return [
     ...(options.kinds.has("products") ? products.flatMap((product) => productJobs(product, options)) : []),
-    ...(options.kinds.has("og") ? products.map((product) => socialJob(product, options)) : []),
+    ...(options.kinds.has("og") ? products.flatMap((product) => socialJob(product, options)) : []),
     ...(options.kinds.has("editorial") ? editorialJobs(options) : []),
   ];
 }

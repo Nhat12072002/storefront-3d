@@ -10,7 +10,8 @@ const rootDir = path.dirname(fileURLToPath(import.meta.url));
  * - Pure logic (src/domain, src/lib) runs as-is.
  * - Server modules can be imported thanks to the `server-only` and `next/cache` stubs.
  *   Tests that touch the database run against prisma/test.db, a copy of the seeded dev database
- *   made by tests/setup/global-setup.ts (see tests/setup/test-db.ts).
+ *   made by tests/setup/global-setup.ts (see tests/setup/test-db.ts), or against the PostgreSQL
+ *   database TEST_DATABASE_URL names, which that setup resets and seeds (docs/DATABASES.md).
  */
 export default defineConfig({
   resolve: {
@@ -23,9 +24,9 @@ export default defineConfig({
   test: {
     environment: "node",
     globalSetup: ["tests/setup/global-setup.ts"],
-    env: { DATABASE_URL: "file:./prisma/test.db" },
+    env: { DATABASE_URL: process.env.TEST_DATABASE_URL || "file:./prisma/test.db" },
     include: ["tests/unit/**/*.test.ts", "tests/integration/**/*.test.ts", "src/**/*.test.ts"],
-    // Integration tests share one SQLite file, so run test files one at a time.
+    // Integration tests share one database, so run test files one at a time.
     fileParallelism: false,
     testTimeout: 20_000,
   },

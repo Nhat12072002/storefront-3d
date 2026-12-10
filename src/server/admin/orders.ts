@@ -24,6 +24,7 @@ import {
   type OrderStatuses,
   type SettledPaymentEffect,
 } from "@/lib/validation/admin/orders";
+import { jsonTextContains, textContains } from "@/server/db/dialect";
 import { applyOrderTransition, loadOrderDetail, NOTE_EVENT_TYPE } from "@/server/orders";
 import { parseAddressSnapshot } from "@/server/orders/mappers";
 import { fail, ok, type ActionResult } from "@/types/action";
@@ -84,8 +85,8 @@ const LIST_ORDER: Readonly<Record<OrderSort, (dir: SortDirection) => Prisma.Orde
 
 /**
  * Every word must match the number, the email, or a name: the shipping address's or the account's.
- * Numbers are stored upper case and emails lower case, so the word is cased to match; names rely on
- * LIKE, which ignores ASCII case on SQLite.
+ * Numbers are stored upper case and emails lower case, so the word is cased to match; names are
+ * matched in any letter case (textContains, jsonTextContains).
  */
 function searchConditions(q: string): Prisma.OrderWhereInput[] {
   const words = q.split(" ").filter(Boolean).slice(0, MAX_SEARCH_WORDS);
@@ -93,9 +94,9 @@ function searchConditions(q: string): Prisma.OrderWhereInput[] {
     OR: [
       { number: { contains: word.toUpperCase() } },
       { email: { contains: word.toLowerCase() } },
-      { shippingAddress: { path: "$.firstName", string_contains: word } },
-      { shippingAddress: { path: "$.lastName", string_contains: word } },
-      { user: { is: { OR: [{ firstName: { contains: word } }, { lastName: { contains: word } }] } } },
+      { shippingAddress: jsonTextContains("firstName", word) },
+      { shippingAddress: jsonTextContains("lastName", word) },
+      { user: { is: { OR: [{ firstName: textContains(word) }, { lastName: textContains(word) }] } } },
     ],
   }));
 }

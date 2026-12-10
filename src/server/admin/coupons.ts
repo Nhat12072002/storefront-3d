@@ -340,13 +340,17 @@ export async function deleteCoupon(couponId: string): Promise<ActionResult<Saved
   await requireAdmin();
   const coupon = await db.coupon.findUnique({
     where: { id: couponId },
-    select: { id: true, code: true, _count: { select: { orders: true } } },
+    select: { id: true, code: true, usageCount: true, _count: { select: { orders: true } } },
   });
   if (!coupon) return fail("NOT_FOUND", COUPON_NOT_FOUND_MESSAGE);
   if (coupon._count.orders > 0) return usedByOrders(coupon.code, coupon._count.orders);
 
-  // The guard is repeated in the delete itself, so an order placed in between keeps its coupon.
-  const { count } = await db.coupon.deleteMany({ where: { id: couponId, orders: { none: {} } } });
+  // The guard is repeated in the delete itself, so an order placed in between keeps its coupon. The
+  // usage count is part of it: checkout writes it in the transaction that places the order, and on
+  // PostgreSQL a delete waiting for that transaction re-checks the coupon's own columns, not the orders.
+  const { count } = await db.coupon.deleteMany({
+    where: { id: couponId, usageCount: coupon.usageCount, orders: { none: {} } },
+  });
   if (count === 0) {
     const orderCount = await db.order.count({ where: { couponId } });
     return orderCount > 0 ? usedByOrders(coupon.code, orderCount) : fail("NOT_FOUND", COUPON_NOT_FOUND_MESSAGE);

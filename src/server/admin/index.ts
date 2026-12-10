@@ -7,6 +7,19 @@ import "server-only";
  */
 export { getAdminNavCounts, ORDER_STATUSES_TO_FULFIL, type AdminNavCounts } from "./nav-counts";
 export {
+  APPEARANCE_REVISION_LIMIT,
+  deleteAppearanceDraft,
+  getAdminAppearance,
+  getAppearancePreview,
+  restoreAppearanceRevision,
+  saveAppearance,
+  saveAppearanceDraft,
+  type AdminAppearance,
+  type AppearanceRevisionRow,
+  type SavedAppearance,
+} from "./appearance";
+export { getAdminSeasons, saveSeasons, type AdminSeasons } from "./seasons";
+export {
   countPendingReviews,
   listAdminReviews,
   setReviewStatus,
@@ -107,13 +120,18 @@ export {
   listAdminCategories,
   listAdminProducts,
   saveCategory,
+  savePictures,
   saveProduct,
   sheetStockLevel,
+  storeRenderedPicture,
   type AdminCategoryRow,
   type AdminColorOption,
   type AdminCollectionOption,
   type AdminModelSummary,
   type AdminOption,
+  type AdminPictures,
+  type AdminPicturesState,
+  type AdminPictureSlot,
   type AdminProductFormOptions,
   type AdminProductImage,
   type AdminProductRow,
@@ -122,4 +140,5 @@ export {
   type AdminVariantRow,
   type CatalogWrite,
   type ProductListFilterOptions,
+  type UploadedPicture,
 } from "./catalog";

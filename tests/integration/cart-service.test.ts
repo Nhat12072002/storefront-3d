@@ -73,6 +73,21 @@ describe.skipIf(!hasSeededDatabase)("cart service", () => {
     expect(result.ok && result.message).toContain(`up to ${MAX_QUANTITY_PER_LINE}`);
   });
 
+  it("counts every add of the same item sent at the same moment", async () => {
+    const jar = new CookieJar();
+    const variantId = fixture.products.plenty.variantIds[0];
+    expectCart(await runInRequest(jar, () => addCartLine(null, { variantId, quantity: 1 })));
+
+    // A double click or a second tab: each add read the line before any of the others wrote it.
+    const adds = await Promise.all(
+      Array.from({ length: 5 }, () => runInRequest(jar, () => addCartLine(null, { variantId, quantity: 1 }))),
+    );
+    for (const added of adds) expectCart(added);
+    const cart = await runInRequest(jar, () => getCart());
+    expect(cart.lines).toHaveLength(1);
+    expect(cart.lines[0]?.quantity).toBe(6);
+  });
+
   it("lowers a quantity to the stock left and refuses a sold-out variant", async () => {
     const jar = new CookieJar();
     const scarce = await runInRequest(jar, () =>

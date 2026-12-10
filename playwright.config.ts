@@ -7,6 +7,12 @@ import { defineConfig, devices } from "@playwright/test";
  *
  * The suite uses the system Chrome (`channel: "chrome"`) so no browser download is needed, and keeps
  * the GPU enabled because the 3D surfaces are part of what is tested.
+ *
+ * Rate limits: every browser context sends its own one-entry `x-forwarded-for` (tests/e2e/fixtures.ts),
+ * standing in for a reverse proxy. Start the server with TRUSTED_PROXY_HOPS unset, 0 or 1, and with
+ * CLIENT_IP_HEADER unset, or every test is counted as the same client. The counts are kept in the
+ * database (src/lib/rate-limit), so they survive a server restart: run each full pass against a fresh
+ * copy of the seeded database, since sign-in allows 8 attempts per email address every 15 minutes.
  */
 const baseURL = process.env.E2E_BASE_URL ?? "http://localhost:3000";
 

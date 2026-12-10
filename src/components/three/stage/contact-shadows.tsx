@@ -255,6 +255,11 @@ function placeLayers(layers: LayerResources[], footprint: Box3, radius: number):
   return { width, depth };
 }
 
+/** Scales every layer's calibrated opacity (the appearance's stage tone). */
+function applyStrength(layers: LayerResources[], strength: number): void {
+  for (const resource of layers) resource.mesh.material.uniforms.strength.value = resource.layer.opacity * strength;
+}
+
 export interface ContactShadowsProps {
   /** Radius of everything on the stage, metres: sets how soft the shadow is and how far it reaches. */
   radius: number;
@@ -268,11 +273,19 @@ export interface ContactShadowsProps {
    * Read every frame (the object may be changed in place).
    */
   frameFade?: Vector4;
+  /** Multiplies every layer's opacity: the appearance's stage tone (1 = as calibrated). */
+  strength?: number;
 }
 
 const DEFAULT_RESOLUTION = 1024;
 
-export function ContactShadows({ radius, resolution = DEFAULT_RESOLUTION, layers = STUDIO_SHADOW_LAYERS, frameFade = NO_FRAME_FADE }: ContactShadowsProps) {
+export function ContactShadows({
+  radius,
+  resolution = DEFAULT_RESOLUTION,
+  layers = STUDIO_SHADOW_LAYERS,
+  frameFade = NO_FRAME_FADE,
+  strength = 1,
+}: ContactShadowsProps) {
   const gl = useThree((state) => state.gl);
   const scene = useThree((state) => state.scene);
   const invalidate = useThree((state) => state.invalidate);
@@ -281,6 +294,11 @@ export function ContactShadows({ radius, resolution = DEFAULT_RESOLUTION, layers
   const resources = useMemo(() => createResources(layers, resolution), [layers, resolution]);
 
   useEffect(() => () => disposeResources(resources), [resources]);
+
+  useEffect(() => {
+    applyStrength(resources.layers, strength);
+    invalidate();
+  }, [resources, strength, invalidate]);
 
   // New maps, or a new stage size (softness and reach follow it): render the shadows again.
   useEffect(() => {

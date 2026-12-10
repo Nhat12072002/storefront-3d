@@ -24,6 +24,10 @@ export const CacheTags = {
    * request-time data and are never cached, so they carry no tag.
    */
   orders: "orders",
+  /** The store's saved appearance (Settings, Appearance): read by the root layout on every page. */
+  appearance: "appearance",
+  /** The seasonal effects (Settings, Seasonal effects): read by the store's layout on every page. */
+  seasons: "seasons",
 } as const;
 
 /** Tags to expire when a product (or its variants, stock, images, reviews) changes. */

@@ -5,12 +5,15 @@ import { Vector4 } from "three";
 
 import { ContactShadows, NO_FRAME_FADE } from "./contact-shadows";
 import { StageProvider } from "./stage-context";
+import { useStageTone } from "./stage-tone";
 import { StudioLighting, type RigYawSource } from "./studio-lighting";
 
 /**
  * The studio: lighting rig, key-light shadows and soft contact shadows on an invisible ground at
  * y = 0. Products stand on that ground; the canvas stays transparent so the page's own ground
- * (stone, surface) shows through and the shadow sits on it.
+ * (stone, surface) shows through and the shadow sits on it. Live stages follow the appearance's
+ * stage tone (stage-tone.ts): a dark ground gets more light and a lighter shadow; stills
+ * (`deterministic`) keep the reference light the image pipeline was calibrated with.
  */
 export interface StudioStageProps {
   /** Still-image mode for the renderer: no time-based animation, shadows re-rendered every frame. */
@@ -47,12 +50,20 @@ export function StudioStage({
   shadowFrameFade,
   children,
 }: StudioStageProps) {
+  const tone = useStageTone(!deterministic);
   return (
     <StageProvider deterministic={deterministic}>
-      <StudioLighting rigYaw={rigYaw} sceneRadius={radius} keyShadows={keyShadows} shadowMapSize={keyShadowMapSize} />
+      <StudioLighting
+        rigYaw={rigYaw}
+        sceneRadius={radius}
+        keyShadows={keyShadows}
+        shadowMapSize={keyShadowMapSize}
+        intensity={tone.exposure}
+      />
       {children}
       <ContactShadows
         radius={radius}
+        strength={tone.shadow}
         resolution={shadowResolution}
         frameFade={shadowFrameFade ?? (deterministic ? NO_FRAME_FADE : LIVE_FRAME_FADE)}
       />

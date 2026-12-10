@@ -7,6 +7,74 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-11
+
+PostgreSQL next to SQLite, rate limits shared by every server instance, pictures
+rendered in the admin, the store's appearance in Settings and seasonal effects
+for seven holidays, plus fixes for the races the PostgreSQL port turned up.
+
+### Added
+
+- Admin: Settings, Appearance. The store's colours, type, shape, spacing, motion
+  and live 3D light can be set from six templates down to single tokens. An
+  unsaved look can be previewed on the store, seen only by the administrator. A
+  save is refused while a colour pair is below WCAG AA, the last 20 saves can be
+  restored, and an appearance can be exported and imported as a JSON file.
+- An appearance can reduce motion for every visitor, whatever their own settings.
+- Seasonal effects for seven holidays: Tết Nguyên Đán and Tết Trung Thu on the
+  Vietnamese lunar calendar, Christmas, New Year, Valentine's Day, Halloween and
+  Black Friday. Each season has an effect drawn over the page, a ribbon in the
+  announcement bar and an optional accent kept at AA. It also has a yearly window
+  and the pages it shows on. The admin sets them in Settings, Seasonal effects,
+  with a timeline, a date check and a preview on the store. Visitors can switch
+  the effects off.
+- PostgreSQL next to SQLite: the scheme of `DATABASE_URL` picks the database. The
+  PostgreSQL schema and migrations are generated from the SQLite schema
+  (`npm run db:schema:postgres`), and every test suite runs on both
+  (`TEST_DATABASE_URL`). `docs/DATABASES.md` covers setup, tests and migrations.
+- Rate limits shared by every server instance and kept across restarts, stored in
+  the database (`RATE_LIMIT_STORE`).
+- Admin: a product's pictures are rendered on its sheet, every colourway and view
+  plus the social card, saved as one set and served from `/media/products/`.
+- Admin: a product's 3D family and shape can be chosen and changed after it is
+  created.
+- Stripe: a full refund made in the Stripe dashboard, or one the database could not
+  record at the time, is recorded from the `charge.refunded` webhook.
+- `npm run dev:fresh` starts the development server on a clean cache.
+
+### Changed
+
+- Per-address rate limits read `X-Forwarded-For` from the right, past the entries
+  of the proxies `TRUSTED_PROXY_HOPS` counts, instead of trusting its first entry.
+  `X-Real-IP` is read only when `CLIENT_IP_HEADER` names it.
+- `npm run dev` clears the development cache when it was built on another branch.
+- Admin searches match in any case, and daily revenue is summed the same way, on
+  both databases.
+- The live 3D stage takes its light and contact shadow from the appearance, so a
+  product stays well lit on a dark or a white page. Rendered stills keep the
+  reference light, so product pictures look the same under every template.
+- The admin keeps the shipped design whatever the store's appearance.
+
+### Fixed
+
+- Admin pages answer a signed-in customer with a real 404 and the not-found title,
+  instead of HTTP 200 with the admin title.
+- On screens from 1024 to 1279 px wide, the home hero's picture and its callouts
+  no longer run into the headline.
+- Two "add to cart" clicks of the same item at the same moment both count.
+- A late payment's refund is no longer undone when Stripe delivers the payment
+  twice at once.
+- An order keeps the picture its product has when the order is written, so a
+  pictures save at the same moment cannot leave it pointing at a deleted file.
+- Two category moves at the same moment can no longer file each category under the
+  other.
+- On PostgreSQL, where transactions run side by side: a once-per-customer coupon
+  can no longer be used twice, a rating no longer misses a review, an address book
+  keeps one default, checkouts holding the same items no longer deadlock, a coupon
+  an order has just used is no longer deleted, a sign-in sent twice no longer fails
+  on the wishlist merge, and the rate-limit sweep keeps rows a hit has just
+  renewed.
+
 ## [0.2.0] - 2026-12-10
 
 The storefront, the customer account, the help pages, live 3D and the admin.
@@ -98,6 +166,7 @@ render pipeline. No storefront pages yet.
   a headless render route and script, rendered product images and Open Graph cards.
 - Documentation: the README, code conventions, Next.js 16 notes and the catalogue plan.
 
-[Unreleased]: https://github.com/Nhat12072002/storefront-3d/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Nhat12072002/storefront-3d/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Nhat12072002/storefront-3d/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Nhat12072002/storefront-3d/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Nhat12072002/storefront-3d/releases/tag/v0.1.0

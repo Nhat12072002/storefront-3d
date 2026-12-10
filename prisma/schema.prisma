@@ -5,8 +5,10 @@
 // - Order/address data that must not change after checkout is snapshotted onto the order (Json).
 // - Denormalized counters (ratingAverage, ratingCount, salesCount, usageCount) are maintained by
 //   services in src/server/* inside the same transaction as the write that changes them.
-// - SQLite is used for local development. Switching to PostgreSQL only requires changing the
-//   datasource provider + DATABASE_URL and the driver adapter in src/lib/db.ts (see README).
+// - This file is the one source of truth for the models, on SQLite and PostgreSQL alike. Its
+//   PostgreSQL twin, prisma/postgres/schema.prisma, is generated from it (npm run db:schema:postgres)
+//   and DATABASE_URL picks which of the two Prisma uses. Write only what both providers support: no
+//   native types (@db.*) and no provider-only features. See docs/DATABASES.md.
 
 generator client {
   provider = "prisma-client"
@@ -258,10 +260,18 @@ model Product {
   salesCount     Int             @default(0)
   seoTitle       String?
   seoDescription String?
+  /// Opaque social card rendered in the admin (a /media/products/... URL, see ProductMedia).
+  /// null => the asset pipeline's file /images/og/<slug>.jpg, when it exists.
+  socialImageUrl String?
+  /// Fingerprint of what the stored pictures were rendered from: the 3D descriptor, the size and the
+  /// colours (src/server/admin/catalog/picture-plan.ts). The sheet compares it with the product as it
+  /// is now to say when the pictures are out of date. null => rendered by the asset pipeline.
+  picturesFingerprint String?
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
 
   images        ProductImage[]
+  media         ProductMedia[]
   variants      ProductVariant[]
   reviews       Review[]
   collections   CollectionProduct[]
@@ -327,6 +337,27 @@ model ProductImage {
   createdAt DateTime @default(now())
 
   @@index([productId, colorKey])
+}
+
+/// The bytes of a picture rendered from the product's 3D model in the admin: the cut-outs its
+/// ProductImage rows point at, and its social card. Kept in the database rather than on disk, so
+/// every instance of the store serves the same files and a deploy loses none. Rows never change:
+/// a new render adds rows and saving it deletes the ones nothing points at any more.
+/// /media/products/<productId>/<name>.<sha256>.<ext> serves them, cached for a year.
+model ProductMedia {
+  id          String   @id @default(cuid())
+  productId   String
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  /// SHA-256 of the bytes, lowercase hex: the file's name in its URL.
+  sha256      String
+  contentType String // "image/webp" (cut-out) | "image/jpeg" (social card)
+  width       Int
+  height      Int
+  byteSize    Int
+  bytes       Bytes
+  createdAt   DateTime @default(now())
+
+  @@unique([productId, sha256])
 }
 
 model Review {
@@ -566,4 +597,52 @@ model ContactMessage {
   createdAt   DateTime      @default(now())
 
   @@index([status, createdAt])
+}
+
+// ───────────────────────────── Security ─────────────────────────────
+
+/// One sliding-window rate-limit counter (src/lib/rate-limit). Every server instance reads and
+/// writes the same row; writes are compare-and-set on `version`, so concurrent calls never lose a hit.
+model RateLimitBucket {
+  key       String   @id // e.g. "account:signInPerIp:203.0.113.7"; never holds a secret
+  hits      Json // accepted calls still inside the window, epoch milliseconds, oldest first
+  expiresAt DateTime // when the newest hit leaves the window; expired rows are deleted in batches
+  version   Int      @default(0)
+
+  @@index([expiresAt])
+}
+
+// ───────────────────────────── Settings ─────────────────────────────
+
+/// Store-wide settings edited in the admin's Settings area, one row per area ("appearance",
+/// "seasons"). The value is JSON, checked by the area's zod schema on every read and write, so a
+/// row written by an older version still parses or falls back to the defaults.
+model StoreSetting {
+  key         String   @id
+  value       Json
+  updatedAt   DateTime @updatedAt
+  /// Who saved it last: an id and a name kept as written, so the record outlives the account.
+  updatedById String?
+  updatedBy   String?
+}
+
+/// Saved versions of the store's appearance, newest first: the undo history of Settings, Appearance.
+/// Only the most recent few are kept (src/server/admin/appearance.ts).
+model AppearanceRevision {
+  id         String   @id @default(cuid())
+  value      Json
+  /// What the save did: "Applied the Dark studio template", "Imported sotto-theme.json".
+  note       String
+  authorId   String?
+  authorName String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+/// An administrator's unsaved appearance, shown only to them while they preview it on the store.
+model AppearanceDraft {
+  userId    String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
 }

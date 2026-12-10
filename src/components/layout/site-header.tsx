@@ -40,6 +40,7 @@ export function SiteHeader({ navigation, accountSlot }: SiteHeaderProps) {
       <header
         ref={headerRef}
         data-hidden={isHidden && !isMenuOpen}
+        data-season-anchor=""
         style={{ viewTransitionName: "site-header" }}
         className="sticky top-0 z-sticky transition-transform duration-slow ease-in-out data-[hidden=true]:-translate-y-full"
         onPointerEnter={keepOpen}

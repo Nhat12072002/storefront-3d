@@ -3,8 +3,13 @@
  * that the admin pages and their Client Components read. Type-only, so a Client Component may import
  * them with `import type`.
  */
+import type { RenderCaptureOptions } from "@/components/three/render/render-capture";
+import type { ProductRenderInput } from "@/components/three/render/render-input";
 import type { ProductStatus } from "@/generated/prisma/enums";
 import type { Money } from "@/lib/money";
+import type { ProductImageView } from "@/lib/product-images";
+import type { PictureKind } from "@/lib/product-pictures";
+import type { FamilyParamField } from "@/lib/three/model-params";
 import type { ProductFaq, ProductSpec } from "@/types/catalog";
 
 /**
@@ -58,6 +63,8 @@ export interface AdminProductFormOptions {
   colors: AdminColorOption[];
   /** The procedural 3D families, value = family key. */
   families: AdminOption[];
+  /** Each family's shape parameters, by family key, as the model fields draw them. */
+  familyParams: Record<string, readonly FamilyParamField[]>;
   /** The family most products of each category use, by category id: the new-product form's suggestion. */
   familyByCategory: Record<string, string>;
 }
@@ -100,11 +107,47 @@ export type AdminModelSummary =
       family: string;
       familyLabel: string;
       /** The shape parameters as stored, defaults included: "cupShape" → "oval", "wired" → false. */
-      params: Array<{ name: string; value: string | number | boolean }>;
+      params: Record<string, string | number | boolean>;
       /** Colour keys that have a material palette, with the body colour. */
       colorways: Array<{ key: string; hex: string }>;
     }
   | { kind: "gltf"; src: string };
+
+/**
+ * Where the pictures stand against the product as it is now:
+ * - `unavailable`: no 3D model (or no colour) to draw them from;
+ * - `none`: nothing rendered yet;
+ * - `stale`: rendered from another model, size or set of colours;
+ * - `incomplete`: a colour or the social card has no picture (a colour added since, say);
+ * - `current`: every picture of the plan is there and matches the product.
+ */
+export type AdminPicturesState = "unavailable" | "none" | "stale" | "incomplete" | "current";
+
+/** One still of the product's pictures: what the renderer draws, and what the store shows there now. */
+export interface AdminPictureSlot {
+  /** "graphite-hero", "social". */
+  id: string;
+  kind: PictureKind;
+  colorKey: string;
+  colorName: string;
+  view: ProductImageView;
+  /** What a screen reader says for the picture: "Okuri A1 in Graphite, front view". */
+  alt: string;
+  /** The picture in the store for this slot now, or null. */
+  currentUrl: string | null;
+  /** What the renderer draws and how it encodes it (src/lib/product-pictures.ts). */
+  input: ProductRenderInput;
+  capture: RenderCaptureOptions;
+}
+
+export interface AdminPictures {
+  state: AdminPicturesState;
+  /** Of the plan below; a rendered set is saved with it. Null when there is nothing to draw. */
+  fingerprint: string | null;
+  slots: AdminPictureSlot[];
+  /** Colours missing a cut-out of the plan, by name, in plan order (the social card aside). */
+  missingColorNames: string[];
+}
 
 /** Everything the product sheet shows and edits. */
 export interface AdminProductSheet {
@@ -135,6 +178,7 @@ export interface AdminProductSheet {
   variants: AdminVariantRow[];
   images: AdminProductImage[];
   model: AdminModelSummary | null;
+  pictures: AdminPictures;
   /** On sale in the store right now: active, with at least one variant. */
   isVisible: boolean;
   publishedAt: string | null;

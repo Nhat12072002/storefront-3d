@@ -10,7 +10,7 @@ export interface ButtonStyleOptions {
 }
 
 const BASE =
-  "group/button relative inline-flex select-none items-center justify-center gap-2.5 whitespace-nowrap rounded-xs font-sans font-medium tracking-[-0.005em] transition-[background-color,border-color,color,text-decoration-color,transform] duration-base ease-standard disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45";
+  "group/button relative inline-flex select-none items-center justify-center gap-2.5 whitespace-nowrap rounded-button font-sans font-medium tracking-[-0.005em] transition-[background-color,border-color,color,text-decoration-color,transform] duration-base ease-standard disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45";
 
 /**
  * One primary action per view. Primary carries the accent and the magnetic drift (`--magnet-*`,

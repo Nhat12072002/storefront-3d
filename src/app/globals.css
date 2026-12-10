@@ -2,6 +2,12 @@
  * SOTTO design tokens and base styles. docs/DESIGN.md is the rulebook: every token here is named
  * and explained there. Tailwind's default colours, font sizes, radii, shadows, blurs and easings are
  * reset, so the only values a component can reach for are the ones of this system.
+ *
+ * The values below are the default appearance, "Measured sound". The admin can replace any of them
+ * (Settings, Appearance): the root layout then prints the saved tokens as custom properties on the
+ * store's root, under the same names (src/domain/appearance/css.ts writes them). Tokens therefore
+ * never reference each other across groups, except through the role colours and the ground
+ * utilities, which resolve again on every element that carries them.
  */
 @import "tailwindcss";
 
@@ -25,6 +31,8 @@
   --color-blueprint: #2456d6;
 
   /* Derived palette. Contrast ratios are listed in docs/DESIGN.md. */
+  --color-band: #26251e;
+  --color-on-blueprint: #f2f1ed;
   --color-paper: #f2f1ed;
   --color-ink-muted: #58564f;
   --color-ink-raised: #33322a;
@@ -40,18 +48,19 @@
   --color-warning-on-dark: #dcb15e;
   --color-error-on-light: #93331d;
   --color-error-on-dark: #e9a48d;
-  --color-scrim: rgb(38 37 30 / 0.56);
+  --color-scrim: color-mix(in srgb, var(--color-band) 56%, transparent);
 
   /*
    * Roles. Components colour themselves with these, never with a palette entry, so the same
    * component reads correctly on every ground. The values below are the stone ground; the
-   * ground-* utilities further down swap them.
+   * ground-* utilities further down swap them. src/domain/appearance/contrast.ts mirrors the map
+   * to check every pair, and tests/unit/appearance-css.test.ts keeps the two in step.
    */
   --color-ground: var(--color-stone);
   --color-fg: var(--color-ink);
   --color-fg-muted: var(--color-ink-muted);
-  --color-line: rgb(38 37 30 / 0.16);
-  --color-line-strong: rgb(38 37 30 / 0.4);
+  --color-line: color-mix(in srgb, var(--color-ink) var(--line-alpha), transparent);
+  --color-line-strong: color-mix(in srgb, var(--color-ink) var(--line-strong-alpha), transparent);
   --color-control: var(--color-control-on-light);
   --color-field: var(--color-surface);
   --color-ring: var(--color-blueprint);
@@ -59,7 +68,7 @@
   --color-accent-line: var(--color-blueprint);
   --color-accent-fill: var(--color-blueprint);
   --color-accent-fill-hover: var(--color-blueprint-strong);
-  --color-on-accent: var(--color-paper);
+  --color-on-accent: var(--color-on-blueprint);
   --color-success: var(--color-success-on-light);
   --color-warning: var(--color-warning-on-light);
   --color-error: var(--color-error-on-light);
@@ -95,6 +104,7 @@
   --text-display-xl--line-height: 0.88;
   --text-display-xl--letter-spacing: -0.05em;
   --text-display-xl--font-weight: 250;
+  --font-weight-medium: 500;
 
   /* Layout rhythm */
   --spacing-margin: clamp(1.25rem, 0.2286rem + 4.19vw, 4rem);
@@ -104,11 +114,18 @@
   --spacing-header: 4.5rem;
   --container-page: 96rem;
 
-  /* Mostly square */
+  /* Mostly square. Buttons and fields have their own radius, so a theme can round one and not the other. */
   --radius-xs: 2px;
   --radius-sm: 4px;
+  --radius-button: 2px;
+  --radius-field: 2px;
+
+  /* Every `border` draws a rule of this width (Tailwind's default border width points here). */
+  --default-border-width: var(--rule-width);
 
   --z-index-raised: 10;
+  /* A season's effect: over the page, under the sticky header and every overlay. */
+  --z-index-effect: 20;
   --z-index-sticky: 30;
   --z-index-overlay: 40;
   --z-index-modal: 50;
@@ -176,19 +193,31 @@
   }
 }
 
-/* next/font exposes the families as variables on <html>. */
+/*
+ * next/font exposes every family as a variable on <html> (src/lib/fonts.ts); the appearance picks
+ * three of them: display (large headings), text (everything else) and code (labels and figures).
+ */
 @theme inline {
-  --font-sans: var(--font-reddit-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-reddit-mono), ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --font-sans: var(--font-text);
+  --font-mono: var(--font-code);
 }
+
+/*
+ * Seasonal effects mark <html> while a season shows (src/components/seasons/season-attributes.ts):
+ * the announcement bar swaps its promises for the season's ribbon, and the visitor's switch shows
+ * while an effect draws and follows their choice before the page has hydrated.
+ */
+@custom-variant season-ribbon (&:where([data-season-ribbon] *));
+@custom-variant season-effect (&:where([data-season-effect] *));
+@custom-variant effects-off (&:where([data-effects="off"] *));
 
 /* Grounds: background plus the role colours that read on it. Section, Dialog and Drawer apply them. */
 @utility ground-stone {
   --color-ground: var(--color-stone);
   --color-fg: var(--color-ink);
   --color-fg-muted: var(--color-ink-muted);
-  --color-line: rgb(38 37 30 / 0.16);
-  --color-line-strong: rgb(38 37 30 / 0.4);
+  --color-line: color-mix(in srgb, var(--color-ink) var(--line-alpha), transparent);
+  --color-line-strong: color-mix(in srgb, var(--color-ink) var(--line-strong-alpha), transparent);
   --color-control: var(--color-control-on-light);
   --color-field: var(--color-surface);
   --color-ring: var(--color-blueprint);
@@ -196,11 +225,11 @@
   --color-accent-line: var(--color-blueprint);
   --color-accent-fill: var(--color-blueprint);
   --color-accent-fill-hover: var(--color-blueprint-strong);
-  --color-on-accent: var(--color-paper);
+  --color-on-accent: var(--color-on-blueprint);
   --color-success: var(--color-success-on-light);
   --color-warning: var(--color-warning-on-light);
   --color-error: var(--color-error-on-light);
-  color-scheme: light;
+  color-scheme: var(--scheme-page);
   background-color: var(--color-ground);
   color: var(--color-fg);
 }
@@ -209,8 +238,8 @@
   --color-ground: var(--color-surface);
   --color-fg: var(--color-ink);
   --color-fg-muted: var(--color-ink-muted);
-  --color-line: rgb(38 37 30 / 0.18);
-  --color-line-strong: rgb(38 37 30 / 0.42);
+  --color-line: color-mix(in srgb, var(--color-ink) calc(var(--line-alpha) + 2%), transparent);
+  --color-line-strong: color-mix(in srgb, var(--color-ink) calc(var(--line-strong-alpha) + 2%), transparent);
   --color-control: var(--color-control-on-light);
   --color-field: var(--color-stone);
   --color-ring: var(--color-blueprint);
@@ -218,21 +247,22 @@
   --color-accent-line: var(--color-blueprint);
   --color-accent-fill: var(--color-blueprint);
   --color-accent-fill-hover: var(--color-blueprint-strong);
-  --color-on-accent: var(--color-paper);
+  --color-on-accent: var(--color-on-blueprint);
   --color-success: var(--color-success-on-light);
   --color-warning: var(--color-warning-on-light);
   --color-error: var(--color-error-on-light);
-  color-scheme: light;
+  color-scheme: var(--scheme-page);
   background-color: var(--color-ground);
   color: var(--color-fg);
 }
 
+/* The band: the deepest ground of every theme (announcement bar, footer, toasts, story sections). */
 @utility ground-ink {
-  --color-ground: var(--color-ink);
+  --color-ground: var(--color-band);
   --color-fg: var(--color-paper);
   --color-fg-muted: var(--color-paper-muted);
-  --color-line: rgb(242 241 237 / 0.16);
-  --color-line-strong: rgb(242 241 237 / 0.4);
+  --color-line: color-mix(in srgb, var(--color-paper) var(--line-alpha), transparent);
+  --color-line-strong: color-mix(in srgb, var(--color-paper) var(--line-strong-alpha), transparent);
   --color-control: var(--color-control-on-dark);
   --color-field: var(--color-ink-raised);
   --color-ring: var(--color-blueprint-soft);
@@ -240,34 +270,37 @@
   --color-accent-line: var(--color-blueprint-soft);
   --color-accent-fill: var(--color-blueprint);
   --color-accent-fill-hover: var(--color-blueprint-strong);
-  --color-on-accent: var(--color-paper);
+  --color-on-accent: var(--color-on-blueprint);
   --color-success: var(--color-success-on-dark);
   --color-warning: var(--color-warning-on-dark);
   --color-error: var(--color-error-on-dark);
-  color-scheme: dark;
+  color-scheme: var(--scheme-band);
   background-color: var(--color-ground);
   color: var(--color-fg);
 }
 
-/* On blueprint the accent inverts: paper is the "ink" and status text stays paper (icons carry the tone). */
+/*
+ * On blueprint the accent inverts: the text on the accent is the "ink", and status text stays that
+ * colour (icons carry the tone).
+ */
 @utility ground-blueprint {
   --color-ground: var(--color-blueprint);
-  --color-fg: var(--color-paper);
+  --color-fg: var(--color-on-blueprint);
   --color-fg-muted: var(--color-blueprint-mist);
-  --color-line: rgb(242 241 237 / 0.28);
-  --color-line-strong: rgb(242 241 237 / 0.6);
-  --color-control: rgb(242 241 237 / 0.8);
+  --color-line: color-mix(in srgb, var(--color-on-blueprint) calc(var(--line-alpha) + 12%), transparent);
+  --color-line-strong: color-mix(in srgb, var(--color-on-blueprint) calc(var(--line-strong-alpha) + 20%), transparent);
+  --color-control: color-mix(in srgb, var(--color-on-blueprint) 80%, transparent);
   --color-field: var(--color-blueprint-strong);
-  --color-ring: var(--color-paper);
-  --color-accent: var(--color-paper);
-  --color-accent-line: var(--color-paper);
-  --color-accent-fill: var(--color-paper);
+  --color-ring: var(--color-on-blueprint);
+  --color-accent: var(--color-on-blueprint);
+  --color-accent-line: var(--color-on-blueprint);
+  --color-accent-fill: var(--color-on-blueprint);
   --color-accent-fill-hover: var(--color-stone);
   --color-on-accent: var(--color-blueprint-strong);
-  --color-success: var(--color-paper);
-  --color-warning: var(--color-paper);
-  --color-error: var(--color-paper);
-  color-scheme: dark;
+  --color-success: var(--color-on-blueprint);
+  --color-warning: var(--color-on-blueprint);
+  --color-error: var(--color-on-blueprint);
+  color-scheme: var(--scheme-accent);
   background-color: var(--color-ground);
   color: var(--color-fg);
 }
@@ -278,8 +311,8 @@
   font-size: var(--text-label);
   line-height: var(--text-label--line-height);
   letter-spacing: var(--text-label--letter-spacing);
-  font-weight: 450;
-  text-transform: uppercase;
+  font-weight: var(--weight-label);
+  text-transform: var(--label-case);
 }
 
 /* Figures: prices, quantities, specs, SKUs. Mono digits are tabular by construction. */
@@ -290,12 +323,33 @@
 }
 
 @layer base {
+  /* Tokens outside Tailwind's namespaces, with the default appearance's values (see the file's head). */
   :root {
     interpolate-size: allow-keywords;
+    --font-display: var(--font-reddit-sans), ui-sans-serif, system-ui, sans-serif;
+    --font-text: var(--font-reddit-sans), ui-sans-serif, system-ui, sans-serif;
+    --font-code: var(--font-reddit-mono), ui-monospace, "SFMono-Regular", Menlo, monospace;
+    --weight-body: 400;
+    --weight-label: 450;
+    --label-case: uppercase;
+    /* Share of the text colour in a hairline and in a strong rule; the width of every rule. */
+    --line-alpha: 16%;
+    --line-strong-alpha: 40%;
+    --rule-width: 1px;
+    /* color-scheme of the page grounds, the band and the accent band (native controls, scrollbars). */
+    --scheme-page: light;
+    --scheme-band: dark;
+    --scheme-accent: dark;
+    /* Text fields: filled (default) or outlined, as the opacity of their fill and of their side rules. */
+    --field-fill: 100%;
+    --field-edge: 0%;
+    /* The 3D stage reads these when it mounts (src/components/three/stage/stage-tone.ts). */
+    --stage-shadow: 1;
+    --stage-exposure: 1;
   }
 
   html {
-    color-scheme: light;
+    color-scheme: var(--scheme-page);
     background-color: var(--color-stone);
     /* The scroll lock (useLockBodyScroll) never shifts the layout because the gutter is reserved. */
     scrollbar-gutter: stable;
@@ -306,7 +360,7 @@
 
   @media (prefers-reduced-motion: no-preference) {
     /* Lenis animates the scroll itself; native smoothing only applies when it is off. */
-    html:not(.lenis) {
+    html:not(.lenis, [data-motion="reduced"]) {
       scroll-behavior: smooth;
     }
   }
@@ -320,6 +374,7 @@
     color: var(--color-fg);
     font-family: var(--font-sans);
     font-size: var(--text-body);
+    font-weight: var(--weight-body);
     line-height: var(--text-body--line-height);
     font-optical-sizing: auto;
     -webkit-font-smoothing: antialiased;
@@ -332,6 +387,11 @@
   h3,
   h4 {
     text-wrap: balance;
+  }
+
+  /* The large steps are set in the display family; a utility (font-mono, type-label) still wins. */
+  :where([class*="text-display"], [class*="text-headline"], [class*="text-title"]) {
+    font-family: var(--font-display);
   }
 
   p,
@@ -373,7 +433,7 @@
 
   ::selection {
     background-color: var(--color-blueprint);
-    color: var(--color-paper);
+    color: var(--color-on-blueprint);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -387,6 +447,18 @@
       transition-duration: 1ms !important;
       scroll-behavior: auto !important;
     }
+  }
+
+  /* An appearance with "Reduce effects" moves the store for everyone as if they had asked for it. */
+  :root[data-motion="reduced"]:not([data-area="admin"]) *,
+  :root[data-motion="reduced"]:not([data-area="admin"]) ::before,
+  :root[data-motion="reduced"]:not([data-area="admin"]) ::after {
+    animation-delay: 0ms !important;
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-delay: 0ms !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
@@ -688,4 +760,10 @@
     animation-duration: 0s !important;
     animation-delay: 0s !important;
   }
+}
+:root[data-motion="reduced"]:not([data-area="admin"])::view-transition-group(*),
+:root[data-motion="reduced"]:not([data-area="admin"])::view-transition-old(*),
+:root[data-motion="reduced"]:not([data-area="admin"])::view-transition-new(*) {
+  animation-duration: 0s !important;
+  animation-delay: 0s !important;
 }

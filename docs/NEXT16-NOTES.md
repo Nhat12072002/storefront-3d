@@ -293,8 +293,12 @@ export async function getCurrentUser() {
   (`requireUser()`, `requireAdmin()` that `redirect`/`notFound`) [lab: `requireUser()` in a suspended
   child built as `◐ /account`]. A layout check is not enough: layouts do not re-run on navigation.
   docs: app/guides/authentication.md#layouts-and-auth-checks
-- Proxy may do an optimistic cookie-presence redirect only. No DB lookups in Proxy.
-  docs: app/guides/authentication.md#optimistic-checks-with-proxy-optional
+- Proxy does optimistic cookie-presence redirects. Avoid DB lookups there: it runs on every matched
+  request, prefetches included, and RSC requests look like page loads to it. One exception: on
+  `/admin/**` it reads the session once, because a status code (404 for customers) can only be set
+  before streaming starts.
+  docs: app/guides/authentication.md#optimistic-checks-with-proxy-optional,
+  app/api-reference/file-conventions/loading.md#status-codes, file-conventions/proxy.md (RSC requests)
 - Re-verify session and role inside **every** Server Action and Route Handler.
   docs: app/guides/authentication.md#server-actions, app/guides/data-security.md
 - Personalized navigations stay instant if `stale` >= 30 s; links to `/account/orders/[id]` need

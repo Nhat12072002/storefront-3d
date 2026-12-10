@@ -57,11 +57,16 @@ export const routes = {
   adminNewsletter: () => "/admin/newsletter",
   /** CSV of the subscriber list (a route handler); takes the list's search and filter params. */
   adminNewsletterExport: () => "/admin/newsletter/export",
+  adminSettings: () => "/admin/settings",
+  adminAppearance: () => "/admin/settings/appearance",
+  adminSeasons: () => "/admin/settings/seasons",
 
   // API
   api: {
     searchSuggest: (query: string) => `/api/search/suggest?q=${encodeURIComponent(query)}`,
     adminUpload: () => "/api/admin/upload",
+    /** POST one rendered picture of a product (a route handler); the sheet saves the set afterwards. */
+    adminProductPictures: (productId: string) => `/api/admin/products/${productId}/pictures`,
     stripeWebhook: () => "/api/webhooks/stripe",
     health: () => "/api/health",
   },

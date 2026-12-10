@@ -7,13 +7,14 @@ import "server-only";
  *   Stripe Checkout when STRIPE_SECRET_KEY is set, the clearly labelled demo provider otherwise.
  * - `getPaymentProviderFor(kind)` returns the provider that handled an existing payment, because a
  *   refund or a void must go back to the provider that took the money.
- * - `parseStripeWebhook()` verifies and translates Stripe webhook events.
+ * - `parseStripeWebhook()` verifies and translates Stripe webhook events, and
+ *   `findStripeCheckoutSessionId()` matches a refunded PaymentIntent to its Checkout Session.
  */
 import type { PaymentModeDTO } from "@/types/order";
 
 import { demoPaymentProvider } from "./demo-provider";
-import { readStripeSecretKey } from "./stripe-client";
-import { createStripePaymentProvider } from "./stripe-provider";
+import { getStripeClient, readStripeSecretKey } from "./stripe-client";
+import { createStripePaymentProvider, findCheckoutSessionId } from "./stripe-provider";
 import type { PaymentProvider, PaymentProviderKind } from "./types";
 
 export type {
@@ -43,6 +44,17 @@ export function getPaymentProviderFor(kind: PaymentProviderKind): PaymentProvide
   if (kind === "DEMO") return demoPaymentProvider;
   const secretKey = readStripeSecretKey();
   return secretKey ? createStripePaymentProvider(secretKey) : null;
+}
+
+/**
+ * The Checkout Session (the payment's `providerRef`) behind a Stripe PaymentIntent, asked from Stripe.
+ * Throws while STRIPE_SECRET_KEY is missing, so a refund webhook is answered 500 and delivered again
+ * once the key is back, instead of being dropped.
+ */
+export async function findStripeCheckoutSessionId(paymentIntentId: string): Promise<string | null> {
+  const secretKey = readStripeSecretKey();
+  if (!secretKey) throw new Error("STRIPE_SECRET_KEY is not set, so a Stripe refund cannot be matched to its order.");
+  return findCheckoutSessionId(getStripeClient(secretKey), paymentIntentId);
 }
 
 /** Labels for the payment step of the checkout page. */

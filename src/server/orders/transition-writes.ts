@@ -2,6 +2,7 @@ import "server-only";
 
 import type { TransitionPlan } from "@/domain/orders";
 import type { Prisma } from "@/generated/prisma/client";
+import { compareLockOrder } from "@/server/db/dialect";
 
 /**
  * The database side of an order transition, run inside one interactive transaction. The rules (what
@@ -102,21 +103,22 @@ async function updatePayment(tx: Prisma.TransactionClient, { current, plan, paym
   });
 }
 
-/** Units go back on the shelf and the sale no longer counts towards best sellers. */
+/**
+ * Units go back on the shelf and the sale no longer counts towards best sellers. Rows are written in the
+ * order checkout takes them (inventory by variant id, then products by id; see writeOrder in
+ * src/server/checkout/order-transaction.ts), so a cancellation and a checkout never deadlock.
+ */
 async function restoreStock(tx: Prisma.TransactionClient, items: TransitionStateRow["items"]): Promise<void> {
-  for (const item of items) {
-    if (item.variantId) {
-      await tx.inventory.updateMany({
-        where: { variantId: item.variantId },
-        data: { quantity: { increment: item.quantity } },
-      });
-    }
-    if (item.productId) {
-      await tx.product.updateMany({
-        where: { id: item.productId, salesCount: { gte: item.quantity } },
-        data: { salesCount: { decrement: item.quantity } },
-      });
-    }
+  const shelved = items.flatMap(({ variantId, quantity }) => (variantId ? [{ variantId, quantity }] : []));
+  for (const { variantId, quantity } of shelved.sort((a, b) => compareLockOrder(a.variantId, b.variantId))) {
+    await tx.inventory.updateMany({ where: { variantId }, data: { quantity: { increment: quantity } } });
+  }
+  const sold = items.flatMap(({ productId, quantity }) => (productId ? [{ productId, quantity }] : []));
+  for (const { productId, quantity } of sold.sort((a, b) => compareLockOrder(a.productId, b.productId))) {
+    await tx.product.updateMany({
+      where: { id: productId, salesCount: { gte: quantity } },
+      data: { salesCount: { decrement: quantity } },
+    });
   }
 }
 

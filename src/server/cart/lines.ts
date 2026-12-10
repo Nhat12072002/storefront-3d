@@ -4,7 +4,7 @@ import { getEffectivePrice } from "@/domain/catalog/pricing";
 import { checkQuantity, describeQuantityProblem, reconcileLine, type ReconciledLine } from "@/domain/inventory";
 import type { PricingLine } from "@/domain/pricing";
 import { ProductStatus } from "@/generated/prisma/enums";
-import { productImagePath } from "@/lib/product-images";
+import { productImageView } from "@/lib/product-images";
 import type { CartLineDTO } from "@/types/cart";
 
 import type { CartLineRow, CartVariantRow } from "./cart-rows";
@@ -27,13 +27,18 @@ export function isVariantForSale(variant: Pick<CartVariantRow, "product">): bool
   return variant.product.status === ProductStatus.ACTIVE;
 }
 
+/** What pickVariantImage reads: the variant's colour and its product's images, in display order. */
+export interface VariantImageSource {
+  colorKey: string;
+  product: { images: readonly { url: string; colorKey: string | null }[] };
+}
+
 /** The cut-out of the variant's colour (its hero view first), else any image of the product. */
-export function pickVariantImage(variant: Pick<CartVariantRow, "colorKey" | "product">): string | null {
-  const { images, slug } = variant.product;
-  const heroUrl = productImagePath(slug, variant.colorKey, "hero");
+export function pickVariantImage(variant: VariantImageSource): string | null {
+  const { images } = variant.product;
   const ofColor = images.filter((image) => image.colorKey === variant.colorKey);
   const image =
-    ofColor.find((candidate) => candidate.url === heroUrl) ??
+    ofColor.find((candidate) => productImageView(candidate) === "hero") ??
     ofColor[0] ??
     images.find((candidate) => candidate.colorKey === null) ??
     images[0];

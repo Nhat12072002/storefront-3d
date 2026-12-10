@@ -1,5 +1,5 @@
 import { Container, Section } from "@/components/ui/layout";
-import { publicFileExists } from "@/lib/public-files";
+import { pictureExists } from "@/lib/public-files";
 import { getFeaturedCollections, listProducts } from "@/server/catalog";
 import type { CollectionDTO, ProductCardDTO } from "@/types/catalog";
 
@@ -15,7 +15,7 @@ const CANDIDATE_COUNT = 12;
 
 function toLineupProduct(product: ProductCardDTO): LineupProduct | null {
   const image = product.image;
-  if (!image || !publicFileExists(image.url)) return null;
+  if (!image || !pictureExists(image.url)) return null;
   return {
     slug: product.slug,
     name: product.name,
