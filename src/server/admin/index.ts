@@ -7,6 +7,26 @@ import "server-only";
  */
 export { getAdminNavCounts, ORDER_STATUSES_TO_FULFIL, type AdminNavCounts } from "./nav-counts";
 export {
+  BEST_SELLER_LIMIT,
+  dashboardWindows,
+  getBestSellers,
+  getDailyRevenue,
+  getDashboardSales,
+  getDashboardWorkWaiting,
+  getRecentOrders,
+  RECENT_ORDER_LIMIT,
+  SALE_STATUSES,
+  type BestSeller,
+  type DailyRevenuePoint,
+  type DashboardDailyRevenue,
+  type DashboardSales,
+  type DashboardWindow,
+  type DashboardWindows,
+  type DashboardWorkWaiting,
+  type RecentOrder,
+  type SalesFigures,
+} from "./dashboard";
+export {
   CUSTOMER_SHEET_LIMITS,
   getAdminCustomer,
   listAdminCustomers,
