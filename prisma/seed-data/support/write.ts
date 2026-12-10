@@ -44,6 +44,9 @@ async function wipe(tx: Tx): Promise<void> {
   await tx.passwordResetToken.deleteMany();
   await tx.address.deleteMany();
   await tx.user.deleteMany();
+  // No relations. Cleared so a re-seed also lifts limits hit before it: a PostgreSQL test database is
+  // re-seeded between runs rather than copied fresh, and a sign-in or tracking limit would carry over.
+  await tx.rateLimitBucket.deleteMany();
 }
 
 async function inBatches<Row>(rows: readonly Row[], insert: (batch: Row[]) => Promise<unknown>): Promise<void> {
