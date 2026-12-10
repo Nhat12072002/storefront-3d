@@ -7,6 +7,18 @@ import "server-only";
  */
 export { getAdminNavCounts, ORDER_STATUSES_TO_FULFIL, type AdminNavCounts } from "./nav-counts";
 export {
+  APPEARANCE_REVISION_LIMIT,
+  deleteAppearanceDraft,
+  getAdminAppearance,
+  getAppearancePreview,
+  restoreAppearanceRevision,
+  saveAppearance,
+  saveAppearanceDraft,
+  type AdminAppearance,
+  type AppearanceRevisionRow,
+  type SavedAppearance,
+} from "./appearance";
+export {
   countPendingReviews,
   listAdminReviews,
   setReviewStatus,
