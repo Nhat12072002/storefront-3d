@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-11
+
+PostgreSQL next to SQLite, rate limits shared by every server instance, pictures
+rendered in the admin, the store's appearance in Settings and seasonal effects
+for seven holidays, plus fixes for the races the PostgreSQL port turned up.
+
 ### Added
 
 - Admin: Settings, Appearance. The store's colours, type, shape, spacing, motion
@@ -160,6 +166,7 @@ render pipeline. No storefront pages yet.
   a headless render route and script, rendered product images and Open Graph cards.
 - Documentation: the README, code conventions, Next.js 16 notes and the catalogue plan.
 
-[Unreleased]: https://github.com/Nhat12072002/storefront-3d/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Nhat12072002/storefront-3d/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Nhat12072002/storefront-3d/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Nhat12072002/storefront-3d/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Nhat12072002/storefront-3d/releases/tag/v0.1.0
