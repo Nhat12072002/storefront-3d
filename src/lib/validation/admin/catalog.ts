@@ -14,7 +14,9 @@ import { defineAdminList } from "@/components/admin/kit/list-query";
 import { routes } from "@/config/routes";
 import { ProductStatus } from "@/generated/prisma/enums";
 import { parseMoneyInput } from "@/lib/money";
-import { PROCEDURAL_FAMILIES } from "@/lib/three/model-descriptor";
+import { SHA256_HEX_LENGTH } from "@/lib/product-images";
+import { PROCEDURAL_FAMILIES, type FamilyParams, type ProceduralFamily } from "@/lib/three/model-descriptor";
+import { readFamilyParams } from "@/lib/three/model-params";
 import { isValidSlug } from "@/lib/validation/listing";
 import { isValidEntityId } from "@/lib/validation/review";
 
@@ -74,6 +76,9 @@ export const CATALOG_LIMITS = {
   categoryDescription: 600,
   maxPosition: 999,
   imageUrl: 200,
+  /** A rendered set: every view of the default colour, two of each other, and the social card. */
+  maxPictures: 4 + 2 * 60 + 1,
+  pictureSlot: 120,
 } as const;
 export type CatalogLimits = typeof CATALOG_LIMITS;
 
@@ -286,6 +291,39 @@ const variantRowSchema = z
   });
 export type VariantRowInput = z.infer<typeof variantRowSchema>;
 
+const familySchema = z.enum(PROCEDURAL_FAMILIES, { error: "Choose the shape of its 3D model" });
+
+/** A family's shape params as a form posts them: one text per field ("params.cupShape" → "oval"). */
+const postedParamsSchema = z.record(z.string(), z.string());
+
+function isProceduralFamily(value: unknown): value is ProceduralFamily {
+  return typeof value === "string" && (PROCEDURAL_FAMILIES as readonly string[]).includes(value);
+}
+
+/** Puts a message under each param field the family does not accept ("params.cupShape"). */
+function checkParams(value: { family?: unknown; params?: unknown }, context: z.core.$RefinementCtx): void {
+  // Runs even when another field failed: only check what parsed.
+  if (!isProceduralFamily(value.family) || typeof value.params !== "object" || value.params === null) return;
+  const result = readFamilyParams(value.family, value.params as Record<string, string>);
+  if (result.ok) return;
+  for (const [name, message] of Object.entries(result.errors)) {
+    context.addIssue({ code: "custom", path: ["params", name], message });
+  }
+}
+
+/** The posted params as the family's typed params; only reached once checkParams found nothing. */
+function typedParams(family: ProceduralFamily, posted: Record<string, string>): FamilyParams[ProceduralFamily] {
+  const result = readFamilyParams(family, posted);
+  if (!result.ok) throw new Error("Params were checked before they were read");
+  return result.params;
+}
+
+/** The 3D model a form chose: its family and that family's shape params. */
+export interface ModelChoice {
+  family: ProceduralFamily;
+  params: FamilyParams[ProceduralFamily];
+}
+
 const PUBLISH_REQUIREMENTS = [
   ["tagline", "Write a tagline before publishing"],
   ["description", "Write the description before publishing"],
@@ -324,9 +362,13 @@ export const productSheetSchema = z
     variants: z.array(variantRowSchema).max(CATALOG_LIMITS.maxVariants),
     seoTitle: optionalText(CATALOG_LIMITS.seoTitle),
     seoDescription: optionalText(CATALOG_LIMITS.seoDescription),
+    /** Absent for a product drawn from a model file, which the sheet does not edit. */
+    family: familySchema.optional(),
+    params: postedParamsSchema,
   })
   .superRefine((sheet, context) => {
     // Every check runs even when a field above failed, so all problems show at once: guard the types.
+    checkParams(sheet, context);
     if (sheet.status === ProductStatus.ACTIVE) {
       for (const [field, message] of PUBLISH_REQUIREMENTS) {
         if (sheet[field] === "") context.addIssue({ code: "custom", path: [field], message });
@@ -349,23 +391,32 @@ export const productSheetSchema = z
       }
       seenSkus.add(variant.sku);
     });
-  });
+  })
+  .transform(({ family, params, ...sheet }) => ({
+    ...sheet,
+    model: family ? ({ family, params: typedParams(family, params) } satisfies ModelChoice) : null,
+  }));
 export type ProductSheetInput = z.infer<typeof productSheetSchema>;
 
-const familySchema = z.enum(PROCEDURAL_FAMILIES, { error: "Choose the shape of its 3D model" });
-
 /** A new product: what it needs to exist as a draft with one variant and a 3D model. */
-export const productCreateSchema = z.object({
-  name: requiredText(CATALOG_LIMITS.name, "Enter the product name"),
-  slug: slugSchema,
-  brandId: idSchema("Choose a brand"),
-  categoryId: idSchema("Choose a category"),
-  family: familySchema,
-  basePrice: requiredMoney("Enter the price"),
-  colorKey: colorKeySchema,
-  sku: skuSchema,
-  stock: stockSchema,
-});
+export const productCreateSchema = z
+  .object({
+    name: requiredText(CATALOG_LIMITS.name, "Enter the product name"),
+    slug: slugSchema,
+    brandId: idSchema("Choose a brand"),
+    categoryId: idSchema("Choose a category"),
+    family: familySchema,
+    params: postedParamsSchema,
+    basePrice: requiredMoney("Enter the price"),
+    colorKey: colorKeySchema,
+    sku: skuSchema,
+    stock: stockSchema,
+  })
+  .superRefine(checkParams)
+  .transform(({ family, params, ...input }) => ({
+    ...input,
+    model: { family, params: typedParams(family, params) } satisfies ModelChoice,
+  }));
 export type ProductCreateInput = z.infer<typeof productCreateSchema>;
 
 /** A variant added to an existing product. Its colour comes from the catalogue's colours. */
@@ -399,3 +450,22 @@ export const categorySchema = z.object({
 export type CategoryInput = z.infer<typeof categorySchema>;
 
 export const recordIdSchema = idSchema("Reload the page and try again");
+
+const sha256Schema = z
+  .string()
+  .regex(new RegExp(`^[0-9a-f]{${SHA256_HEX_LENGTH}}$`), "Render the pictures again");
+/** A slot id: a colour key and a view ("graphite-hero"), or "social". */
+const pictureSlotSchema = z.string().max(CATALOG_LIMITS.pictureSlot).refine(isValidSlug, "Render the pictures again");
+
+/**
+ * A rendered set of pictures to save: the fingerprint of the product it was drawn from and, per
+ * slot, the hash of the uploaded file. The service checks both against the product as it is.
+ */
+export const picturesSaveSchema = z.object({
+  fingerprint: sha256Schema,
+  pictures: z
+    .array(z.object({ slot: pictureSlotSchema, sha256: sha256Schema }))
+    .min(1, "Render the pictures again")
+    .max(CATALOG_LIMITS.maxPictures),
+});
+export type PicturesSaveInput = z.infer<typeof picturesSaveSchema>;

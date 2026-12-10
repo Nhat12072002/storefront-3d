@@ -87,6 +87,7 @@ export const productDetailSelect = {
   tags: true,
   seoTitle: true,
   seoDescription: true,
+  socialImageUrl: true,
   updatedAt: true,
   collections: {
     orderBy: { collection: { position: "asc" } },

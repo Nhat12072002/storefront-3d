@@ -62,6 +62,8 @@ export const routes = {
   api: {
     searchSuggest: (query: string) => `/api/search/suggest?q=${encodeURIComponent(query)}`,
     adminUpload: () => "/api/admin/upload",
+    /** POST one rendered picture of a product (a route handler); the sheet saves the set afterwards. */
+    adminProductPictures: (productId: string) => `/api/admin/products/${productId}/pictures`,
     stripeWebhook: () => "/api/webhooks/stripe",
     health: () => "/api/health",
   },

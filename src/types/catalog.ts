@@ -139,6 +139,8 @@ export interface ProductDetailDTO extends ProductCardDTO {
   highlights: string[];
   faqs: ProductFaq[];
   images: ProductImageDTO[];
+  /** Opaque 1200×630 card for Open Graph and JSON-LD; null before one is rendered. */
+  socialImageUrl: string | null;
   variants: VariantDTO[];
   /** null when the product has no 3D representation → UI shows the image gallery only. */
   model3d: ModelDescriptor | null;

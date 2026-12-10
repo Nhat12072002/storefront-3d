@@ -6,19 +6,26 @@ import { getEffectivePrice } from "@/domain/catalog/pricing";
 import type { Prisma } from "@/generated/prisma/client";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { productImageAlt, productImageView, productSocialImagePath } from "@/lib/product-images";
+import { publicFileExists } from "@/lib/public-files";
 import {
   parseModelDescriptor,
   PROCEDURAL_FAMILIES,
   type ModelDescriptor,
   type ProceduralFamily,
 } from "@/lib/three/model-descriptor";
+import { FAMILY_PARAM_FIELDS } from "@/lib/three/model-params";
 import { isValidEntityId } from "@/lib/validation/review";
 import { parseFaqs, parseHighlights, parseSpecs, splitTags } from "@/server/catalog/json-columns";
 
+import { buildPicturePlan, type PicturePlan } from "./picture-plan";
 import { FAMILY_LABELS, isStoreVisible, productStockLevel, variantStockLevel } from "./shared";
 import type {
   AdminModelSummary,
+  AdminPictures,
+  AdminPictureSlot,
   AdminProductFormOptions,
+  AdminProductImage,
   AdminProductSheet,
   AdminStockLevel,
   AdminVariantRow,
@@ -48,6 +55,8 @@ const sheetSelect = {
   model3d: true,
   seoTitle: true,
   seoDescription: true,
+  socialImageUrl: true,
+  picturesFingerprint: true,
   publishedAt: true,
   createdAt: true,
   updatedAt: true,
@@ -118,9 +127,45 @@ function summarizeModel(descriptor: ModelDescriptor | null): AdminModelSummary |
     kind: "procedural",
     family: descriptor.family,
     familyLabel: isProceduralFamily(descriptor.family) ? FAMILY_LABELS[descriptor.family] : descriptor.family,
-    params: Object.entries(params).map(([name, value]) => ({ name, value })),
+    params: { ...params },
     colorways: Object.entries(descriptor.colorways).map(([key, colorway]) => ({ key, hex: colorway.body })),
   };
+}
+
+/** The social card the store uses now: the one rendered in the admin, else the asset pipeline's file. */
+function currentSocialImage(row: SheetRow): string | null {
+  if (row.socialImageUrl) return row.socialImageUrl;
+  const seeded = productSocialImagePath(row.slug);
+  return publicFileExists(seeded) ? seeded : null;
+}
+
+function currentUrlOf(slot: PicturePlan["slots"][number], images: readonly AdminProductImage[], socialUrl: string | null): string | null {
+  if (slot.kind === "social") return socialUrl;
+  return images.find((image) => image.colorKey === slot.colorKey && productImageView(image) === slot.view)?.url ?? null;
+}
+
+/** The plan of the product's pictures, each slot with the picture it has now, and where the set stands. */
+function describePictures(row: SheetRow): AdminPictures {
+  const plan = buildPicturePlan(row);
+  if (!plan) return { state: "unavailable", fingerprint: null, slots: [], missingColorNames: [] };
+  const colorNames = new Map(row.variants.map((variant) => [variant.colorKey, variant.colorName]));
+  const socialUrl = currentSocialImage(row);
+  const slots = plan.slots.map((slot): AdminPictureSlot => {
+    const colorName = colorNames.get(slot.colorKey) ?? slot.colorKey;
+    return {
+      ...slot,
+      colorName,
+      alt: slot.kind === "social" ? `${row.name}, social card` : productImageAlt(row.name, colorName, slot.view),
+      currentUrl: currentUrlOf(slot, row.images, socialUrl),
+    };
+  });
+  const cutouts = slots.filter((slot) => slot.kind === "cutout");
+  const missingColorNames = [...new Set(cutouts.filter((slot) => slot.currentUrl === null).map((slot) => slot.colorName))];
+  const hasAny = cutouts.some((slot) => slot.currentUrl !== null);
+  const isStale = row.picturesFingerprint !== null && row.picturesFingerprint !== plan.fingerprint;
+  const isComplete = slots.every((slot) => slot.currentUrl !== null);
+  const state = !hasAny ? "none" : isStale ? "stale" : isComplete ? "current" : "incomplete";
+  return { state, fingerprint: plan.fingerprint, slots, missingColorNames };
 }
 
 function toSheet(row: SheetRow): AdminProductSheet {
@@ -153,6 +198,7 @@ function toSheet(row: SheetRow): AdminProductSheet {
     variants,
     images: row.images,
     model: summarizeModel(parseModelDescriptor(row.model3d)),
+    pictures: describePictures(row),
     isVisible: isStoreVisible({ status: row.status, variantCount: variants.length }),
     publishedAt: row.publishedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
@@ -229,6 +275,7 @@ export async function getAdminProductFormOptions(): Promise<AdminProductFormOpti
     })),
     colors: colors.map((color) => ({ key: color.colorKey, name: color.colorName, hex: color.colorHex })),
     families: PROCEDURAL_FAMILIES.map((family) => ({ value: family, label: FAMILY_LABELS[family] })),
+    familyParams: FAMILY_PARAM_FIELDS,
     familyByCategory: familiesByCategory(models),
   };
 }

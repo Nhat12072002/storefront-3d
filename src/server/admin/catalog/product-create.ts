@@ -8,12 +8,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { ProductStatus } from "@/generated/prisma/enums";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
-import {
-  modelDescriptorSchema,
-  parseModelDescriptor,
-  type ModelDescriptor,
-  type ProceduralFamily,
-} from "@/lib/three/model-descriptor";
+import { modelDescriptorSchema, parseModelDescriptor, type ModelDescriptor } from "@/lib/three/model-descriptor";
 import {
   DUPLICATE_PRODUCT_SLUG_MESSAGE,
   DUPLICATE_SKU_MESSAGE,
@@ -24,6 +19,8 @@ import { isValidEntityId } from "@/lib/validation/review";
 import { splitTags } from "@/server/catalog/json-columns";
 import { fail, ok, type ActionResult } from "@/types/action";
 
+import { newModel, starterColorway } from "./model-choice";
+import { buildPicturePlan, stampPicturesBefore } from "./picture-plan";
 import {
   isStoreVisible,
   isUniqueConstraintViolation,
@@ -34,12 +31,6 @@ import {
 } from "./shared";
 import type { AdminColorOption, CatalogWrite } from "./types";
 
-/**
- * The palette of a new product before anyone tunes it: the body in the variant's swatch (as every
- * seeded product has it), aluminium trim and graphite soft parts, colours the catalogue already uses.
- */
-const STARTER_ACCENT_HEX = "#a9acb0";
-const STARTER_SOFT_HEX = "#2e2e30";
 const VARIANT_NAME_SEPARATOR = " · ";
 
 const PRODUCT_MISSING_MESSAGE = "This product no longer exists.";
@@ -59,16 +50,6 @@ function variantName(color: AdminColorOption, options: { finish?: string | null;
   return [color.name, options.finish, options.size].filter(Boolean).join(VARIANT_NAME_SEPARATOR);
 }
 
-/** A family's default shape with one colourway, run through the schema so it carries every default. */
-function starterModel(family: ProceduralFamily, color: AdminColorOption): ModelDescriptor {
-  return modelDescriptorSchema.parse({
-    kind: "procedural",
-    family,
-    params: {},
-    colorways: { [color.key]: { body: color.hex, accent: STARTER_ACCENT_HEX, soft: STARTER_SOFT_HEX } },
-  });
-}
-
 /**
  * The model with a colourway for `color` added when it lacks one, so the 3D view draws the new
  * colour instead of falling back to the first. The new colourway takes the materials of the first one
@@ -78,7 +59,7 @@ function withColorway(model3d: Prisma.JsonValue, color: AdminColorOption): Model
   const descriptor = parseModelDescriptor(model3d);
   if (descriptor?.kind !== "procedural" || descriptor.colorways[color.key]) return null;
   const [template] = Object.values(descriptor.colorways);
-  const colorway = template ? { ...template, body: color.hex } : { body: color.hex, accent: STARTER_ACCENT_HEX, soft: STARTER_SOFT_HEX };
+  const colorway = template ? { ...template, body: color.hex } : starterColorway(color.hex);
   return modelDescriptorSchema.parse({ ...descriptor, colorways: { ...descriptor.colorways, [color.key]: colorway } });
 }
 
@@ -100,9 +81,9 @@ async function takenFieldErrors(slug: string | null, sku: string): Promise<Field
 
 /**
  * Create a product as a draft with what it needs to exist: name and slug, brand and category, the
- * base price, one variant with its stock, and a 3D model of the chosen family with its default
- * shape. A draft is never in the store, so nothing the store caches changes. The sheet fills in the
- * rest before it is published.
+ * base price, one variant with its stock, and a 3D model of the chosen family and shape. A draft is
+ * never in the store, so nothing the store caches changes. The sheet fills in the rest before it is
+ * published, and renders its pictures.
  */
 export async function createProduct(input: ProductCreateInput): Promise<ActionResult<{ productId: string }>> {
   await requireAdmin();
@@ -135,7 +116,7 @@ export async function createProduct(input: ProductCreateInput): Promise<ActionRe
         specs: [],
         highlights: [],
         faqs: [],
-        model3d: starterModel(input.family, color),
+        model3d: newModel(input.model, [color]),
         searchText: buildProductSearchText({
           name: input.name,
           brandName: brand.name,
@@ -165,15 +146,24 @@ export async function createProduct(input: ProductCreateInput): Promise<ActionRe
   }
 }
 
+const VARIANT_ORDER = [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }] satisfies
+  Prisma.ProductVariantOrderByWithRelationInput[];
+
 const addVariantSelect = {
   slug: true,
   name: true,
   status: true,
   tags: true,
   model3d: true,
+  dimensions: true,
+  picturesFingerprint: true,
   brand: { select: { name: true } },
   category: { select: { name: true } },
-  variants: { select: { colorKey: true, colorName: true, finish: true, size: true, position: true } },
+  variants: {
+    orderBy: VARIANT_ORDER,
+    select: { colorKey: true, colorName: true, finish: true, size: true, position: true, isDefault: true },
+  },
+  _count: { select: { images: true } },
 } satisfies Prisma.ProductSelect;
 
 type AddVariantProduct = Prisma.ProductGetPayload<{ select: typeof addVariantSelect }>;
@@ -189,7 +179,9 @@ function nextPosition(product: AddVariantProduct): number {
 /**
  * Add a variant in one of the catalogue's colours, with an optional finish and size, its own SKU,
  * an optional price of its own and its stock. A colour new to the product also gets a colourway in
- * its 3D model, and the search text learns the colour's name.
+ * its 3D model, and the search text learns the colour's name. Its pictures then lack that colour:
+ * the message says to render them again, and pictures without a fingerprint get the one they were
+ * drawn from (see stampPicturesBefore).
  */
 export async function addProductVariant(
   productId: string,
@@ -213,6 +205,15 @@ export async function addProductVariant(
 
   const colorNames = [...new Set([...product.variants.map((variant) => variant.colorName), color.name])];
   const model = withColorway(product.model3d, color);
+  const isDefault = product.variants.length === 0;
+  const picturesBefore = buildPicturePlan(product);
+  const picturesAfter = buildPicturePlan({
+    model3d: model ?? product.model3d,
+    dimensions: product.dimensions,
+    variants: [...product.variants, { colorKey: color.key, isDefault }],
+  });
+  const hasPictures = product._count.images > 0;
+  const stamp = stampPicturesBefore({ picturesFingerprint: product.picturesFingerprint, hasPictures }, picturesBefore, picturesAfter);
   try {
     await db.$transaction(async (tx) => {
       await tx.productVariant.create({
@@ -227,7 +228,7 @@ export async function addProductVariant(
           size: input.size,
           price: input.price,
           position: nextPosition(product),
-          isDefault: product.variants.length === 0,
+          isDefault,
           inventory: { create: { quantity: input.stock } },
         },
       });
@@ -235,6 +236,7 @@ export async function addProductVariant(
         where: { id: productId },
         data: {
           ...(model && { model3d: model }),
+          ...stamp,
           searchText: buildProductSearchText({
             name: product.name,
             brandName: product.brand.name,
@@ -256,5 +258,8 @@ export async function addProductVariant(
     wasVisible: isStoreVisible({ status: product.status, variantCount }),
     isVisible: isStoreVisible({ status: product.status, variantCount: variantCount + 1 }),
   });
-  return ok({ data: undefined, expiredTags }, `${variantName(color, input)} is added to ${product.name}.`);
+  const isNewColor = !product.variants.some((variant) => variant.colorKey === color.key);
+  const added = `${variantName(color, input)} is added to ${product.name}.`;
+  const message = isNewColor && hasPictures ? `${added} Render its pictures again to draw it in ${color.name}.` : added;
+  return ok({ data: undefined, expiredTags }, message);
 }
