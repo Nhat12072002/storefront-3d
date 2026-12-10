@@ -8,6 +8,12 @@ export const COOKIE_NAMES = {
   cart: "sotto_cart",
   /** Opaque guest/user wishlist token (httpOnly) matching Wishlist.token. */
   wishlist: "sotto_wishlist",
+  /**
+   * Set only for an administrator who previews a draft appearance on the store ("1"). It names no
+   * draft: the store looks the draft up by the signed-in administrator, so a copied cookie shows
+   * nothing to anyone else.
+   */
+  appearancePreview: "sotto_appearance_preview",
 } as const;
 
 const DAY_IN_SECONDS = 60 * 60 * 24;
@@ -31,6 +37,8 @@ export const COOKIE_MAX_AGE = {
    * back from a hosted payment page and reload the confirmation, short enough to expire.
    */
   orderConfirmation: DAY_IN_SECONDS,
+  /** A preview ends on its own after an hour, so a forgotten one never lingers. */
+  appearancePreview: 60 * 60,
 } as const;
 
 /** Base attributes for every first-party cookie the app sets. */

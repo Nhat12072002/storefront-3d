@@ -14,7 +14,7 @@ import {
 export const GROUND_BACKGROUND: Record<EditorialGround, string> = {
   stone: "bg-stone",
   surface: "bg-surface",
-  ink: "bg-ink",
+  ink: "bg-band",
   blueprint: "bg-blueprint",
 };
 
@@ -26,7 +26,7 @@ export const GROUND_BACKGROUND: Record<EditorialGround, string> = {
 export const BROKEN_IMAGE_COVER: Record<EditorialGround, string> = {
   stone: "after:absolute after:inset-0 after:bg-stone after:content-['']",
   surface: "after:absolute after:inset-0 after:bg-surface after:content-['']",
-  ink: "after:absolute after:inset-0 after:bg-ink after:content-['']",
+  ink: "after:absolute after:inset-0 after:bg-band after:content-['']",
   blueprint: "after:absolute after:inset-0 after:bg-blueprint after:content-['']",
 };
 

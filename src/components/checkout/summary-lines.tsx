@@ -14,7 +14,7 @@ function LineThumbnail({ line }: { line: CartLineDTO }) {
       {line.imageUrl ? (
         <Image src={line.imageUrl} alt="" fill sizes={THUMBNAIL_SIZES} className="object-contain p-1.5" />
       ) : null}
-      <span className="type-figure absolute -top-2 -right-2 inline-flex size-6 items-center justify-center rounded-full bg-ink text-label text-paper">
+      <span className="type-figure absolute -top-2 -right-2 inline-flex size-6 items-center justify-center rounded-full bg-band text-label text-paper">
         <span className="sr-only">Quantity </span>
         {line.quantity}
       </span>
