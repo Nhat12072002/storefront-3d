@@ -22,6 +22,7 @@ function countingDatabase(database: RateLimitDatabase): { database: RateLimitDat
   const buckets = database.rateLimitBucket;
   const wrapped = {
     findUnique: buckets.findUnique.bind(buckets),
+    findMany: buckets.findMany.bind(buckets),
     deleteMany: buckets.deleteMany.bind(buckets),
     create: async (args: Parameters<typeof buckets.create>[0]) => {
       try {
@@ -157,6 +158,28 @@ describe.skipIf(!hasSeededDatabase)("rate-limit stores", () => {
       expect(await store.hit(key, { limit: 1, windowMs: 1_000 }, now)).toEqual({ ok: true, retryAfterMs: 0 });
       const row = await db.rateLimitBucket.findUniqueOrThrow({ where: { key } });
       expect(row.hits).toEqual([now]);
+    });
+
+    it("keeps a row that a hit renewed while the sweep was reading it", async () => {
+      const key = freshKey("renewed");
+      const now = Date.now();
+      await db.rateLimitBucket.create({ data: { key, hits: [now - 5_000], expiresAt: new Date(now - 1_000) } });
+      const store = createDatabaseRateLimitStore({
+        rateLimitBucket: {
+          ...countingDatabase(db).database.rateLimitBucket,
+          // The sweep reads the expired row; a hit on another instance renews it before the delete runs.
+          findMany: async () => {
+            await db.rateLimitBucket.update({
+              where: { key },
+              data: { hits: [now], expiresAt: new Date(now + 60_000), version: { increment: 1 } },
+            });
+            return [{ key }];
+          },
+        },
+      } as unknown as RateLimitDatabase);
+
+      expect(await store.sweep(now)).toBe(0);
+      expect((await db.rateLimitBucket.findUniqueOrThrow({ where: { key } })).hits).toEqual([now]);
     });
 
     it("treats a damaged row as empty and repairs it", async () => {
