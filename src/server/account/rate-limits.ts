@@ -8,7 +8,7 @@ const MINUTE_MS = 60_000;
 /**
  * Attempt budgets of the account flows. Sign-in and the reset request are limited per client address
  * and per email address (a client can fake its address when the app is exposed directly, see
- * src/lib/rate-limit/index.ts). The per-email budgets apply to every address alike, registered or not, so
+ * src/lib/rate-limit/client-ip.ts). The per-email budgets apply to every address alike, registered or not, so
  * hitting one reveals nothing about an account. They fail closed: when the limiter's database fails, the
  * attempt fails too.
  */

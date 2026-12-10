@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 
 import { db } from "@/lib/db";
 
+import { readClientIpConfig, resolveClientIp } from "./client-ip";
 import { createDatabaseRateLimitStore } from "./database-store";
 import { createMemoryRateLimitStore } from "./memory-store";
 import type { RateLimitOptions, RateLimitResult, RateLimitStore } from "./sliding-window";
@@ -102,20 +103,7 @@ export async function rateLimit(key: string, options: RateLimitCall): Promise<Ra
   }
 }
 
-/** Longest textual form of an IP address (an IPv4-mapped IPv6 address). */
-const MAX_IP_LENGTH = 45;
-const UNKNOWN_CLIENT_IP = "unknown";
-
-/**
- * Best-effort client address for rate-limit keys: the first entry of `X-Forwarded-For`, then `X-Real-IP`,
- * then "unknown". Both headers are only trustworthy behind a reverse proxy that overwrites them; when the
- * app is exposed directly a client can send its own value and dodge per-IP limits, which is why sign-in is
- * also limited per email address.
- */
+/** The calling client's address for rate-limit keys; see ./client-ip.ts for which header is trusted. */
 export async function getClientIp(): Promise<string> {
-  const requestHeaders = await headers();
-  const forwardedFor = requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim();
-  const candidate = forwardedFor || requestHeaders.get("x-real-ip")?.trim();
-  if (!candidate) return UNKNOWN_CLIENT_IP;
-  return candidate.slice(0, MAX_IP_LENGTH).toLowerCase();
+  return resolveClientIp(await headers(), readClientIpConfig(process.env));
 }
