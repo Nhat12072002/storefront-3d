@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Admin: Settings, Appearance. The store's colours, type, shape, spacing, motion
+  and live 3D light can be set from six templates down to single tokens. An
+  unsaved look can be previewed on the store, seen only by the administrator. A
+  save is refused while a colour pair is below WCAG AA, the last 20 saves can be
+  restored, and an appearance can be exported and imported as a JSON file.
+- An appearance can reduce motion for every visitor, whatever their own settings.
 - PostgreSQL next to SQLite: the scheme of `DATABASE_URL` picks the database. The
   PostgreSQL schema and migrations are generated from the SQLite schema
   (`npm run db:schema:postgres`), and every test suite runs on both
@@ -31,11 +37,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `npm run dev` clears the development cache when it was built on another branch.
 - Admin searches match in any case, and daily revenue is summed the same way, on
   both databases.
+- The live 3D stage takes its light and contact shadow from the appearance, so a
+  product stays well lit on a dark or a white page. Rendered stills keep the
+  reference light, so product pictures look the same under every template.
+- The admin keeps the shipped design whatever the store's appearance.
 
 ### Fixed
 
 - Admin pages answer a signed-in customer with a real 404 and the not-found title,
   instead of HTTP 200 with the admin title.
+- On screens from 1024 to 1279 px wide, the home hero's picture and its callouts
+  no longer run into the headline.
 - Two "add to cart" clicks of the same item at the same moment both count.
 - A late payment's refund is no longer undone when Stripe delivers the payment
   twice at once.
