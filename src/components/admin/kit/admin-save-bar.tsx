@@ -29,6 +29,13 @@ export interface AdminSaveBarProps {
   savedMarker?: unknown;
   /** Told each time the form turns dirty or clean, for parts of the page that wait on a save. */
   onDirtyChange?: (isDirty: boolean) => void;
+  /**
+   * Save without a form: the button presses this instead of submitting, so Enter in a field never
+   * saves (an editor whose fields apply as they change). Pass `status` too: there is no form to watch.
+   */
+  onSave?: () => void;
+  /** Buttons before Save, such as a preview: secondary or ghost, `size="sm"`. */
+  extraActions?: ReactNode;
   className?: string;
 }
 
@@ -45,6 +52,8 @@ export function AdminSaveBar({
   status,
   savedMarker,
   onDirtyChange,
+  onSave,
+  extraActions,
   className,
 }: AdminSaveBarProps) {
   const barRef = useRef<HTMLDivElement>(null);
@@ -121,7 +130,14 @@ export function AdminSaveBar({
             {cancelLabel}
           </ButtonLink>
         ) : null}
-        <Button type="submit" size="sm" isLoading={isPending} isMagnetic={false}>
+        {extraActions}
+        <Button
+          type={onSave ? "button" : "submit"}
+          onClick={onSave}
+          size="sm"
+          isLoading={isPending}
+          isMagnetic={false}
+        >
           {saveLabel}
         </Button>
       </div>

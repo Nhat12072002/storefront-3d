@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 
+import { AppearancePreview } from "@/components/appearance/appearance-preview";
 import { CartHydrator, WishlistHydrator } from "@/components/commerce";
 import { AccountLink, AccountLinkFallback, AdminMenuLink } from "@/components/layout/account-link";
 import { AnnouncementBar } from "@/components/layout/announcement-bar";
@@ -15,7 +16,8 @@ import { MainLandmark } from "@/components/ui/skip-link";
 /**
  * The storefront shell: announcement bar, sticky header with the mega menu, the page, the footer, and
  * the overlays (cart drawer, search, mobile menu). Navigation data is a cached catalog read, so the
- * shell stays static; the session, cart and wishlist stream in under <Suspense>.
+ * shell stays static; the session, cart and wishlist stream in under <Suspense>, and so does an
+ * administrator's draft appearance while they preview it (AppearancePreview).
  *
  * The shell owns the one <main id="main"> (MainLandmark) and every page renders inside it. Pages,
  * the account layout, error.tsx and not-found.tsx never add their own: Next keeps pages the visitor
@@ -56,6 +58,9 @@ export default async function StoreLayout({ children }: LayoutProps<"/">) {
       </Suspense>
       <Suspense fallback={null}>
         <RouteChangeEffects />
+      </Suspense>
+      <Suspense fallback={null}>
+        <AppearancePreview />
       </Suspense>
     </>
   );

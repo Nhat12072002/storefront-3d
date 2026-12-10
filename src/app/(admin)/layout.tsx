@@ -1,7 +1,9 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 
+import { AdminArea, ADMIN_AREA_SCRIPT } from "@/components/admin/shell/admin-area";
 import { AdminShell, AdminShellFallback } from "@/components/admin/shell/admin-shell";
+import { DEFAULT_APPEARANCE } from "@/domain/appearance";
 import { MainLandmark } from "@/components/ui/skip-link";
 import { STORE } from "@/config/store";
 
@@ -10,17 +12,26 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+/** The admin keeps the shipped design (AdminArea), browser chrome included. */
+export const viewport: Viewport = {
+  themeColor: DEFAULT_APPEARANCE.colors.stone,
+  colorScheme: DEFAULT_APPEARANCE.mode,
+};
+
 /**
  * The admin's own shell, under the root layout (fonts, skip link, toasts) and without the store's
  * header, footer, cart or overlays. From lg the navigation column sits beside the page; below lg a
  * top bar opens it in a drawer. The navigation is gated: it renders only once `requireAdmin()` has
  * passed (AdminShell, under <Suspense>), so the static shell holds nothing but the wordmark and the
  * page's own static parts. This layout renders the document's one <main>; pages never add another.
- * Every page and action still checks the admin itself.
+ * Every page and action still checks the admin itself. The admin never takes the store's saved
+ * appearance (AdminArea says why).
  */
 export default function AdminLayout({ children }: LayoutProps<"/">) {
   return (
     <div className="flex-1 lg:grid lg:grid-cols-[16.5rem_minmax(0,1fr)]">
+      <script dangerouslySetInnerHTML={{ __html: ADMIN_AREA_SCRIPT }} />
+      <AdminArea />
       <Suspense fallback={<AdminShellFallback />}>
         <AdminShell />
       </Suspense>

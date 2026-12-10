@@ -110,7 +110,10 @@ export function HeroFigure({ colorways, activeKey, initialKey, model, dimensions
         />
       ) : null}
 
-      <div className="absolute inset-0 hidden md:block">
+      {/* From lg to xl the picture overlaps the headline's column and reaches the page's edge: the
+          callouts would run into the headline or off the screen (sooner with a wide display or
+          mono face from the appearance), so they wait for xl. */}
+      <div className="absolute inset-0 hidden md:block lg:max-xl:hidden">
         {CALLOUTS.map((callout, index) => (
           <div
             key={callout.label}

@@ -1,29 +1,15 @@
 import type { Metadata, Viewport } from "next";
-import { Reddit_Mono, Reddit_Sans } from "next/font/google";
 
+import { AppearanceStyle } from "@/components/appearance/appearance-style";
 import { AppProviders } from "@/components/providers/app-providers";
 import { INTRO_SCRIPT } from "@/components/providers/intro-script";
 import { SkipLink } from "@/components/ui/skip-link";
 import { SITE_URL, STORE } from "@/config/store";
-import { cn } from "@/lib/utils";
+import { appearanceAttributes } from "@/domain/appearance";
+import { FONT_VARIABLE_CLASSES } from "@/lib/fonts";
+import { getStoreAppearance } from "@/server/appearance";
 
 import "./globals.css";
-
-/** Variable fonts (200–900): one file per family carries every weight the type scale uses. */
-const redditSans = Reddit_Sans({
-  variable: "--font-reddit-sans",
-  subsets: ["latin"],
-  display: "swap",
-});
-
-const redditMono = Reddit_Mono({
-  variable: "--font-reddit-mono",
-  subsets: ["latin"],
-  display: "swap",
-});
-
-/** The stone ground (--color-stone): mobile browser chrome blends into the page. */
-const THEME_COLOR = "#dfdedb";
 
 /** Open Graph wants an underscore locale; STORE.locale is a BCP 47 tag. */
 const OPEN_GRAPH_LOCALE = STORE.locale.replace("-", "_");
@@ -43,29 +29,39 @@ export const metadata: Metadata = {
   },
 };
 
-export const viewport: Viewport = {
-  themeColor: THEME_COLOR,
-  colorScheme: "light",
-};
+/**
+ * The page ground of the saved appearance: mobile browser chrome blends into the page. A cached
+ * read, so the viewport is part of the static shell (the admin layout sets its own).
+ */
+export async function generateViewport(): Promise<Viewport> {
+  const appearance = await getStoreAppearance();
+  return { themeColor: appearance.colors.stone, colorScheme: appearance.mode };
+}
 
 /**
- * Root document. It owns the fonts, the design tokens (globals.css), the skip link and the
- * app-wide providers. The header and footer belong to the (store) layout, not here, and so does the
- * skip link's target: each route group's layout renders the one <main> (MainLandmark) around its
- * pages, and the root not-found.tsx renders its own for unknown URLs.
+ * Root document. It owns the fonts, the design tokens (globals.css) and the saved appearance that
+ * replaces them, the skip link and the app-wide providers. The appearance is a cached read (tagged,
+ * expired when the admin saves), so every page keeps its static shell. The header and footer
+ * belong to the (store) layout, not here, and so does the skip link's target: each route group's
+ * layout renders the one <main> (MainLandmark) around its pages, and the root not-found.tsx renders
+ * its own for unknown URLs.
  *
  * `suppressHydrationWarning` on <html>: the intro script in <head> sets and later removes
- * `data-intro` before React hydrates, and Lenis adds its classes after.
+ * `data-intro` before React hydrates, the admin layout's script sets `data-area`, and Lenis adds
+ * its classes after.
  */
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  const appearance = await getStoreAppearance();
   return (
     <html
       lang="en"
       data-scroll-behavior="smooth"
-      className={cn(redditSans.variable, redditMono.variable)}
+      className={FONT_VARIABLE_CLASSES}
+      {...appearanceAttributes(appearance)}
       suppressHydrationWarning
     >
       <head>
+        <AppearanceStyle appearance={appearance} />
         <script dangerouslySetInnerHTML={{ __html: INTRO_SCRIPT }} />
       </head>
       <body className="flex min-h-dvh flex-col">

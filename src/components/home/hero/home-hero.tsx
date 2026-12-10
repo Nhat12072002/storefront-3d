@@ -99,7 +99,10 @@ export async function HomeHero() {
             <RatingStars value={product.ratingAverage} count={product.ratingCount} />
           </div>
         </div>
-        <div className="col-span-4 mt-10 md:col-span-6 md:col-start-2 lg:col-span-7 lg:col-start-6 lg:row-start-1 lg:mt-0">
+        {/* The picture overlaps the headline's last column from xl. Below it the column is too
+            narrow to share: the size line and the colourways under the picture would run into the
+            links, sooner with a wider face from the appearance. */}
+        <div className="col-span-4 mt-10 md:col-span-6 md:col-start-2 lg:col-span-6 lg:col-start-7 lg:row-start-1 lg:mt-0 xl:col-span-7 xl:col-start-6">
           <HeroProduct colorways={colorways} initialKey={initialKey} dimensions={product.dimensions} model={product.model3d} />
         </div>
         <div className="col-span-4 mt-12 md:col-span-8 lg:col-span-12">
