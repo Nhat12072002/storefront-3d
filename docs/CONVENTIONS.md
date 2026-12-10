@@ -187,7 +187,10 @@ requireAdmin(): Promise<SessionUser>            // signed out → sign-in; signe
 
 - Protect `/account/**` and `/admin/**` in the **page or leaf component** (`await requireUser()` /
   `await requireAdmin()`), not only in a layout, and again inside every action and Route Handler.
-- `src/proxy.ts` does an optimistic cookie-presence redirect only. No database access there.
+- `src/proxy.ts` redirects a visitor without a session cookie to sign in. On `/admin/**` only it also
+  makes one indexed session read (`readProxySession`), so a customer gets a real 404 and a dead session
+  is sent to sign in: the pages check inside `<Suspense>`, after the 200 has gone out. Nothing else
+  touches the database there, and the proxy is never the protection.
 - Passwords: bcrypt hash, never logged, never returned. Sessions: random token in an httpOnly cookie,
   SHA-256 hash in the database. Cookie names and options live in `src/lib/cookies.ts`.
 - Do not reveal whether an email is registered (sign-in errors, password reset).
