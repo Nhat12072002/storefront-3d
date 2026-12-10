@@ -6,8 +6,8 @@ import { handleStripePaymentEvent } from "@/server/checkout";
 
 /**
  * Stripe webhook (`routes.api.stripeWebhook()`). Subscribe the endpoint to checkout.session.completed,
- * checkout.session.async_payment_succeeded, checkout.session.async_payment_failed and
- * checkout.session.expired, and put its signing secret in STRIPE_WEBHOOK_SECRET.
+ * checkout.session.async_payment_succeeded, checkout.session.async_payment_failed,
+ * checkout.session.expired and charge.refunded, and put its signing secret in STRIPE_WEBHOOK_SECRET.
  *
  * Answers: 200 once the event is applied (or deliberately ignored), 400 for a payload that is not a
  * genuine Stripe event, 503 while webhooks are not configured, 500 on an unexpected failure so Stripe

@@ -4,8 +4,13 @@ import { io } from "next/cache";
 
 import { OrderStatus, PaymentStatus } from "@/generated/prisma/enums";
 import { db } from "@/lib/db";
-import { getPaymentProviderFor, STRIPE_PAYMENT_METHOD, type StripePaymentEvent } from "@/lib/payments";
-import { applyOrderTransition } from "@/server/orders";
+import {
+  findStripeCheckoutSessionId,
+  getPaymentProviderFor,
+  STRIPE_PAYMENT_METHOD,
+  type StripePaymentEvent,
+} from "@/lib/payments";
+import { applyOrderTransition, recordProviderRefund } from "@/server/orders";
 
 import { clearPurchasedLines } from "./cart-cleanup";
 import { sendOrderConfirmation } from "./confirmation-email";
@@ -19,7 +24,8 @@ export interface PaymentEventOutcome {
   restockedProductSlugs: string[];
 }
 
-type SessionEvent = Exclude<StripePaymentEvent, { kind: "ignored" }>;
+type SessionEvent = Exclude<StripePaymentEvent, { kind: "ignored" | "refunded" }>;
+type RefundEvent = Extract<StripePaymentEvent, { kind: "refunded" }>;
 
 const NOTHING_CHANGED: PaymentEventOutcome = { orderNumber: null, changed: false, restockedProductSlugs: [] };
 
@@ -85,15 +91,38 @@ async function recordUnpaid(event: SessionEvent, order: { id: string; number: st
 }
 
 /**
- * Apply a verified Stripe Checkout event to its order (called by the webhook route).
+ * A full refund reported by Stripe. Stripe names the PaymentIntent; the store keeps the Checkout Session
+ * id, so Stripe is asked which session created it (the order id in the metadata only cross-checks).
+ */
+async function recordRefund(event: RefundEvent): Promise<PaymentEventOutcome> {
+  const sessionId = await findStripeCheckoutSessionId(event.paymentIntentId);
+  const payment = sessionId
+    ? await db.payment.findUnique({
+        where: { providerRef: sessionId },
+        select: { id: true, order: { select: { id: true, number: true } } },
+      })
+    : null;
+  if (!payment || (event.orderId !== null && event.orderId !== payment.order.id)) {
+    console.warn("[checkout] A Stripe refund names a payment this store does not know.", { kind: event.kind });
+    return NOTHING_CHANGED;
+  }
+  const changed = await recordProviderRefund({ orderId: payment.order.id, paymentId: payment.id });
+  return { orderNumber: payment.order.number, changed, restockedProductSlugs: [] };
+}
+
+/**
+ * Apply a verified Stripe event to its order (called by the webhook route).
  * - paid: the order becomes PAID, its lines leave the cart, the confirmation email goes out.
  * - failed / expired: an order still awaiting payment is cancelled, which restocks it.
+ * - refunded (in full, by this store or in the Stripe dashboard): the payment is recorded as refunded,
+ *   once. This is what records a refund whose order change could not be written at the time.
  * - processing (a delayed payment method) and unrelated events change nothing.
  * Repeated deliveries are harmless. Throws on unexpected failures so Stripe retries.
  */
 export async function handleStripePaymentEvent(event: StripePaymentEvent): Promise<PaymentEventOutcome> {
   if (event.kind === "ignored" || event.kind === "processing") return NOTHING_CHANGED;
   await io();
+  if (event.kind === "refunded") return recordRefund(event);
   const payment = await findSessionOrder(event);
   if (!payment) {
     console.warn("[checkout] A Stripe event names a Checkout Session this store does not know.", { kind: event.kind });

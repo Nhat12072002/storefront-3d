@@ -94,6 +94,8 @@ const MOVED_MONEY_EVENTS: Readonly<Record<ProviderEffect, string>> = {
   refund: "Payment refunded. The order itself was not changed.",
   void: "Payment stopped. The order itself was not changed.",
 };
+/** The timeline line for a full refund the provider reported by webhook (from this store or its dashboard). */
+const PROVIDER_REFUND_EVENT = "Payment refunded in full.";
 const MOVED_MONEY_OPENINGS: Readonly<Record<ProviderEffect, string>> = {
   refund: "The payment was refunded",
   void: "The payment was stopped",
@@ -146,30 +148,59 @@ async function moveMoney(effect: PaymentEffect, current: TransitionStateRow): Pr
   return { ok: true, moved: provider.kind === PaymentProvider.DEMO ? null : { effect, paymentId: payment.id } };
 }
 
+interface PaymentMove {
+  effect: ProviderEffect;
+  orderId: string;
+  paymentId: string;
+  actorId: string | null;
+  /** The timeline line, which the customer sees too. */
+  message: string;
+}
+
+/**
+ * Give the payment its new status and the timeline its line, once: false when the payment already
+ * shows that status. The order's own statuses stay as they are.
+ */
+function recordPaymentMove(move: PaymentMove): Promise<boolean> {
+  const status = MOVED_PAYMENT_STATUS[move.effect];
+  return db.$transaction(async (tx) => {
+    const updated = await tx.payment.updateMany({ where: { id: move.paymentId, status: { not: status } }, data: { status } });
+    if (updated.count === 0) return false;
+    await tx.orderEvent.create({
+      data: { orderId: move.orderId, actorId: move.actorId, type: PAYMENT_EVENT_TYPE, message: move.message },
+    });
+    return true;
+  }, TRANSACTION_OPTIONS);
+}
+
 /**
  * Record money the provider moved for a change that was then not made: the payment's new status and
  * a line on the timeline. False when the payment already shows it, because the request that won
  * moved the same money (providers take each refund or void once) and recorded it.
  */
 async function recordMovedMoney(run: TransitionRun, moved: MovedMoney): Promise<boolean> {
-  const status = MOVED_PAYMENT_STATUS[moved.effect];
   const { orderId, actorId = null } = run.request;
+  const message = MOVED_MONEY_EVENTS[moved.effect];
   try {
-    return await db.$transaction(async (tx) => {
-      const updated = await tx.payment.updateMany({
-        where: { id: moved.paymentId, status: { not: status } },
-        data: { status },
-      });
-      if (updated.count === 0) return false;
-      await tx.orderEvent.create({
-        data: { orderId, actorId, type: PAYMENT_EVENT_TYPE, message: MOVED_MONEY_EVENTS[moved.effect] },
-      });
-      return true;
-    }, TRANSACTION_OPTIONS);
+    return await recordPaymentMove({ effect: moved.effect, orderId, paymentId: moved.paymentId, actorId, message });
   } catch (error) {
-    console.error("[orders] Money moved through the provider but could not be recorded.", { orderId, moved, error });
+    // Not lost: Stripe keeps delivering charge.refunded (and checkout.session.expired for a void) until
+    // the webhook has recorded it (see recordProviderRefund).
+    console.error("[orders] Money moved through the provider but could not be recorded yet.", { orderId, moved, error });
     throw error;
   }
+}
+
+/**
+ * Record a full refund the payment provider reported by webhook: made by this store (normally already
+ * recorded by the change that asked for it) or by staff in the provider's dashboard. The payment
+ * becomes REFUNDED and the timeline says so; the order's statuses stay for staff to decide, and a later
+ * refund or cancellation records the money without asking the provider again. False when the payment
+ * already shows it, so repeated deliveries change nothing. Throws when the database refuses the write:
+ * the webhook then answers 500 and the provider delivers the event again later.
+ */
+export function recordProviderRefund(payment: { orderId: string; paymentId: string }): Promise<boolean> {
+  return recordPaymentMove({ effect: "refund", ...payment, actorId: null, message: PROVIDER_REFUND_EVENT });
 }
 
 /**
