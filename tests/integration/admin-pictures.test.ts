@@ -14,6 +14,7 @@ import { addVariantAction, createProductAction, savePicturesAction, saveProductA
 import { POST as uploadPictureRoute } from "@/app/api/admin/products/[productId]/pictures/route";
 import { GET as mediaRoute } from "@/app/media/products/[productId]/[file]/route";
 import { moneyInputValue } from "@/components/admin/catalog/labels";
+import type { Prisma } from "@/generated/prisma/client";
 import { ProductStatus, Role } from "@/generated/prisma/enums";
 import { createSession } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -491,6 +492,58 @@ describe.skipIf(!hasSeededDatabase)("admin pictures", () => {
       // The order's picture still loads.
       expect((await getMedia(oldHero)).status).toBe(200);
       expect(await db.productImage.count({ where: { productId: productId() } })).toBe(6);
+    });
+
+    it("takes two saves sent at once in turn: one set replaces the pictures whole, the other is refused", async () => {
+      const sheet = await readSheet();
+      // Each set has files the other does not use, so whichever is saved first deletes some of the other's.
+      const sets = [await uploadSet(sheet, CUTOUT_FILES), await uploadSet(sheet, CUTOUT_FILES.slice(4))];
+      const results = await Promise.all(sets.map((set) => asAdmin(() => savePicturesAction(productId(), set))));
+
+      const winner = results.findIndex((result) => result.ok);
+      expect(results.filter((result) => result.ok)).toHaveLength(1);
+      expect(results[1 - winner]).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
+      const images = await db.productImage.findMany({ where: { productId: productId() }, select: { url: true } });
+      const files = new Set((await db.productMedia.findMany({ where: { productId: productId() }, select: { sha256: true } })).map((file) => file.sha256));
+      const hashOf = (url: string) => url.split(".").at(-2) ?? "";
+      expect(images.map((image) => hashOf(image.url)).sort()).toEqual(
+        sets[winner]?.pictures.filter((picture) => picture.slot !== "social").map((picture) => picture.sha256).sort(),
+      );
+      expect(images.every((image) => files.has(hashOf(image.url)))).toBe(true);
+      expect((await readSheet()).pictures.state).toBe("current");
+    });
+
+    it("refuses a set when a sheet edit changes what it was drawn from while the save waits", async () => {
+      const sheet = await readSheet();
+      const set = await uploadSet(sheet, CUTOUT_FILES);
+      const { model3d } = await db.product.findUniqueOrThrow({ where: { id: productId() }, select: { model3d: true } });
+      // A sheet edit is inside its transaction: it has changed the 3D model but not committed yet.
+      let release = (): void => {};
+      let isHolding = false;
+      const editing = db.$transaction(
+        async (tx) => {
+          await tx.product.update({
+            where: { id: productId() },
+            data: { model3d: { kind: "procedural", family: "earbuds", params: {}, colorways: { graphite: COLORWAY, sand: COLORWAY } } },
+          });
+          isHolding = true;
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        },
+        { timeout: 20_000 },
+      );
+      while (!isHolding) await new Promise((resolve) => setTimeout(resolve, 10));
+
+      const saving = asAdmin(() => savePicturesAction(productId(), set));
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      release();
+      await editing;
+
+      expect(await saving).toMatchObject({ ok: false, error: { code: "CONFLICT", message: expect.stringContaining("changed while its pictures were rendering") } });
+      expect((await readSheet()).pictures.state).toBe("stale");
+      await db.product.update({ where: { id: productId() }, data: { model3d: model3d as Prisma.InputJsonValue } });
+      expect((await readSheet()).pictures.state).toBe("current");
     });
 
     it("asks for a render when a variant adds a colour the pictures do not show", async () => {

@@ -14,6 +14,7 @@ import {
   type ReviewListQuery,
   type ReviewStatusChange,
 } from "@/lib/validation/admin/engagement";
+import { lockRowsForUpdate, textContains } from "@/server/db/dialect";
 import { fail, ok, type ActionResult } from "@/types/action";
 
 /** One review in the moderation list. */
@@ -84,7 +85,7 @@ const REVIEW_ORDER: Record<ReviewListQuery["sort"], (dir: SortDirection) => Pris
   rating: (dir) => [{ rating: dir }, { createdAt: "desc" }, { id: "desc" }],
 };
 
-/** SQLite's LIKE, which Prisma's `contains` becomes, ignores ASCII case: "okuri" finds "Okuri A1". */
+/** The search ignores letter case on every database (textContains): "okuri" finds "Okuri A1". */
 function reviewWhere({ q, filters }: ReviewListQuery): Prisma.ReviewWhereInput {
   return {
     status: filters.status,
@@ -92,10 +93,10 @@ function reviewWhere({ q, filters }: ReviewListQuery): Prisma.ReviewWhereInput {
     ...(q
       ? {
           OR: [
-            { product: { name: { contains: q } } },
-            { authorName: { contains: q } },
-            { title: { contains: q } },
-            { body: { contains: q } },
+            { product: { name: textContains(q) } },
+            { authorName: textContains(q) },
+            { title: textContains(q) },
+            { body: textContains(q) },
           ],
         }
       : {}),
@@ -163,7 +164,9 @@ function reviewStatusMessage(status: ReviewStatus, isInStore: boolean): string {
 /**
  * Recompute the product's denormalised rating from its published reviews inside the transaction that
  * changed one of them, as submitReview does, so the cards, the rating filter and the product page
- * never disagree with the reviews they are computed from.
+ * never disagree with the reviews they are computed from. The transaction locks the product row before
+ * it changes a review (lockRowsForUpdate), so two changes to one product's reviews take turns and the
+ * second recount sees the first.
  */
 async function refreshProductRating(tx: Prisma.TransactionClient, productId: string): Promise<void> {
   const groups = await tx.review.groupBy({
@@ -212,6 +215,7 @@ export async function setReviewStatus(input: ReviewStatusChange): Promise<Action
 
   const expected = from ?? review.status;
   const isWritten = await db.$transaction(async (tx) => {
+    await lockRowsForUpdate(tx, "Product", [review.productId]);
     const { count } = await tx.review.updateMany({ where: { id: reviewId, status: expected }, data: { status } });
     if (count === 0) return false;
     await refreshProductRating(tx, review.productId);

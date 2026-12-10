@@ -9,6 +9,7 @@ import { ContactStatus, OrderStatus, ProductStatus, ReviewStatus, Role } from "@
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { isDefined } from "@/lib/utils";
+import { utcDayOf } from "@/server/db/dialect";
 import { parseAddressSnapshot } from "@/server/orders/mappers";
 
 import { ORDER_STATUSES_TO_FULFIL } from "./nav-counts";
@@ -175,19 +176,19 @@ interface DailyRevenueRow {
 }
 
 /**
- * The period's sales summed per UTC day. Prisma cannot group by a computed day, so this is the one
- * raw query of the dashboard: SQLite keeps DateTime columns as ISO-8601 text in UTC, which `date()`
- * cuts to the day (on PostgreSQL the same query groups by `date_trunc('day', "paidAt")`).
+ * The period's sales summed per UTC day. Prisma cannot group by a computed day, so this is a raw
+ * query, with the day written per database (utcDayOf) and returned as "YYYY-MM-DD" text by both.
  */
 export async function getDailyRevenue(period: DashboardPeriod, now?: Date): Promise<DashboardDailyRevenue> {
   const { current } = dashboardWindows(period, await readClock(now));
+  const day = utcDayOf(Prisma.sql`"paidAt"`);
   const rows = await db.$queryRaw<DailyRevenueRow[]>(Prisma.sql`
-    SELECT date("paidAt") AS "day", SUM("grandTotal") AS "revenue", COUNT(*) AS "orders"
+    SELECT ${day} AS "day", SUM("grandTotal") AS "revenue", COUNT(*) AS "orders"
     FROM "Order"
     WHERE "paidAt" >= ${current.start}
       AND "paidAt" < ${current.end}
       AND "status" IN (${Prisma.join([...SALE_STATUSES])})
-    GROUP BY date("paidAt")
+    GROUP BY ${day}
   `);
   const byDay = new Map(rows.map((row) => [row.day, row]));
   const points = Array.from({ length: period }, (_, index): DailyRevenuePoint => {

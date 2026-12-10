@@ -17,6 +17,7 @@ import {
   type MessageStatusChange,
 } from "@/lib/validation/admin/engagement";
 import type { ContactTopic } from "@/lib/validation/engagement";
+import { textContains } from "@/server/db/dialect";
 import { fail, ok, type ActionResult } from "@/types/action";
 
 /** What the inbox shows without a status filter: everything still in play, never the archive. */
@@ -79,7 +80,7 @@ function toAdminMessageRow(row: MessageRecord): AdminMessageRow {
   };
 }
 
-/** SQLite's LIKE, which Prisma's `contains` becomes, ignores ASCII case: "sot-gb" finds "SOT-GBTZZ7". */
+/** The search ignores letter case on every database (textContains): "sot-gb" finds "SOT-GBTZZ7". */
 function messageWhere({ q, filters }: MessageListQuery): Prisma.ContactMessageWhereInput {
   return {
     status: filters.status ?? { in: [...INBOX_STATUSES] },
@@ -87,10 +88,10 @@ function messageWhere({ q, filters }: MessageListQuery): Prisma.ContactMessageWh
     ...(q
       ? {
           OR: [
-            { name: { contains: q } },
-            { email: { contains: q } },
-            { orderNumber: { contains: q } },
-            { message: { contains: q } },
+            { name: textContains(q) },
+            { email: textContains(q) },
+            { orderNumber: textContains(q) },
+            { message: textContains(q) },
           ],
         }
       : {}),

@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 
-import { PrismaLibSql } from "@prisma/adapter-libsql";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { PrismaClient } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
+import { createDriverAdapter } from "@/lib/db-adapter";
 import { createDatabaseRateLimitStore, type RateLimitDatabase } from "@/lib/rate-limit/database-store";
 import { createMemoryRateLimitStore } from "@/lib/rate-limit/memory-store";
 import type { RateLimitStore } from "@/lib/rate-limit/sliding-window";
@@ -22,6 +22,7 @@ function countingDatabase(database: RateLimitDatabase): { database: RateLimitDat
   const buckets = database.rateLimitBucket;
   const wrapped = {
     findUnique: buckets.findUnique.bind(buckets),
+    findMany: buckets.findMany.bind(buckets),
     deleteMany: buckets.deleteMany.bind(buckets),
     create: async (args: Parameters<typeof buckets.create>[0]) => {
       try {
@@ -121,7 +122,7 @@ describe.skipIf(!hasSeededDatabase)("rate-limit stores", () => {
     it("shares one count between server instances with their own connections", async () => {
       const url = process.env.DATABASE_URL;
       if (!url) throw new Error("DATABASE_URL is not set.");
-      const second = new PrismaClient({ adapter: new PrismaLibSql({ url }) });
+      const second = new PrismaClient({ adapter: createDriverAdapter(url) });
       extraClients.push(second);
       const instances = [createDatabaseRateLimitStore(db), createDatabaseRateLimitStore(second)];
       const key = freshKey("instances");
@@ -157,6 +158,28 @@ describe.skipIf(!hasSeededDatabase)("rate-limit stores", () => {
       expect(await store.hit(key, { limit: 1, windowMs: 1_000 }, now)).toEqual({ ok: true, retryAfterMs: 0 });
       const row = await db.rateLimitBucket.findUniqueOrThrow({ where: { key } });
       expect(row.hits).toEqual([now]);
+    });
+
+    it("keeps a row that a hit renewed while the sweep was reading it", async () => {
+      const key = freshKey("renewed");
+      const now = Date.now();
+      await db.rateLimitBucket.create({ data: { key, hits: [now - 5_000], expiresAt: new Date(now - 1_000) } });
+      const store = createDatabaseRateLimitStore({
+        rateLimitBucket: {
+          ...countingDatabase(db).database.rateLimitBucket,
+          // The sweep reads the expired row; a hit on another instance renews it before the delete runs.
+          findMany: async () => {
+            await db.rateLimitBucket.update({
+              where: { key },
+              data: { hits: [now], expiresAt: new Date(now + 60_000), version: { increment: 1 } },
+            });
+            return [{ key }];
+          },
+        },
+      } as unknown as RateLimitDatabase);
+
+      expect(await store.sweep(now)).toBe(0);
+      expect((await db.rateLimitBucket.findUniqueOrThrow({ where: { key } })).hits).toEqual([now]);
     });
 
     it("treats a damaged row as empty and repairs it", async () => {

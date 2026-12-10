@@ -41,13 +41,16 @@ export function createDatabaseRateLimitStore(
 
   async function sweep(now: number): Promise<number> {
     nextSweepAt = now + sweepIntervalMs;
-    const { count } = await buckets.deleteMany({
-      where: { expiresAt: { lte: new Date(now) } },
-      limit: SWEEP_BATCH_SIZE,
-    });
+    const expired = { expiresAt: { lte: new Date(now) } };
+    const batch = await buckets.findMany({ where: expired, select: { key: true }, take: SWEEP_BATCH_SIZE });
+    if (batch.length === 0) return 0;
+    // The delete repeats the expiry test on each row, because a hit may have renewed a row since the batch
+    // was read: PostgreSQL re-checks a row's own columns when the delete had to wait for that hit, so a
+    // renewed row stays. (`deleteMany({ limit })` cannot: it deletes by a key list it read beforehand.)
+    const { count } = await buckets.deleteMany({ where: { key: { in: batch.map((row) => row.key) }, ...expired } });
     // A full batch means more expired rows are waiting: the next call sweeps again, so cleanup keeps up
     // with any rate of new keys while no single call deletes more than one batch.
-    if (count >= SWEEP_BATCH_SIZE) nextSweepAt = now;
+    if (batch.length >= SWEEP_BATCH_SIZE) nextSweepAt = now;
     return count;
   }
 

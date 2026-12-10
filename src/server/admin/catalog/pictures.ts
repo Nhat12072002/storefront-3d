@@ -17,9 +17,10 @@ import {
 import { checkPictureFile, PICTURE_RULES, type PictureSlot } from "@/lib/product-pictures";
 import type { PicturesSaveInput } from "@/lib/validation/admin/catalog";
 import { isValidEntityId } from "@/lib/validation/review";
+import { lockRowsForUpdate } from "@/server/db/dialect";
 import { fail, ok, type ActionResult } from "@/types/action";
 
-import { buildPicturePlan } from "./picture-plan";
+import { buildPicturePlan, type PicturePlan } from "./picture-plan";
 import { isStoreVisible, isUniqueConstraintViolation, productWriteTags, TRANSACTION_OPTIONS } from "./shared";
 import type { CatalogWrite } from "./types";
 
@@ -119,45 +120,64 @@ async function hashesInOrders(tx: Prisma.TransactionClient, productId: string): 
   });
 }
 
+/**
+ * Every slot's file was uploaded for this product and fits its slot (type and pixel size). Read inside
+ * the save's transaction, once it holds the product: the save before it may have dropped the files.
+ */
+async function filesFitSlots(
+  tx: Prisma.TransactionClient,
+  productId: string,
+  slots: readonly PictureSlot[],
+  hashBySlot: ReadonlyMap<string, string>,
+): Promise<boolean> {
+  const media = await tx.productMedia.findMany({
+    where: { productId, sha256: { in: [...new Set(hashBySlot.values())] } },
+    select: { sha256: true, contentType: true, width: true, height: true },
+  });
+  const mediaByHash = new Map(media.map((file) => [file.sha256, file]));
+  return slots.every((slot) => {
+    const file = mediaByHash.get(hashBySlot.get(slot.id) ?? "");
+    const rule = PICTURE_RULES[slot.kind];
+    return file?.contentType === rule.contentType && file.width === rule.width && file.height === rule.height;
+  });
+}
+
 function savedMessage(name: string, count: number, isVisible: boolean): string {
   const saved = `${count} pictures of ${name} are saved.`;
   return isVisible ? `${saved} The store shows them now.` : `${saved} The store shows them once it is published.`;
 }
 
+type SaveProduct = Prisma.ProductGetPayload<{ select: typeof saveSelect }>;
+
+/** A set that passed every check, with the product as it is under the save's lock. */
+interface CheckedSet {
+  product: SaveProduct;
+  plan: PicturePlan;
+  hashBySlot: ReadonlyMap<string, string>;
+}
+
 /**
- * Save a rendered set as the product's pictures. The set must have been drawn from the product as it
- * is now (the fingerprint of its plan), name every slot of the plan once, and point at files uploaded
- * for this product that fit their slot. In one transaction the old pictures are replaced, the social
- * card and the fingerprint are recorded, and the product's files nothing points at any more are
- * deleted, except those an order shows in its history.
+ * The checks of a save, run in its transaction once it holds the product, so they still hold when it
+ * writes: the set was drawn from the product as it is now (the fingerprint of its plan), names every
+ * slot of the plan once, and points at files uploaded for this product that fit their slot.
  */
-export async function savePictures(
-  productId: string,
-  input: PicturesSaveInput,
-): Promise<ActionResult<CatalogWrite<{ count: number }>>> {
-  await requireAdmin();
-  if (!isValidEntityId(productId)) return fail("NOT_FOUND", PRODUCT_MISSING_MESSAGE);
-  await io();
-  const product = await db.product.findUnique({ where: { id: productId }, select: saveSelect });
+async function checkSet(tx: Prisma.TransactionClient, productId: string, input: PicturesSaveInput): Promise<ActionResult<CheckedSet>> {
+  const product = await tx.product.findUnique({ where: { id: productId }, select: saveSelect });
   if (!product) return fail("NOT_FOUND", PRODUCT_MISSING_MESSAGE);
   const plan = buildPicturePlan(product);
   if (!plan) return fail("CONFLICT", NO_MODEL_MESSAGE);
   if (plan.fingerprint !== input.fingerprint) return fail("CONFLICT", STALE_RENDER_MESSAGE);
-
   const hashBySlot = new Map(input.pictures.map((picture) => [picture.slot, picture.sha256]));
   if (!isCompleteSet(plan.slots, hashBySlot, input.pictures.length)) return fail("VALIDATION", INCOMPLETE_MESSAGE);
-  const media = await db.productMedia.findMany({
-    where: { productId, sha256: { in: [...new Set(hashBySlot.values())] } },
-    select: { sha256: true, contentType: true, width: true, height: true },
-  });
-  const mediaByHash = new Map(media.map((file) => [file.sha256, file]));
-  const fits = plan.slots.every((slot) => {
-    const file = mediaByHash.get(hashBySlot.get(slot.id) ?? "");
-    const rule = PICTURE_RULES[slot.kind];
-    return file?.contentType === rule.contentType && file.width === rule.width && file.height === rule.height;
-  });
-  if (!fits) return fail("CONFLICT", LOST_UPLOAD_MESSAGE);
+  if (!(await filesFitSlots(tx, productId, plan.slots, hashBySlot))) return fail("CONFLICT", LOST_UPLOAD_MESSAGE);
+  return ok({ product, plan, hashBySlot });
+}
 
+/**
+ * The old pictures are replaced, the social card and the fingerprint are recorded, and the product's
+ * files nothing points at any more are deleted, except those an order shows in its history.
+ */
+async function replacePictures(tx: Prisma.TransactionClient, productId: string, { product, plan, hashBySlot }: CheckedSet): Promise<void> {
   const colorNames = new Map(product.variants.map((variant) => [variant.colorKey, variant.colorName]));
   const hashOf = (slot: PictureSlot) => hashBySlot.get(slot.id) ?? "";
   const cutouts = plan.slots.filter((slot) => slot.kind === "cutout");
@@ -172,17 +192,42 @@ export async function savePictures(
     height: PICTURE_RULES.cutout.height,
   }));
 
-  await db.$transaction(async (tx) => {
-    await tx.productImage.deleteMany({ where: { productId } });
-    await tx.productImage.createMany({ data: rows });
-    await tx.product.update({
-      where: { id: productId },
-      data: { socialImageUrl: social ? storedSocialImagePath(productId, hashOf(social)) : null, picturesFingerprint: plan.fingerprint },
-    });
-    const kept = new Set([...hashBySlot.values(), ...(await hashesInOrders(tx, productId))]);
-    await tx.productMedia.deleteMany({ where: { productId, sha256: { notIn: [...kept] } } });
-  }, TRANSACTION_OPTIONS);
+  await tx.productImage.deleteMany({ where: { productId } });
+  await tx.productImage.createMany({ data: rows });
+  await tx.product.update({
+    where: { id: productId },
+    data: { socialImageUrl: social ? storedSocialImagePath(productId, hashOf(social)) : null, picturesFingerprint: plan.fingerprint },
+  });
+  const kept = new Set([...hashBySlot.values(), ...(await hashesInOrders(tx, productId))]);
+  await tx.productMedia.deleteMany({ where: { productId, sha256: { notIn: [...kept] } } });
+}
 
+/**
+ * Save a rendered set as the product's pictures: checked (checkSet), then written (replacePictures),
+ * in one transaction.
+ *
+ * The transaction locks the product before it reads anything, so two saves of one product take turns,
+ * and so does a save with a sheet edit that changes what the pictures are drawn from. Otherwise a save
+ * could record a fingerprint the product no longer has, or point the product at files the save before
+ * it had just deleted; and on PostgreSQL, where transactions run side by side, it could add its
+ * pictures next to another save's.
+ */
+export async function savePictures(
+  productId: string,
+  input: PicturesSaveInput,
+): Promise<ActionResult<CatalogWrite<{ count: number }>>> {
+  await requireAdmin();
+  if (!isValidEntityId(productId)) return fail("NOT_FOUND", PRODUCT_MISSING_MESSAGE);
+  await io();
+  const checked = await db.$transaction(async (tx) => {
+    await lockRowsForUpdate(tx, "Product", [productId]);
+    const set = await checkSet(tx, productId, input);
+    if (set.ok) await replacePictures(tx, productId, set.data);
+    return set;
+  }, TRANSACTION_OPTIONS);
+  if (!checked.ok) return checked;
+
+  const { product, plan } = checked.data;
   const isVisible = isStoreVisible({ status: product.status, variantCount: product.variants.length });
   const expiredTags = productWriteTags({ slugs: [product.slug], wasVisible: isVisible, isVisible });
   return ok({ data: { count: plan.slots.length }, expiredTags }, savedMessage(product.name, plan.slots.length, isVisible));

@@ -8,6 +8,7 @@ import { OrderStatus, ProductStatus, ReviewStatus } from "@/generated/prisma/enu
 import { db } from "@/lib/db";
 import { toFieldErrors } from "@/lib/validation/address";
 import { reviewInputSchema, type ReviewInput } from "@/lib/validation/review";
+import { lockRowsForUpdate } from "@/server/db/dialect";
 import type { SessionUser } from "@/types/account";
 import { fail, ok, type ActionResult } from "@/types/action";
 import type { ReviewDTO } from "@/types/catalog";
@@ -50,7 +51,10 @@ async function hasPurchased(userId: string, productId: string): Promise<boolean>
 
 /**
  * Store a review and refresh the product's denormalised rating in one transaction, so the average
- * shown on cards can never disagree with the reviews it was computed from.
+ * shown on cards can never disagree with the reviews it was computed from. The product row is locked
+ * first: a review of the same product written at the same moment waits, then counts this one too, so
+ * neither rating overwrites the other with a count that misses a review (PostgreSQL; see
+ * lockRowsForUpdate).
  */
 async function createReview(
   user: SessionUser,
@@ -58,6 +62,7 @@ async function createReview(
   isVerifiedPurchase: boolean,
 ): Promise<SubmittedReview> {
   return db.$transaction(async (tx) => {
+    await lockRowsForUpdate(tx, "Product", [input.productId]);
     const review = await tx.review.create({
       data: {
         productId: input.productId,
