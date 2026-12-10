@@ -6,7 +6,7 @@
 
 Every product in the catalogue is modelled procedurally in three.js. The same models render the shop's product photography and turn live on the product page and the home page.
 
-![Version](https://img.shields.io/badge/version-0.2.0-2456d6)
+![Version](https://img.shields.io/badge/version-0.3.0-2456d6)
 ![Next.js](https://img.shields.io/badge/Next.js-16.5-000000?logo=nextdotjs&logoColor=white)
 ![React](https://img.shields.io/badge/React-19.3-149eca?logo=react&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)
@@ -45,7 +45,8 @@ SOTTO sells headphones, earbuds, speakers, hi-fi and accessories from five ficti
 
 - **Storefront**: a home page with a live 3D hero, shop and category listings with filters, collections, search, product pages with a live 3D viewer, cart, checkout, order confirmation and tracking, a wishlist, a customer account, and help and content pages.
 - **Commerce**: carts and wishlists for guests and signed-in customers (merged at sign-in), coupons, shipping methods, tax, checkout through Stripe (test mode) or a demo payment flow, order tracking and cancellation, and transactional email.
-- **Admin**: a dashboard with sales figures and a daily revenue chart, and the work of running the store: orders from payment to delivery (cancellations and refunds included), products and stock with pictures rendered on the product's own sheet, categories, coupons, customers, review moderation, the contact inbox and the newsletter list. In Settings, the store's whole appearance can change, from six ready templates down to a single colour or type size.
+- **Admin**: a dashboard with sales figures and a daily revenue chart, and the work of running the store: orders from payment to delivery (cancellations and refunds included), products and stock with pictures rendered on the product's own sheet, categories, coupons, customers, review moderation, the contact inbox and the newsletter list. In Settings, the store's whole appearance can change, from six ready templates down to a single colour or type size, and the store can dress up for seven holidays.
+- **Seasons**: Tết, Mid-Autumn, Christmas, New Year, Valentine's Day, Halloween and Black Friday, each with an effect drawn over the page, a line in the announcement bar and an optional accent colour. The lunar holidays follow the Vietnamese calendar.
 - **3D**: a studio stage with physically based materials and procedural models for nine product families, driven by a typed descriptor. A headless render route produces every catalogue image from the same models, and the admin renders a new product's pictures in the browser.
 - **Data**: SQLite for local development or PostgreSQL for hosting, chosen by `DATABASE_URL`, with rate limits shared by every server instance.
 
@@ -91,6 +92,7 @@ SOTTO sells headphones, earbuds, speakers, hi-fi and accessories from five ficti
 | Help and content | Order tracking, contact form, questions and answers, store policies, the studio (about) page, sitemap and robots rules |
 | Admin | Dashboard (sales against the previous period, daily revenue, best sellers, work waiting, recent orders); orders with search, filters and every step from packing to delivery, plus cancellations, refunds, returns and internal notes; products with variants, prices, stock and publishing, a 3D family and shape that can change after creation, and pictures rendered and saved from the product's sheet; categories; coupons; customers with sign-out from every device; review moderation with undo; the contact inbox; the newsletter list with CSV export |
 | Admin settings | The store's appearance: six templates (Measured sound, Dark studio, Bright gallery, Warm analog, Signal, Cyanotype); quick choices for light or dark, page tone, accent, type, corners and spacing; and every token under Advanced (colours, rules, type scale and sizes, weights, shape, spacing, motion, and the light and shadow of the live 3D stage). An unsaved look can be previewed on the store, seen only by the administrator. A save is refused while a colour pair is below WCAG AA. The last 20 saves can be restored, and an appearance can be exported and imported as a JSON file. The admin itself keeps the shipped design, so a bad theme can never make the page that fixes it hard to read |
+| Seasonal effects | Seven seasons: Tết Nguyên Đán and Tết Trung Thu on the lunar calendar (Vietnam, UTC+7), Christmas, New Year, Valentine's Day, Halloween and Black Friday. Each season runs every year from a set number of days before its holiday to a set number after, or is switched on or off by hand. It has an effect (blossom petals, paper lanterns, snow, confetti, hearts, bats or price tags) at three strengths, a ribbon with a link in the announcement bar, and an accent colour rebuilt to keep AA contrast. It also chooses its pages; checkout and the admin show it only when chosen. In Settings, Seasonal effects, the admin plans the year on a timeline, checks what shows on any date and previews a season on the store in that tab. Visitors can switch effects off |
 | Design system | Tokens, typography, UI kit, motion primitives and drawing pieces, shown at `/dev/design` |
 
 ## Tech stack
@@ -137,6 +139,7 @@ The store runs on a local SQLite file by default. To run it on PostgreSQL (Neon,
 | `/about`, `/faq`, `/contact`, `/policies/shipping` | Studio, help and policy pages |
 | `/admin` | The admin; sign in with the seeded admin account first |
 | `/admin/settings/appearance` | The store's appearance: templates, tokens, preview on the store and history |
+| `/admin/settings/seasons` | Seasonal effects: the year's timeline, each season's effect, ribbon, accent and pages, and a preview on the store |
 | `/dev/design` | Design system playground |
 | `/dev/three/calibration` | Studio lighting and material calibration (development only) |
 | `/api/health`, `/api/search/suggest?q=one` | Health check and search suggestions as JSON |
@@ -217,12 +220,14 @@ Live 3D is an enhancement: the server-rendered still is always the first paint a
 - Visible focus on every control and touch targets of at least 44 px.
 - `prefers-reduced-motion` turns off smooth scrolling, reveals, page transitions and live 3D. An appearance can also reduce motion for every visitor.
 - Colours set in the admin keep WCAG AA contrast: the appearance editor lists every pair below it and refuses to save until they are fixed.
+- Seasonal effects draw on a canvas hidden from assistive technology that never takes a pointer. Visitors can switch them off with a toggle in the announcement bar, and the device remembers it. With reduced motion, falling and rising effects do not draw; lanterns hang still.
 
 **Performance**
 
 - Cache Components and Partial Prefetching: each page sends a static shell at once and streams its personal parts (session, cart, wishlist) inside `<Suspense>`.
 - Catalogue reads are cached and tagged. A change to an order, a review or a product expires only the tags that read it.
 - The store's appearance is one cached read, written as CSS custom properties in the root layout. The store serves its own fonts, and a family the appearance does not use is never downloaded.
+- The season of the day is a cached read too, so its ribbon and accent are part of each page's static shell. The effect's drawing code loads only when a season with an effect shows, after the page has loaded and gone idle. Its canvas caps the pixel ratio, scales the number of shapes to the window and pauses in a hidden tab.
 - Product images are rendered ahead of time by the render script and served through `next/image`. Three.js, React Three Fiber and the models load only when a live view needs them.
 - The live views follow the canvas rules in the 3D section: a budget of two live canvases, a paused frame loop off screen and shaders compiled before the first frame.
 
@@ -241,7 +246,7 @@ src/
 │   └── …          Home, shop, product, cart, checkout, orders, account, support and content sections
 ├── config/        Store settings, routes, navigation, regions, tax
 ├── content/       Copy and facts for the help, policy and studio pages
-├── domain/        Pure business rules: pricing, tax, shipping, coupons, orders, appearance tokens
+├── domain/        Pure business rules: pricing, tax, shipping, coupons, orders, appearance tokens, seasons and the lunar calendar
 ├── lib/           Database, auth, payments, email, validation, money
 ├── server/        Data access and services: catalogue, cart, checkout, orders, account, admin
 └── stores/        Client state (Zustand)
@@ -265,7 +270,7 @@ The repository follows Git Flow:
 
 | Branch | Role |
 | --- | --- |
-| `main` | Released versions only; every merge is tagged (`v0.1.0`, `v0.2.0`) |
+| `main` | Released versions only; every merge is tagged (`v0.1.0`, `v0.2.0`, `v0.3.0`) |
 | `develop` | Integration branch; finished work arrives through merge commits |
 | `feature/*`, `fix/*`, `docs/*`, `chore/*` | One branch per area of work, merged into `develop` and kept for history |
 | `release/*` | Version bump and changelog, merged into `main` and back into `develop` |
@@ -353,6 +358,67 @@ gitGraph
   merge release/0.2.0 tag: "v0.2.0"
   checkout develop
   merge release/0.2.0
+  branch fix/admin-not-found-status
+  commit id: "not found · 1"
+  checkout develop
+  branch fix/stripe-refund-webhook
+  commit id: "stripe refunds · 1"
+  checkout develop
+  branch fix/dev-cache
+  commit id: "dev cache · 1"
+  checkout develop
+  branch feature/shared-rate-limits
+  commit id: "rate limits · 4"
+  checkout develop
+  branch feature/admin-product-pictures
+  commit id: "pictures · 9"
+  checkout develop
+  merge fix/admin-not-found-status
+  merge fix/stripe-refund-webhook
+  merge fix/dev-cache
+  branch feature/postgresql
+  commit id: "postgresql · 19"
+  checkout develop
+  branch feature/admin-appearance
+  commit id: "appearance · 13"
+  branch feature/seasonal-effects
+  commit id: "seasons · 10"
+  checkout develop
+  merge feature/shared-rate-limits
+  checkout feature/postgresql
+  merge develop
+  checkout develop
+  merge feature/admin-product-pictures
+  checkout feature/postgresql
+  merge develop
+  checkout develop
+  merge feature/postgresql
+  branch fix/race-leftovers
+  commit id: "race fixes · 3"
+  checkout develop
+  merge fix/race-leftovers
+  branch fix/category-tree-race
+  commit id: "category race · 1"
+  checkout develop
+  merge fix/category-tree-race
+  branch docs/readme-0.3.0
+  commit id: "readme 0.3.0 · 6"
+  checkout develop
+  merge feature/admin-appearance
+  checkout docs/readme-0.3.0
+  merge develop
+  checkout develop
+  merge feature/seasonal-effects
+  checkout docs/readme-0.3.0
+  merge develop
+  checkout develop
+  merge docs/readme-0.3.0
+  branch release/0.3.0
+  commit id: "release 0.3.0 · 2"
+  checkout main
+  merge release/0.3.0 tag: "v0.3.0"
+  checkout develop
+  merge release/0.3.0
 ```
 
 To see the full history locally:
@@ -375,11 +441,11 @@ npm run test:e2e   # end-to-end tests in Chrome, desktop and mobile
 
 | Suite | Files | Tests | What it covers |
 | --- | --- | --- | --- |
-| Unit | 12 | 386 | Money, pricing, tax, shipping, coupons, inventory, catalogue rules and the order state machine |
-| Integration | 17 | 203 | Seed, catalogue, cart, wishlist, checkout, the Stripe webhook and orders on a copy of the seeded database, and every admin area: access, lists, writes, cache tags and races |
-| End to end | 10 | 33 | Browsing, search, cart, checkout and tracking, the account, wishlist, support pages, 3D, phones, and the admin from sign-in to a delivered order |
+| Unit | 28 | 815 | Money, pricing, tax, shipping, coupons, inventory, catalogue rules, the order state machine, rate limits, product pictures, appearance tokens and colour contrast, the lunar calendar and the seasons, and the PostgreSQL schema |
+| Integration | 23 | 279 | Seed, catalogue, cart, wishlist, checkout, the Stripe webhook, orders and rate limits on a copy of the seeded database, and every admin area, appearance and seasons included: access, lists, writes, cache tags and races |
+| End to end | 12 | 44 | Browsing, search, cart, checkout and tracking, the account, wishlist, support pages, 3D, phones, the admin from sign-in to a delivered order, appearance templates and preview, and seasonal effects |
 
-All 589 unit and integration tests and all 33 end-to-end tests pass. The end-to-end run for this release used a production build (`npm run build`, then `npm start`) with its own copy of the database, because the tests place orders and create accounts.
+All 1,094 unit and integration tests and all 44 end-to-end tests pass. The integration tests also pass on PostgreSQL (279 tests, run with `TEST_DATABASE_URL` as [docs/DATABASES.md](docs/DATABASES.md) describes). The end-to-end run for this release used a production build (`npm run build`, then `npm start`) with its own copy of the database, because the tests place orders and create accounts.
 
 The admin tests sign in as the seeded admin. They read `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` from `.env` (or `E2E_ADMIN_EMAIL` and `E2E_ADMIN_PASSWORD`) and are skipped when neither is set.
 
@@ -389,6 +455,7 @@ The admin tests sign in as the seeded admin. They read `SEED_ADMIN_EMAIL` and `S
 - **Hosted libSQL (Turso) is untested.** `DATABASE_URL` accepts a `libsql://` URL, but nothing has run against Turso yet, and its migrations must be applied by hand. SQLite files and PostgreSQL run every test suite.
 - **Pictures rendered in the admin live in the database.** The store serves them itself, with a one-year cache. That suits a catalogue of this size; a large one would keep them in object storage behind a CDN.
 - **Rendering pictures needs WebGL 2** in the admin's browser, and the tab has to stay open in front while it renders: browsers stop drawing in background tabs, and the render then stops with a message.
+- **Seasonal effects cost some main-thread time on slow phones.** In lab runs with the CPU slowed four times, a few taps answered later while an effect drew. The effect pauses for each tap and draws at most 30 frames a second. Visitors can switch it off, and a season can use the subtle strength or no effect at all. The effects were tested in Chrome only.
 
 ## Roadmap
 
