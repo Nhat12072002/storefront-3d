@@ -6,7 +6,7 @@
 
 Every product in the catalogue is modelled procedurally in three.js. The same models render the shop's product photography and turn live on the product page and the home page.
 
-![Version](https://img.shields.io/badge/version-0.3.0-2456d6)
+![Version](https://img.shields.io/badge/version-0.3.1-2456d6)
 ![Next.js](https://img.shields.io/badge/Next.js-16.5-000000?logo=nextdotjs&logoColor=white)
 ![React](https://img.shields.io/badge/React-19.3-149eca?logo=react&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)
