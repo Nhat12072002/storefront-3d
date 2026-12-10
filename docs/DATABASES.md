@@ -170,10 +170,11 @@ read-then-write in `src/server` was checked to hold on its own. The patterns, in
 1. **Compare-and-set in the write itself.** `updateMany({ where: { id, <the value read> } })` and a check of
    the row count. PostgreSQL re-checks the condition against the committed row when the update had to wait,
    so the second writer sees count 0. Stock decrements (checkout), coupon usage limits, order status
-   changes, payment status records, review moderation, reset-link claims, product-sheet stock edits,
-   rate-limit buckets (and their sweep), and deleting a coupon only while no order used it (its usage
-   count is part of the condition). Foreign keys keep a product from landing in a category deleted at
-   the same moment.
+   changes, payment status records (a late payment's refund never moves a payment back from REFUNDED),
+   review moderation, reset-link claims, product-sheet stock edits, rate-limit buckets (and their
+   sweep), cart adds (a line is written only while it holds the quantity the add planned from, else the
+   add plans again), and deleting a coupon only while no order used it (its usage count is part of the
+   condition). Foreign keys keep a product from landing in a category deleted at the same moment.
 2. **Unique constraints, with a retry or a friendly refusal.** Order numbers (retried with a new number),
    one cart and one wishlist per account, one review per customer and product, slugs, SKUs, coupon codes,
    newsletter addresses (a native `INSERT … ON CONFLICT` upsert), wishlist merges sent twice (retried).
@@ -182,19 +183,18 @@ read-then-write in `src/server` was checked to hold on its own. The patterns, in
    changes and its rating is recounted, and before a rendered picture set replaces its pictures (the
    product, its fingerprint and the set's files are read after the lock: the save or sheet edit before
    may have changed them); the coupon before an email's earlier uses are counted against a
-   per-customer limit; and the account before its address book's defaults move. The lock does not hold
-   up inserts that only point at the row, such as an order's items.
+   per-customer limit; the account before its address book's defaults move; and every category before
+   a save files one under a parent (two crossing moves would each pass the tree check and close a
+   loop). The lock does not hold up inserts that only point at the row, such as an order's items.
 4. **One lock order.** Transactions that write several rows take inventory by variant id, then products
    by id, then the coupon (checkout, order cancellation, a product sheet's stock edits), so they queue
    instead of deadlocking. A deadlock or serialization failure that still happens is error `P2034` on
-   both providers, and checkout retries it.
+   both providers, and checkout retries it. Checkout reads the picture each order item keeps once it
+   holds the products, so a pictures save (which locks the product first) cannot delete that file
+   before the order shows it.
 
 Serializable isolation would also have done, at the price of retrying every transaction on conflict;
 the four patterns above keep the default isolation level and make the rare waits explicit.
-
-Known limits that hold on both providers: two "add to cart" clicks of the same item at the same moment
-can count once (the line is set to a quantity computed from the read), and the category tree check
-(no category under its own branch) is not repeated in the write.
 
 ## Turso and other hosted libSQL (untested)
 

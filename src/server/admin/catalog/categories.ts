@@ -5,14 +5,22 @@ import { io } from "next/cache";
 import { formatCountNoun } from "@/components/admin/kit/format";
 import { categoryPictureId, relatedCollectionSlug } from "@/components/shop/listing-pictures";
 import { rollUpCategoryCounts } from "@/domain/catalog/categories";
+import type { Prisma } from "@/generated/prisma/client";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { DUPLICATE_CATEGORY_SLUG_MESSAGE, type CategoryInput } from "@/lib/validation/admin/catalog";
 import { isValidEntityId } from "@/lib/validation/review";
 import { VISIBLE_PRODUCT_WHERE } from "@/server/catalog/selects";
+import { lockRowsForUpdate } from "@/server/db/dialect";
 import { fail, ok, type ActionResult } from "@/types/action";
 
-import { categoryWriteTags, isUniqueConstraintViolation, refuseFields, type FieldErrors } from "./shared";
+import {
+  categoryWriteTags,
+  isUniqueConstraintViolation,
+  refuseFields,
+  TRANSACTION_OPTIONS,
+  type FieldErrors,
+} from "./shared";
 import type { AdminCategoryRow, CatalogWrite } from "./types";
 
 const CATEGORY_MISSING_MESSAGE = "This category no longer exists. Reload the page to see the list as it is.";
@@ -93,11 +101,9 @@ function isInOwnBranch(categoryId: string, parentId: string, parentById: Readonl
 }
 
 /** The slug is free or already this category's; the parent exists and keeps the tree a tree. */
-async function checkCategory(input: CategoryInput): Promise<FieldErrors> {
-  const [slugOwner, tree] = await Promise.all([
-    db.productCategory.findUnique({ where: { slug: input.slug }, select: { id: true } }),
-    input.parentId === null ? [] : db.productCategory.findMany({ select: { id: true, parentId: true } }),
-  ]);
+async function checkCategory(tx: Prisma.TransactionClient, input: CategoryInput): Promise<FieldErrors> {
+  const slugOwner = await tx.productCategory.findUnique({ where: { slug: input.slug }, select: { id: true } });
+  const tree = input.parentId === null ? [] : await tx.productCategory.findMany({ select: { id: true, parentId: true } });
   const fieldErrors: FieldErrors = {};
   if (slugOwner && slugOwner.id !== input.categoryId) fieldErrors.slug = [DUPLICATE_CATEGORY_SLUG_MESSAGE];
   if (input.parentId === null) return fieldErrors;
@@ -111,24 +117,39 @@ async function checkCategory(input: CategoryInput): Promise<FieldErrors> {
 }
 
 /**
+ * Every category, locked until the transaction ends. Saves that file a category under a parent take
+ * them all, so they run one after another: two at once (X under Y, and Y under X) would each pass the
+ * check on the tree as it was before the other, and together close a loop. The tree is a few dozen
+ * rows, and saving a category is rare.
+ */
+async function lockCategoryTree(tx: Prisma.TransactionClient): Promise<void> {
+  const categories = await tx.productCategory.findMany({ select: { id: true } });
+  await lockRowsForUpdate(tx, "ProductCategory", categories.map((category) => category.id));
+}
+
+/**
  * Add a category (no id) or change one. Every product list carries category names and the menu
- * reads the tree, so the write expires the category and product tags (categoryWriteTags).
+ * reads the tree, so the write expires the category and product tags (categoryWriteTags). The checks
+ * and the write share a transaction, and one that sets a parent holds the tree (lockCategoryTree).
  */
 export async function saveCategory(input: CategoryInput): Promise<ActionResult<CatalogWrite<{ categoryId: string }>>> {
   await requireAdmin();
   await io();
-  const fieldErrors = await checkCategory(input);
-  if (Object.keys(fieldErrors).length > 0) return refuseFields(fieldErrors);
-
   const { categoryId, ...fields } = input;
   try {
-    if (categoryId === null) {
-      const created = await db.productCategory.create({ data: fields, select: { id: true } });
-      return ok({ data: { categoryId: created.id }, expiredTags: categoryWriteTags() }, `${input.name} is added.`);
-    }
-    const updated = await db.productCategory.updateMany({ where: { id: categoryId }, data: fields });
-    if (updated.count === 0) return fail("NOT_FOUND", CATEGORY_MISSING_MESSAGE);
-    return ok({ data: { categoryId }, expiredTags: categoryWriteTags() }, `${input.name} is saved.`);
+    return await db.$transaction(async (tx): Promise<ActionResult<CatalogWrite<{ categoryId: string }>>> => {
+      if (input.parentId !== null) await lockCategoryTree(tx);
+      const fieldErrors = await checkCategory(tx, input);
+      if (Object.keys(fieldErrors).length > 0) return refuseFields(fieldErrors);
+
+      if (categoryId === null) {
+        const created = await tx.productCategory.create({ data: fields, select: { id: true } });
+        return ok({ data: { categoryId: created.id }, expiredTags: categoryWriteTags() }, `${input.name} is added.`);
+      }
+      const updated = await tx.productCategory.updateMany({ where: { id: categoryId }, data: fields });
+      if (updated.count === 0) return fail("NOT_FOUND", CATEGORY_MISSING_MESSAGE);
+      return ok({ data: { categoryId }, expiredTags: categoryWriteTags() }, `${input.name} is saved.`);
+    }, TRANSACTION_OPTIONS);
   } catch (error) {
     // The slug was taken between the check and the write.
     if (!isUniqueConstraintViolation(error)) throw error;

@@ -494,6 +494,42 @@ describe.skipIf(!hasSeededDatabase)("admin catalogue", () => {
       expect(rows.find((row) => row.id === categoryId)).toMatchObject({ childCount: 1, isInMenu: true });
     });
 
+    it("never closes a loop when two saves cross at the same moment", async () => {
+      const create = (label: string) =>
+        db.productCategory.create({
+          data: { slug: `itest-${run()}-${label}`, name: `Itest ${run()} ${label}`, description: "Created by an integration test.", position: 91 },
+          select: { id: true, slug: true, name: true, description: true, position: true },
+        });
+      const first = await create("cross-a");
+      const second = await create("cross-b");
+      const fileUnder = (category: typeof first, parentId: string) =>
+        asAdmin(() =>
+          saveCategoryAction(
+            IDLE_FORM_STATE,
+            form({
+              categoryId: category.id,
+              name: category.name,
+              slug: category.slug,
+              description: category.description,
+              position: String(category.position),
+              parentId,
+              imageUrl: "",
+            }),
+          ),
+        );
+      try {
+        // Each save alone is fine; together they would file each category under the other.
+        const states = await Promise.all([fileUnder(first, second.id), fileUnder(second, first.id)]);
+        expect(states.map((state) => state.status).sort()).toEqual(["error", "success"]);
+        const refused = states.find((state) => state.status === "error");
+        if (refused) expect(Object.keys(errorOf(refused))).toEqual(["parentId"]);
+        const stored = await db.productCategory.findMany({ where: { id: { in: [first.id, second.id] } }, select: { parentId: true } });
+        expect(stored.filter((row) => row.parentId !== null)).toHaveLength(1);
+      } finally {
+        await db.productCategory.deleteMany({ where: { id: { in: [first.id, second.id] } } });
+      }
+    });
+
     it("deletes only an empty category, and says why one that holds products cannot go", async () => {
       const held = await asAdmin(() => deleteCategoryAction(categoryId));
       expect(held).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
