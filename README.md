@@ -270,7 +270,7 @@ The repository follows Git Flow:
 
 | Branch | Role |
 | --- | --- |
-| `main` | Released versions only; every merge is tagged (`v0.1.0`, `v0.2.0`, `v0.3.0`) |
+| `main` | Released versions only; every merge is tagged (`v0.1.0`, `v0.2.0`, `v0.3.0`, `v0.3.1`) |
 | `develop` | Integration branch; finished work arrives through merge commits |
 | `feature/*`, `fix/*`, `docs/*`, `chore/*` | One branch per area of work, merged into `develop` and kept for history |
 | `release/*` | Version bump and changelog, merged into `main` and back into `develop` |
@@ -419,6 +419,16 @@ gitGraph
   merge release/0.3.0 tag: "v0.3.0"
   checkout develop
   merge release/0.3.0
+  branch fix/dev-prisma-client
+  commit id: "dev server fixes · 4"
+  checkout develop
+  merge fix/dev-prisma-client
+  branch release/0.3.1
+  commit id: "release 0.3.1 · 3"
+  checkout main
+  merge release/0.3.1 tag: "v0.3.1"
+  checkout develop
+  merge release/0.3.1
 ```
 
 To see the full history locally:
