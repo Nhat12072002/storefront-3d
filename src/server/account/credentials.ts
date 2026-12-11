@@ -5,7 +5,8 @@ import type { z } from "zod";
 import { destroySession, hashPassword, verifyPassword } from "@/lib/auth";
 import { db } from "@/lib/db";
 import type { SignUpInput, signInSchema } from "@/lib/validation/account";
-import { clearVisitorToken, isUniqueConstraintViolation } from "@/server/cart";
+import { clearQuoteSelection, clearVisitorToken, isUniqueConstraintViolation } from "@/server/cart";
+import { forgetPlacedOrder } from "@/server/checkout";
 import type { SessionUser } from "@/types/account";
 import { fail, ok, type ActionResult } from "@/types/action";
 
@@ -82,9 +83,13 @@ export async function registerCustomer(input: SignUpInput): Promise<ActionResult
 /**
  * Sign this browser out: the session row and cookie go, and so do the cart and wishlist cookies, which
  * point at the account's lists (they are never shown signed out; the next guest starts fresh lists).
+ * The browser also forgets the last order it placed and where the cart was estimated to (a postal
+ * code): on a shared computer the next person starts with neither.
  */
 export async function endCustomerSession(): Promise<void> {
   await destroySession();
   await clearVisitorToken("cart");
   await clearVisitorToken("wishlist");
+  await forgetPlacedOrder();
+  await clearQuoteSelection();
 }

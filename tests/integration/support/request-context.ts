@@ -11,6 +11,8 @@ import { randomInt } from "node:crypto";
 interface CookieWriteOptions {
   maxAge?: number;
   expires?: Date;
+  path?: string;
+  domain?: string;
 }
 
 export interface StoredCookie {
@@ -18,9 +20,16 @@ export interface StoredCookie {
   value: string;
 }
 
+/** A missing path is "/", as Next.js writes it. */
+function scopeOf(options: CookieWriteOptions): string {
+  return `${options.domain ?? ""} ${options.path ?? "/"}`;
+}
+
 /** The cookies of one browser, with the subset of the Next.js cookie store API the app uses. */
 export class CookieJar {
   private readonly values = new Map<string, string>();
+  /** Where each cookie lives: a browser removes a cookie only by a write with the same domain and path. */
+  private readonly scopes = new Map<string, string>();
 
   get(name: string): StoredCookie | undefined {
     const value = this.values.get(name);
@@ -35,16 +44,26 @@ export class CookieJar {
     return this.values.has(name);
   }
 
-  /** An expired cookie (maxAge 0 or a past `expires`) removes it, as a browser would. */
+  /**
+   * An expired write (maxAge 0 or a past `expires`) removes the cookie of the same name, domain and
+   * path, as a browser would; one with another path or domain leaves it in place.
+   */
   set(name: string, value: string, options: CookieWriteOptions = {}): void {
+    const scope = scopeOf(options);
     const isExpired =
       options.maxAge === 0 || (options.expires !== undefined && options.expires.getTime() <= Date.now());
-    if (isExpired) this.values.delete(name);
-    else this.values.set(name, value);
+    if (!isExpired) {
+      this.values.set(name, value);
+      this.scopes.set(name, scope);
+    } else if (this.scopes.get(name) === scope) {
+      this.values.delete(name);
+      this.scopes.delete(name);
+    }
   }
 
   delete(name: string): void {
     this.values.delete(name);
+    this.scopes.delete(name);
   }
 }
 

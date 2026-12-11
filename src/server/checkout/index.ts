@@ -12,4 +12,4 @@ export { getCheckoutContext, getPlacedOrder } from "./context";
 export { placeOrder, PLACE_ORDER_RATE_LIMIT } from "./place-order";
 export type { PlacedOrder } from "./payment-flow";
 export { handleStripePaymentEvent, type PaymentEventOutcome } from "./stripe-events";
-export { ORDER_CONFIRMATION_COOKIE } from "./confirmation";
+export { forgetPlacedOrder, ORDER_CONFIRMATION_COOKIE } from "./confirmation";

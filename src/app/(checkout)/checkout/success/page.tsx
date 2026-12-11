@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
+import { ReloadOnRestore } from "@/components/account/reload-on-restore";
 import { OrderTrackingView } from "@/components/orders";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Container } from "@/components/ui/layout";
@@ -8,6 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { TextLink } from "@/components/ui/text-link";
 import { routes } from "@/config/routes";
 import { STORE } from "@/config/store";
+import { isOrderNumber, normalizeOrderNumber } from "@/domain/orders";
 import { getPlacedOrder } from "@/server/checkout";
 
 export const metadata: Metadata = {
@@ -17,17 +19,27 @@ export const metadata: Metadata = {
 
 type SuccessPageProps = PageProps<"/checkout/success">;
 
-/** The order is not one this visitor placed (or the link is wrong): no details, a way to look it up. */
-function OrderNotShown() {
+/**
+ * The order is not one this visitor may see (or the link is wrong): no details, and the same words
+ * whatever the reason, so the page never tells whether the number exists or belongs to an account.
+ * Signing in comes back here, where an account's own order then opens.
+ */
+function OrderNotShown({ number }: { number: string | null }) {
   return (
     <div className="flex flex-col items-start gap-6 py-16 md:py-24">
       <h1 className="max-w-[20ch] text-display">We can’t show that order here.</h1>
       <p className="max-w-[46ch] text-lead text-fg-muted">
-        Confirmations open on the device the order was placed from. Look it up with its number and email instead.
+        An order placed while signed in opens once you sign in to that account; a guest’s order, on the device it
+        was placed from. Either can be looked up with its number and email.
       </p>
-      <ButtonLink href={routes.trackOrder()} size="lg">
-        Track an order
-      </ButtonLink>
+      <div className="flex flex-wrap items-center gap-6">
+        <ButtonLink href={routes.trackOrder()} size="lg">
+          Track an order
+        </ButtonLink>
+        <TextLink href={routes.signIn(number ? routes.checkoutSuccess(number) : undefined)} variant="standalone">
+          Sign in
+        </TextLink>
+      </div>
     </div>
   );
 }
@@ -36,11 +48,16 @@ async function Confirmation({ searchParams }: Pick<SuccessPageProps, "searchPara
   const raw = (await searchParams).order;
   const number = Array.isArray(raw) ? raw[0] : raw;
   const tracking = number ? await getPlacedOrder(number) : null;
-  if (!tracking) return <OrderNotShown />;
+  if (!tracking) {
+    const wellFormed = number ? normalizeOrderNumber(number) : "";
+    return <OrderNotShown number={isOrderNumber(wellFormed) ? wellFormed : null} />;
+  }
 
   const firstName = tracking.order.shippingAddress.firstName;
   return (
     <>
+      {/* A copy the browser brings back after its reader left (a shared computer) asks the server again. */}
+      <ReloadOnRestore />
       <div className="flex flex-col items-start gap-6 pt-6 pb-12 md:pt-10 md:pb-16">
         <p className="flex items-center gap-3 type-label text-accent">
           <span aria-hidden="true" className="size-2.5 rounded-full bg-accent-line" />
