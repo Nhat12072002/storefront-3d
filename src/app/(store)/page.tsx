@@ -1,28 +1,21 @@
 import type { Metadata } from "next";
 
+import { contentMetadata } from "@/components/content/content-metadata";
 import { CollectionLineups } from "@/components/home/collections/collection-lineups";
 import { CraftDetail } from "@/components/home/craft/craft-detail";
 import { HomeHero } from "@/components/home/hero/home-hero";
 import { BestSellersSection, FeaturedProductsSection } from "@/components/home/rails/home-rails";
 import { CategoryIndex } from "@/components/home/range/category-index";
 import { PageTransition } from "@/components/motion/page-transition";
-import { editorialImage } from "@/config/editorial-images";
 import { routes } from "@/config/routes";
 import { STORE } from "@/config/store";
 
 const TITLE = `${STORE.name} - ${STORE.tagline}`;
-const SOCIAL_IMAGE = editorialImage("og-base");
 
+/** The store's card as its picture (contentMetadata's default), and the title without the template. */
 export const metadata: Metadata = {
+  ...contentMetadata({ title: TITLE, description: STORE.description, path: routes.home() }),
   title: { absolute: TITLE },
-  description: STORE.description,
-  alternates: { canonical: routes.home() },
-  openGraph: {
-    title: TITLE,
-    description: STORE.description,
-    url: routes.home(),
-    images: [{ url: SOCIAL_IMAGE.src, width: SOCIAL_IMAGE.width, height: SOCIAL_IMAGE.height, alt: SOCIAL_IMAGE.alt }],
-  },
 };
 
 /**
