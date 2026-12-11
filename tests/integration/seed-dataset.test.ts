@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { OWNER_ROLE_ID } from "@/domain/access/presets";
 import { hasShipped } from "@/domain/orders";
 import { verifyPassword } from "@/lib/auth/password";
 
@@ -114,6 +115,15 @@ describe("seed dataset", () => {
     expect(addresses).toHaveLength(2);
     expect(addresses.filter((row) => row.isDefaultShipping)).toHaveLength(1);
     expect(dataset.users.find((row) => row.email === ACCOUNTS.admin.email)?.role).toBe("ADMIN");
+  });
+
+  it("makes the admin the one staff account, an Owner since the account was made", () => {
+    const admin = dataset.users.find((row) => row.email === ACCOUNTS.admin.email);
+    expect(dataset.staffMembers).toEqual([
+      { userId: admin?.id, roleId: OWNER_ROLE_ID, assignedAt: admin?.createdAt, assignedById: null },
+    ]);
+    expect(dataset.users.filter((row) => row.role === "ADMIN").map((row) => row.email)).toEqual([ACCOUNTS.admin.email]);
+    expect(dataset.users.every((row) => row.passwordChangeRequired === false)).toBe(true);
   });
 
   it("counts coupon redemptions from the orders, with MAXEDOUT used up", () => {

@@ -2,6 +2,7 @@
  * Replaces the contents of the database with a seed dataset, in one transaction: either the whole demo
  * is written or the database is left as it was.
  */
+import { PRESET_ROLES, PRESET_ROLE_IDS } from "@/domain/access/presets";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 
 import type { SeedDataset } from "../build/dataset";
@@ -14,9 +15,16 @@ const TRANSACTION_MAX_WAIT_MS = 30_000;
 
 type Tx = Prisma.TransactionClient;
 
+/** A parked role name key: roleNameKey trims every name, so no real key starts with a space. */
+const PARKED_NAME_KEY_PREFIX = " parked:";
+
 /**
  * Children before parents, so no delete trips a foreign key. Users go last: that also removes accounts
- * created by hand or by tests (sign-up probes) together with their sessions, carts and wishlists.
+ * created by hand or by tests (sign-up probes) together with their sessions, carts, wishlists and staff
+ * memberships. Custom roles go once nobody holds them; the presets stay, for insert() to reset.
+ *
+ * The access audit trail is never wiped: its triggers refuse it, and the record of who changed whose
+ * access outlives a reseed, as the store's settings and appearance history do.
  */
 async function wipe(tx: Tx): Promise<void> {
   await tx.orderEvent.deleteMany();
@@ -43,7 +51,9 @@ async function wipe(tx: Tx): Promise<void> {
   await tx.session.deleteMany();
   await tx.passwordResetToken.deleteMany();
   await tx.address.deleteMany();
+  await tx.staffMember.deleteMany();
   await tx.user.deleteMany();
+  await tx.staffRole.deleteMany({ where: { id: { notIn: [...PRESET_ROLE_IDS] } } });
   // No relations. Cleared so a re-seed also lifts limits hit before it: a PostgreSQL test database is
   // re-seeded between runs rather than copied fresh, and a sign-in or tracking limit would carry over.
   await tx.rateLimitBucket.deleteMany();
@@ -60,9 +70,31 @@ function parentsFirst(rows: readonly Prisma.ProductCategoryCreateManyInput[]): P
   return [...rows].sort((a, b) => Number(Boolean(a.parentId)) - Number(Boolean(b.parentId)));
 }
 
+/**
+ * Writes the preset roles back as src/domain/access/presets.ts defines them, by id: the rows the
+ * migration or an earlier seed wrote are updated, missing ones created. Their version moves on, so a
+ * role form opened before the reseed is refused as stale rather than saving over the reset. Name keys
+ * are parked first, because a preset renamed in the admin may hold the name another one takes back.
+ */
+async function resetPresetRoles(tx: Tx): Promise<void> {
+  for (const role of PRESET_ROLES) {
+    await tx.staffRole.updateMany({ where: { id: role.id }, data: { nameKey: `${PARKED_NAME_KEY_PREFIX}${role.id}` } });
+  }
+  for (const role of PRESET_ROLES) {
+    const preset = { name: role.name, nameKey: role.nameKey, description: role.description, permissions: role.permissions };
+    await tx.staffRole.upsert({
+      where: { id: role.id },
+      create: { id: role.id, ...preset },
+      update: { ...preset, version: { increment: 1 } },
+    });
+  }
+}
+
 /** Parents before children: the reverse of the order in which wipe() deletes. */
 async function insert(tx: Tx, data: SeedDataset): Promise<void> {
+  await resetPresetRoles(tx);
   await inBatches(data.users, (rows) => tx.user.createMany({ data: rows }));
+  await inBatches(data.staffMembers, (rows) => tx.staffMember.createMany({ data: rows }));
   await inBatches(data.addresses, (rows) => tx.address.createMany({ data: rows }));
   await inBatches(data.brands, (rows) => tx.brand.createMany({ data: rows }));
   await inBatches(parentsFirst(data.categories), (rows) => tx.productCategory.createMany({ data: rows }));

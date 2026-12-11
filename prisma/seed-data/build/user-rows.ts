@@ -1,9 +1,11 @@
 /**
- * User and Address rows. The admin and the demo customer get the password hashes made from the SEED_*
- * variables; generated customers get a hash that no password matches, so nobody can sign in as them.
+ * User, StaffMember and Address rows. The admin and the demo customer get the password hashes made from
+ * the SEED_* variables; generated customers get a hash that no password matches, so nobody can sign in
+ * as them. The admin holds the Owner role.
  */
+import { legacyRoleFor } from "@/domain/access/legacy-role";
+import { OWNER_ROLE_ID } from "@/domain/access/presets";
 import type { Prisma } from "@/generated/prisma/client";
-import { Role } from "@/generated/prisma/enums";
 import type { AddressSnapshot } from "@/types/order";
 
 import type { SeedAccountProfile } from "../people/accounts";
@@ -19,7 +21,8 @@ const SIGN_IN_MINUTES_BEFORE_ORDER = 6;
 
 export interface SeedAccount {
   person: Person;
-  role: Role;
+  /** The staff role the account holds (a preset id); null for customers. */
+  roleId: string | null;
   /** Hash from the SEED_* password; omitted for generated customers, who cannot sign in. */
   passwordHash?: string;
   /** Fixed profile of the admin and the demo customer. */
@@ -68,13 +71,28 @@ export function buildUserRows(
       firstName: person.firstName,
       lastName: person.lastName,
       phone: person.phone,
-      role: account.role,
+      // The 0.3 admin flag, mirrored from the role: never what anything authorizes on.
+      role: legacyRoleFor({ isOwner: account.roleId === OWNER_ROLE_ID, isDisabled: false }),
+      // The operator chose every seeded password, so none has to be changed at the first sign-in.
+      passwordChangeRequired: false,
       marketingOptIn: person.marketingOptIn,
       lastLoginAt: signedInAt,
       createdAt,
       // Signing in writes lastLoginAt, which moves updatedAt with it.
       updatedAt: signedInAt,
     };
+  });
+}
+
+/**
+ * One membership per staff account. Seeded staff have held their role since the account was made,
+ * which keeps the rows the same for every run on the same day.
+ */
+export function buildStaffMemberRows(accounts: readonly SeedAccount[]): Prisma.StaffMemberCreateManyInput[] {
+  return accounts.flatMap((account) => {
+    if (!account.roleId) return [];
+    const { userId, createdAt } = requireAccountFields(account.person);
+    return [{ userId, roleId: account.roleId, assignedAt: createdAt, assignedById: null }];
   });
 }
 

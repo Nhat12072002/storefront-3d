@@ -19,6 +19,7 @@ import { replaceDatabase } from "./seed-data/support/write";
 
 const SUMMARY_TABLES: ReadonlyArray<readonly [label: string, rows: (dataset: SeedDataset) => readonly unknown[]]> = [
   ["Users", (dataset) => dataset.users],
+  ["Staff members", (dataset) => dataset.staffMembers],
   ["Addresses", (dataset) => dataset.addresses],
   ["Brands", (dataset) => dataset.brands],
   ["Categories", (dataset) => dataset.categories],
