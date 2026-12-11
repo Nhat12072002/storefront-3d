@@ -39,6 +39,8 @@ export const DEFAULT_PAGE_SIZES: readonly number[] = [25, 50, 100];
 
 const MAX_PAGE = 10_000;
 const WHITESPACE_RUN = /\s+/g;
+/** Control characters separate words like spaces. PostgreSQL refuses U+0000 in a text value. */
+const CONTROL_CHARACTERS = /\p{Cc}/gu;
 const RESERVED_PARAMS: ReadonlySet<string> = new Set(Object.values(LIST_PARAMS));
 
 export interface AdminListOptions<TSort extends string, TFilters extends FilterSchemas> {
@@ -103,7 +105,7 @@ function firstValue(value: string | string[] | undefined): string | undefined {
 }
 
 export function normalizeSearchText(value: string | undefined): string {
-  return (value ?? "").replace(WHITESPACE_RUN, " ").trim().slice(0, LIST_SEARCH_MAX_LENGTH).trim();
+  return (value ?? "").replace(CONTROL_CHARACTERS, " ").replace(WHITESPACE_RUN, " ").trim().slice(0, LIST_SEARCH_MAX_LENGTH).trim();
 }
 
 const pageSchema = z.coerce.number().int().min(1).max(MAX_PAGE).catch(1);

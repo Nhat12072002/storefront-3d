@@ -37,7 +37,7 @@ export {
   toShippingMethodRecord,
   type ShippingMethodRecord,
 } from "./shipping-methods";
-export { readQuoteSelection, writeQuoteSelection, type QuoteSelection } from "./quote-selection";
+export { clearQuoteSelection, readQuoteSelection, writeQuoteSelection, type QuoteSelection } from "./quote-selection";
 export { isRetryableTransactionError, isUniqueConstraintViolation } from "./db-errors";
 export {
   clearVisitorToken,

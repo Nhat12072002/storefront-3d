@@ -46,6 +46,11 @@ export async function rememberPlacedOrder(orderNumber: string): Promise<void> {
   cookieStore.set(ORDER_CONFIRMATION_COOKIE, value, baseCookieOptions(COOKIE_MAX_AGE.orderConfirmation));
 }
 
+/** Forget the order this browser placed (an expired cookie with the same attributes). Server Actions only. */
+export async function forgetPlacedOrder(): Promise<void> {
+  (await cookies()).set(ORDER_CONFIRMATION_COOKIE, "", { ...baseCookieOptions(0), expires: new Date(0) });
+}
+
 /** True when this browser placed `orderNumber` (a valid, unexpired confirmation cookie names it). */
 export async function isRememberedOrder(orderNumber: string): Promise<boolean> {
   const value = (await cookies()).get(ORDER_CONFIRMATION_COOKIE)?.value;

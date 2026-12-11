@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useSyncExternalStore } from "react";
 
 import { prefersReducedMotion } from "@/components/motion/tokens";
 import { seasonAccentCss } from "@/domain/seasons/accent";
@@ -24,18 +24,31 @@ export interface SeasonStageProps {
   previews: boolean;
 }
 
+// Whether the page runs in the browser: false on the server and while hydrating, true from the
+// render right after. Nothing changes later, so there is nothing to subscribe to.
+const subscribeToNothing = () => () => undefined;
+const isBrowser = () => true;
+const isServer = () => false;
+
 /**
  * The season on the page, on the client: it keeps <html>'s season attributes right on every
  * navigation (season-attributes.ts), draws the effect unless the visitor switched it off, and
  * shows an administrator's preview with its bar. Each route group's layout renders one, under
  * <Suspense> (usePathname); when Next hides a layout in <Activity> the effect's cleanup takes the
  * attributes off, so a season never follows the visitor into a shell that leaves it out.
+ *
+ * The effect (its canvas, and the floating switch of the focused scope) renders in the browser
+ * only, right after hydration: the server's HTML never depends on the path. That path cannot be
+ * trusted there: on Vercel, a home page whose static shell was regenerated at runtime rendered
+ * with a path other than "/", so the server left the canvas out while the browser, on "/", drew
+ * it, and hydration failed (React error #418). The canvas waits for the page to settle anyway.
  */
 export function SeasonStage({ live, scope, previews }: SeasonStageProps) {
   const pathname = usePathname();
   const preview = useSeasonPreview();
   const isReduced = useReducedMotion();
   const isOff = useEffectsOff();
+  const isHydrated = useSyncExternalStore(subscribeToNothing, isBrowser, isServer);
   const season = (previews ? preview : null) ?? live;
   const marks = season ? seasonMarks(season, pathname, scope, isReduced) : null;
 
@@ -47,7 +60,7 @@ export function SeasonStage({ live, scope, previews }: SeasonStageProps) {
     return () => applySeasonMarks(root, null);
   }, [season, pathname, scope, isReduced]);
 
-  const effect = marks?.effect;
+  const effect = isHydrated ? marks?.effect : null;
   const drawn = season && effect && effect !== "none" && !isOff ? effect : null;
   const previewAccent = scope === "store" && season?.source === "preview" ? season.accent : null;
 

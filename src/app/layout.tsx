@@ -7,6 +7,7 @@ import { SkipLink } from "@/components/ui/skip-link";
 import { SITE_URL, STORE } from "@/config/store";
 import { appearanceAttributes } from "@/domain/appearance";
 import { FONT_VARIABLE_CLASSES } from "@/lib/fonts";
+import { storeSocialImage } from "@/lib/social-image";
 import { getStoreAppearance } from "@/server/appearance";
 
 import "./globals.css";
@@ -26,6 +27,8 @@ export const metadata: Metadata = {
     siteName: STORE.name,
     locale: OPEN_GRAPH_LOCALE,
     type: "website",
+    // A page that sets no openGraph of its own shares the store's card.
+    images: [storeSocialImage()],
   },
 };
 

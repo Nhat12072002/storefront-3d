@@ -1,6 +1,7 @@
 import { UserRound } from "lucide-react";
 import Link from "next/link";
 
+import { ReloadOnRestore } from "@/components/account/reload-on-restore";
 import { ICON_PROPS } from "@/components/ui/icon";
 import type { NavLink } from "@/config/navigation";
 import { routes } from "@/config/routes";
@@ -26,7 +27,8 @@ export function AccountLinkFallback() {
  * The account action of the header: "Sign in" for visitors, the first name for customers. An
  * administrator also gets the way into the admin, labelled like the admin's own wordmark; nobody
  * else ever sees it. Reads the session (request data), so the store layout renders it inside
- * <Suspense>.
+ * <Suspense>. While someone is signed in it also arms ReloadOnRestore: every store page then holds
+ * their name and lists, and a copy the browser restores after they sign out must not show them.
  */
 export async function AccountLink() {
   const user = await getCurrentUser();
@@ -34,6 +36,7 @@ export async function AccountLink() {
 
   return (
     <>
+      <ReloadOnRestore />
       {user.role === Role.ADMIN ? (
         <Link href={routes.admin()} className={cn(HEADER_ACTION_CLASSES, "type-label text-accent")}>
           Admin

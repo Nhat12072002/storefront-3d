@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 
+import { ReloadOnRestore } from "@/components/account/reload-on-restore";
 import { AdminArea, ADMIN_AREA_SCRIPT } from "@/components/admin/shell/admin-area";
 import { AdminShell, AdminShellFallback } from "@/components/admin/shell/admin-shell";
 import { FocusedSeason } from "@/components/seasons/focused-season";
@@ -27,13 +28,15 @@ export const viewport: Viewport = {
  * page's own static parts. This layout renders the document's one <main>; pages never add another.
  * Every page and action still checks the admin itself. The admin never takes the store's saved
  * appearance (AdminArea says why), nor a season's accent or ribbon; a season's effect shows here
- * only when the admin opted it in (FocusedSeason).
+ * only when the admin opted it in (FocusedSeason). A copy that the browser restores from its
+ * back/forward cache is reloaded (ReloadOnRestore): after signing out, Back must not show the admin.
  */
 export default function AdminLayout({ children }: LayoutProps<"/">) {
   return (
     <div className="flex-1 lg:grid lg:grid-cols-[16.5rem_minmax(0,1fr)]">
       <script dangerouslySetInnerHTML={{ __html: ADMIN_AREA_SCRIPT }} />
       <AdminArea />
+      <ReloadOnRestore />
       <Suspense fallback={<AdminShellFallback />}>
         <AdminShell />
       </Suspense>
