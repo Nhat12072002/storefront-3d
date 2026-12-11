@@ -71,8 +71,9 @@ export async function signUpAction(_previous: FormState, formData: FormData): Pr
 }
 
 /**
- * End this browser's session. The caller then loads a fresh page (`window.location.assign`) so no
- * account screen stays mounted in the background after signing out on a shared computer.
+ * End this browser's session. The caller then loads a fresh page in place of the current one
+ * (`window.location.replace`) so no account screen stays mounted in the background, or one step
+ * back in the history, after signing out on a shared computer.
  */
 export async function signOutAction(): Promise<ActionResult> {
   const user = await getCurrentUser();

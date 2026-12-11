@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { AccountIdentity, AccountIdentitySkeleton } from "@/components/account/dashboard/account-identity";
 import { AccountNav, AccountNavList } from "@/components/account/dashboard/account-nav";
 import { AccountSheetRule, AccountSheetRuleFallback } from "@/components/account/dashboard/account-sheet-rule";
+import { ReloadOnRestore } from "@/components/account/reload-on-restore";
 import { Container, Grid, Section } from "@/components/ui/layout";
 
 export const metadata: Metadata = {
@@ -21,10 +22,14 @@ const RULE_CLASSES = "mb-6 md:mb-10 lg:mb-14";
  * The band is not named after a page heading: the layout outlives its pages, and pages left behind
  * stay in the document (hidden Activity), so no single heading id would name the page on screen.
  * It sits inside the store shell's <main> (MainLandmark), so it adds no landmark of its own.
+ *
+ * A copy of the area that the browser restores from its back/forward cache is reloaded
+ * (ReloadOnRestore): after signing out, Back must not show the account again.
  */
 export default function AccountLayout({ children }: LayoutProps<"/account">) {
   return (
     <Section as="div" spacing="none" className="pt-4 pb-section-sm md:pt-6">
+      <ReloadOnRestore />
       <Container>
         <Suspense fallback={<AccountSheetRuleFallback className={RULE_CLASSES} />}>
           <AccountSheetRule className={RULE_CLASSES} />

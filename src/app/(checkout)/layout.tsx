@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 
+import { ReloadOnRestoreWhenSignedIn } from "@/components/account/reload-on-restore-when-signed-in";
 import { AppearancePreview } from "@/components/appearance/appearance-preview";
 import { CheckoutFooter } from "@/components/checkout/checkout-footer";
 import { CheckoutHeader } from "@/components/checkout/checkout-header";
@@ -12,7 +13,9 @@ import { MainLandmark } from "@/components/ui/skip-link";
  * providers (motion defaults, smooth scroll, toasts and their live regions). Like the store shell it
  * owns the one <main id="main">; the pages render inside it. An administrator's draft appearance
  * streams in under <Suspense> while they preview it, as in the store shell. A season's effect
- * shows here only when the admin opted checkout in (FocusedSeason), read at request time.
+ * shows here only when the admin opted checkout in (FocusedSeason), read at request time. A signed-in
+ * customer's checkout holds their addresses and orders, so a copy the browser restores from its
+ * back/forward cache is reloaded (ReloadOnRestoreWhenSignedIn); a guest's keeps the cache.
  */
 export default function CheckoutLayout({ children }: LayoutProps<"/">) {
   return (
@@ -25,6 +28,9 @@ export default function CheckoutLayout({ children }: LayoutProps<"/">) {
       </Suspense>
       <Suspense fallback={null}>
         <FocusedSeason previews />
+      </Suspense>
+      <Suspense fallback={null}>
+        <ReloadOnRestoreWhenSignedIn />
       </Suspense>
     </>
   );
