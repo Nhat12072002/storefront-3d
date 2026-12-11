@@ -211,6 +211,25 @@
 @custom-variant season-effect (&:where([data-season-effect] *));
 @custom-variant effects-off (&:where([data-effects="off"] *));
 
+/*
+ * The resting layout of a scroll-driven section (One turn's contact sheet, Anatomy's exploded
+ * still), chosen by CSS so it is right at first paint: when the visitor prefers reduced motion,
+ * when the store's appearance reduces effects (data-motion on <html>, never in the admin), and
+ * when scripts do not run. JavaScript cannot decide this before hydration, and the OS preference
+ * is only known here.
+ */
+@custom-variant motion-still {
+  @media (prefers-reduced-motion: reduce) {
+    @slot;
+  }
+  &:where(:root[data-motion="reduced"]:not([data-area="admin"]) *) {
+    @slot;
+  }
+  @media (scripting: none) {
+    @slot;
+  }
+}
+
 /* Grounds: background plus the role colours that read on it. Section, Dialog and Drawer apply them. */
 @utility ground-stone {
   --color-ground: var(--color-stone);
