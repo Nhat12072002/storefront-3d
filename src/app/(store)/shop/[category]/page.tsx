@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
+import { contentMetadata } from "@/components/content/content-metadata";
 import { PageTransition } from "@/components/motion/page-transition";
 import { ListingBody, ListingSkeleton } from "@/components/shop/listing-body";
 import { ListingHero } from "@/components/shop/listing-hero";
@@ -28,11 +29,7 @@ export async function generateStaticParams() {
 export async function generateMetadata({ params }: CategoryPageProps): Promise<Metadata> {
   const category = await getCategoryBySlug((await params).category);
   if (!category) return { title: "Not found" };
-  return {
-    title: category.name,
-    description: category.description,
-    alternates: { canonical: routes.category(category.slug) },
-  };
+  return contentMetadata({ title: category.name, description: category.description, path: routes.category(category.slug) });
 }
 
 async function CategoryContent({ params, searchParams }: CategoryPageProps) {

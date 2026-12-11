@@ -35,6 +35,11 @@ export async function readQuoteSelection(): Promise<QuoteSelection> {
   return parsed.success ? parsed.data : EMPTY_QUOTE_SELECTION;
 }
 
+/** Forget the selection (an expired cookie with the same attributes). Server Actions only. */
+export async function clearQuoteSelection(): Promise<void> {
+  (await cookies()).set(CART_QUOTE_COOKIE, "", { ...baseCookieOptions(0), expires: new Date(0) });
+}
+
 /** Remember a selection. Server Actions only. */
 export async function writeQuoteSelection(selection: QuoteSelection): Promise<void> {
   const value = Buffer.from(JSON.stringify(selection), "utf8").toString("base64url");

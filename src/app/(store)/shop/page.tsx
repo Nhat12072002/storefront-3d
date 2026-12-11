@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
+import { contentMetadata } from "@/components/content/content-metadata";
 import { PageTransition } from "@/components/motion/page-transition";
 import { ListingBody, ListingSkeleton } from "@/components/shop/listing-body";
 import { ListingHero } from "@/components/shop/listing-hero";
@@ -12,11 +13,7 @@ const HEADING_ID = "listing-title";
 const DESCRIPTION =
   "Headphones, earbuds, speakers, turntables and hi-fi from independent makers, each measured in our listening room before it is listed.";
 
-export const metadata: Metadata = {
-  title: "Shop",
-  description: DESCRIPTION,
-  alternates: { canonical: routes.shop() },
-};
+export const metadata: Metadata = contentMetadata({ title: "Shop", description: DESCRIPTION, path: routes.shop() });
 
 async function ShopHero() {
   const summary = await summarizeListing({});

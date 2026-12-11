@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { sendEmail } = vi.hoisted(() => ({
@@ -15,10 +17,14 @@ vi.mock("@/lib/email", async (importOriginal) => ({
 }));
 
 import type { Prisma } from "@/generated/prisma/client";
+import { hashToken } from "@/lib/auth/tokens";
+import { COOKIE_NAMES } from "@/lib/cookies";
 import { db } from "@/lib/db";
 import { storedProductImagePath } from "@/lib/product-images";
+import { endCustomerSession } from "@/server/account";
 import { addCartLine, applyCartCoupon, getCart } from "@/server/cart";
-import { getPlacedOrder, placeOrder } from "@/server/checkout";
+import { CART_QUOTE_COOKIE } from "@/server/cart/quote-selection";
+import { getPlacedOrder, ORDER_CONFIRMATION_COOKIE, placeOrder } from "@/server/checkout";
 
 import { hasSeededDatabase } from "../setup/test-db";
 import { checkoutInput, createCommerceFixture, FIXTURE_PRICE, type CommerceFixture } from "./support/commerce-fixtures";
@@ -26,6 +32,17 @@ import { CookieJar, runInRequest } from "./support/request-context";
 
 /** Denmark: free ground shipping above $150 and 25% VAT on one $200 item. */
 const ONE_ITEM_TOTAL = FIXTURE_PRICE + FIXTURE_PRICE / 4;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Sign `userId` in on the browser `jar`: a session row and its cookie. Returns the token. */
+async function signIn(jar: CookieJar, userId: string): Promise<string> {
+  const token = randomBytes(32).toString("base64url");
+  await db.session.create({
+    data: { userId, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + DAY_MS), lastSeenAt: new Date() },
+  });
+  jar.set(COOKIE_NAMES.session, token);
+  return token;
+}
 
 async function guestWithItem(variantId: string, quantity = 1): Promise<CookieJar> {
   const jar = new CookieJar();
@@ -227,6 +244,30 @@ describe.skipIf(!hasSeededDatabase)("checkout: placing an order", () => {
     expect(order.userId).toBe(user.id);
     // Backorders may take the shelf below zero.
     expect(await stockOf(variantId)).toBe(-1);
+  });
+
+  it("shows an account's order to its session only, and signing out forgets it", async () => {
+    const user = await fixture.createCustomer("returning-buyer");
+    const jar = new CookieJar();
+    await runInRequest(jar, () => addCartLine(user, { variantId: fixture.products.plenty.variantIds[0], quantity: 1 }));
+    const result = await runInRequest(jar, () => placeOrder(user, checkoutInput(fixture, { email: user.email })));
+    if (!result.ok) throw new Error(result.error.message);
+    const { orderNumber } = result.data.outcome;
+
+    // The browser holds the confirmation cookie, but an account's order needs its session: on a shared
+    // computer the next person must not see it, its address included.
+    expect(jar.has(ORDER_CONFIRMATION_COOKIE)).toBe(true);
+    expect(await runInRequest(jar, () => getPlacedOrder(orderNumber))).toBeNull();
+    const token = await signIn(jar, user.id);
+    expect((await runInRequest(jar, () => getPlacedOrder(orderNumber)))?.order.number).toBe(orderNumber);
+
+    // Signing out leaves the next person nothing: no session, lists, order or delivery estimate.
+    jar.set(CART_QUOTE_COOKIE, "estimate");
+    await runInRequest(jar, () => endCustomerSession());
+    for (const name of [COOKIE_NAMES.session, COOKIE_NAMES.cart, ORDER_CONFIRMATION_COOKIE, CART_QUOTE_COOKIE]) {
+      expect(jar.has(name), name).toBe(false);
+    }
+    expect(await db.session.findUnique({ where: { tokenHash: hashToken(token) } })).toBeNull();
   });
 
   it("refuses an empty cart", async () => {

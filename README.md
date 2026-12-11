@@ -6,7 +6,7 @@
 
 Every product in the catalogue is modelled procedurally in three.js. The same models render the shop's product photography and turn live on the product page and the home page.
 
-![Version](https://img.shields.io/badge/version-0.3.1-2456d6)
+![Version](https://img.shields.io/badge/version-0.3.2-2456d6)
 ![Next.js](https://img.shields.io/badge/Next.js-16.5-000000?logo=nextdotjs&logoColor=white)
 ![React](https://img.shields.io/badge/React-19.3-149eca?logo=react&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)
@@ -270,10 +270,11 @@ The repository follows Git Flow:
 
 | Branch | Role |
 | --- | --- |
-| `main` | Released versions only; every merge is tagged (`v0.1.0`, `v0.2.0`, `v0.3.0`, `v0.3.1`) |
+| `main` | Released versions only; every merge is tagged (`v0.1.0`, `v0.2.0`, `v0.3.0`, `v0.3.1`, `v0.3.2`) |
 | `develop` | Integration branch; finished work arrives through merge commits |
 | `feature/*`, `fix/*`, `docs/*`, `chore/*` | One branch per area of work, merged into `develop` and kept for history |
 | `release/*` | Version bump and changelog, merged into `main` and back into `develop` |
+| `hotfix/*` | Urgent fixes to a released version: branched from `main`, merged into `main` with a tag and back into `develop` |
 
 The graph below is condensed: each branch is drawn as one dot labelled with its number of commits.
 
@@ -429,6 +430,13 @@ gitGraph
   merge release/0.3.1 tag: "v0.3.1"
   checkout develop
   merge release/0.3.1
+  checkout main
+  branch hotfix/0.3.2
+  commit id: "hotfix 0.3.2 · 8"
+  checkout main
+  merge hotfix/0.3.2 tag: "v0.3.2"
+  checkout develop
+  merge hotfix/0.3.2
 ```
 
 To see the full history locally:
@@ -451,11 +459,11 @@ npm run test:e2e   # end-to-end tests in Chrome, desktop and mobile
 
 | Suite | Files | Tests | What it covers |
 | --- | --- | --- | --- |
-| Unit | 29 | 818 | Money, pricing, tax, shipping, coupons, inventory, catalogue rules, the order state machine, rate limits, product pictures, appearance tokens and colour contrast, the lunar calendar and the seasons, and the PostgreSQL schema |
-| Integration | 23 | 279 | Seed, catalogue, cart, wishlist, checkout, the Stripe webhook, orders and rate limits on a copy of the seeded database, and every admin area, appearance and seasons included: access, lists, writes, cache tags and races |
+| Unit | 34 | 833 | Money, pricing, tax, shipping, coupons, inventory, catalogue rules and search text, the order state machine, rate limits, product pictures and share cards, appearance tokens and colour contrast, the lunar calendar and the seasons, and the PostgreSQL schema |
+| Integration | 23 | 288 | Seed, catalogue, cart, wishlist, checkout, the Stripe webhook, orders and rate limits on a copy of the seeded database, and every admin area, appearance and seasons included: access, lists, writes, cache tags and races |
 | End to end | 12 | 44 | Browsing, search, cart, checkout and tracking, the account, wishlist, support pages, 3D, phones, the admin from sign-in to a delivered order, appearance templates and preview, and seasonal effects |
 
-All 1,097 unit and integration tests and all 44 end-to-end tests pass. The integration tests also pass on PostgreSQL (279 tests, run with `TEST_DATABASE_URL` as [docs/DATABASES.md](docs/DATABASES.md) describes). The end-to-end run for this release used a production build (`npm run build`, then `npm start`) with its own copy of the database, because the tests place orders and create accounts.
+All 1,121 unit and integration tests and all 44 end-to-end tests pass. The integration tests also pass on PostgreSQL (288 tests, run with `TEST_DATABASE_URL` as [docs/DATABASES.md](docs/DATABASES.md) describes). The end-to-end run for this release used a production build (`npm run build`, then `npm start`) with its own copy of the database, because the tests place orders and create accounts.
 
 The admin tests sign in as the seeded admin. They read `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` from `.env` (or `E2E_ADMIN_EMAIL` and `E2E_ADMIN_PASSWORD`) and are skipped when neither is set.
 
@@ -465,6 +473,7 @@ The admin tests sign in as the seeded admin. They read `SEED_ADMIN_EMAIL` and `S
 - **Hosted libSQL (Turso) is untested.** `DATABASE_URL` accepts a `libsql://` URL, but nothing has run against Turso yet, and its migrations must be applied by hand. SQLite files and PostgreSQL run every test suite.
 - **Pictures rendered in the admin live in the database.** The store serves them itself, with a one-year cache. That suits a catalogue of this size; a large one would keep them in object storage behind a CDN.
 - **Rendering pictures needs WebGL 2** in the admin's browser, and the tab has to stay open in front while it renders: browsers stop drawing in background tabs, and the render then stops with a message.
+- **Back after signing out can still show a first name and a cart.** Pages that hold an account (the account, the admin, the cart, wishlist, contact form and checkout of a signed-in customer, and every order confirmation) are never stored by the browser, and a copy it keeps in its back/forward cache reloads. Other store pages the browser stored while someone was signed in can still show their first name in the header, their cart and their wishlist when Back reaches them after the sign-out.
 - **Seasonal effects cost some main-thread time on slow phones.** In lab runs with the CPU slowed four times, a few taps answered later while an effect drew. The effect pauses for each tap and draws at most 30 frames a second. Visitors can switch it off, and a season can use the subtle strength or no effect at all. The effects were tested in Chrome only.
 
 ## Roadmap

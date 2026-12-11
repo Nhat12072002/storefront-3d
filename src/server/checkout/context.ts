@@ -60,8 +60,10 @@ export async function getCheckoutContext(): Promise<CheckoutContextDTO> {
 
 /**
  * The order shown on the confirmation page (`routes.checkoutSuccess`), with its live status: PENDING
- * until a hosted payment is confirmed. Only for the browser that placed it (signed confirmation
- * cookie) or the signed-in customer who owns it; null otherwise, so the page can answer notFound().
+ * until a hosted payment is confirmed. Only for the signed-in customer who owns it, or, for a guest
+ * order, the browser that placed it (signed confirmation cookie); null otherwise, so the page can
+ * answer notFound(). The cookie never opens an account's order, which needs its session: signing
+ * out, here or from another device, closes it even where the cookie is left.
  * Request-time: render it inside `<Suspense>`.
  */
 export async function getPlacedOrder(orderNumber: string): Promise<OrderTrackingDTO | null> {
@@ -72,5 +74,6 @@ export async function getPlacedOrder(orderNumber: string): Promise<OrderTracking
   const tracking = await loadOrderTracking({ number }, "customer");
   if (!tracking) return null;
   const isOwner = user !== null && tracking.order.userId === user.id;
-  return isOwner || isRemembered ? tracking : null;
+  const isGuestOrder = tracking.order.userId === null;
+  return isOwner || (isRemembered && isGuestOrder) ? tracking : null;
 }

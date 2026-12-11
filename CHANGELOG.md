@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-12
+
+Fixes for the first production deployment, on Vercel with PostgreSQL.
+
+### Fixed
+
+- The home page no longer fails to hydrate (React error #418) after its static
+  shell is regenerated, which happens after an order or an admin change. The
+  seasonal effect is drawn right after hydration, so the server's HTML no longer
+  depends on the path it was rendered for.
+- A search with a control character, such as `?q=%00`, no longer breaks the
+  search, shop, category and collection pages or makes the suggestions API
+  answer 500 on PostgreSQL. Control characters now separate words like spaces,
+  in the store's search and in the search box of the admin lists.
+- Links to the store show a picture when they are shared. The home page pointed
+  at an editorial card that is not in the repository and answered 404, and the
+  shop, category, collection, FAQ, contact, order tracking and policy pages had
+  no picture. They now fall back to the flagship's product card. The home page
+  states its site name, locale and type again, and the listing pages their URL.
+
+### Security
+
+- After someone signs out on a shared computer, Back in that tab no longer
+  shows their account pages, their checkout or their order confirmation, and
+  the other tabs of the browser that showed their account reload. The account
+  and admin pages, and the cart, wishlist, contact form and checkout of a
+  signed-in customer, are sent with `Cache-Control: private, no-store`, and so
+  is every order confirmation. A page the browser restores from its
+  back/forward cache is reloaded once someone has been signed in on it.
+  Signing out replaces the page in the browser history and also forgets the
+  order the browser placed last and where the cart was estimated to. Other
+  store pages that the browser stored while someone was signed in can still
+  show their first name, cart and wishlist on Back.
+- The order confirmation cookie opens only a guest's order. An account's order
+  needs its session, so the confirmation page no longer shows it once the
+  account is signed out, on this browser or from another device. The page
+  offers to sign in instead.
+
 ## [0.3.1] - 2026-12-11
 
 Fixes for the development server.
@@ -181,7 +219,8 @@ render pipeline. No storefront pages yet.
   a headless render route and script, rendered product images and Open Graph cards.
 - Documentation: the README, code conventions, Next.js 16 notes and the catalogue plan.
 
-[Unreleased]: https://github.com/Nhat12072002/storefront-3d/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/Nhat12072002/storefront-3d/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/Nhat12072002/storefront-3d/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/Nhat12072002/storefront-3d/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Nhat12072002/storefront-3d/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Nhat12072002/storefront-3d/compare/v0.1.0...v0.2.0

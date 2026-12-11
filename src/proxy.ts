@@ -6,7 +6,8 @@ import { readProxySession } from "@/lib/auth/proxy-session";
 import { COOKIE_NAMES } from "@/lib/cookies";
 
 /**
- * Gate for the account and the admin, run before any page renders.
+ * Gate for the account and the admin, run before any page renders, and the cache marking of the pages
+ * that hold a signed-in customer's data.
  *
  * - A visitor without a session cookie is sent to sign in (and back afterwards).
  * - On admin pages the session behind the cookie is looked up once: a dead session is sent to sign in,
@@ -25,6 +26,15 @@ import { COOKIE_NAMES } from "@/lib/cookies";
  *
  * Only page loads are gated. Server Actions are POST requests to the page's URL; redirecting one would
  * replay the POST against the sign-in page, so they go through and answer for themselves.
+ *
+ * A page load that goes through to a page behind a session is marked `Cache-Control: private, no-store`,
+ * and so is a load of the cart, the wishlist, the contact form or checkout that carries a session
+ * cookie (those pages are open to guests, so they are never gated), and every load of the order
+ * confirmation. They hold one person's orders, addresses, lists, name or customers, yet their static
+ * shell is served as cacheable, and a browser shows a stored document again on Back without asking
+ * the server: after signing out on a shared computer, Back would bring the account back. `no-store`
+ * keeps the page out of the browser's HTTP cache. A copy restored from the back/forward cache is
+ * reloaded on the client (ReloadOnRestore).
  */
 
 const PUBLIC_PATHS: ReadonlySet<string> = new Set(PUBLIC_ACCOUNT_PATHS);
@@ -37,13 +47,46 @@ const TRAILING_SLASHES = /\/+$/;
  */
 const NOT_FOUND_PATH = "/_proxy/not-found";
 
+/** For the pages behind a session: never stored by the browser or a shared cache. */
+const PRIVATE_CACHE_CONTROL = "private, no-store";
+
+/**
+ * Open to guests, but a signed-in customer's cart, wishlist, saved addresses and orders show there,
+ * and the contact form opens with their name and email.
+ */
+const PERSONAL_STORE_PATHS: ReadonlySet<string> = new Set([
+  routes.cart(),
+  routes.wishlist(),
+  routes.checkout(),
+  routes.contact(),
+]);
+
+/** The order confirmation shows a name, an email and an address to whoever may open it, guests included. */
+const ORDER_CONFIRMATION_PATH = `${routes.checkout()}/success`;
+
 function normalizePath(pathname: string): string {
   return pathname.replace(TRAILING_SLASHES, "") || "/";
+}
+
+function isPersonalStorePath(pathname: string): boolean {
+  const checkoutRoot = routes.checkout();
+  return PERSONAL_STORE_PATHS.has(pathname) || pathname.startsWith(`${checkoutRoot}/`);
 }
 
 function isAdminPath(pathname: string): boolean {
   const adminRoot = routes.admin();
   return pathname === adminRoot || pathname.startsWith(`${adminRoot}/`);
+}
+
+/**
+ * Lets the request through to a page that holds one person's data, which no cache may keep. Not in
+ * development: Next copies these headers into the request too, and there a request `Cache-Control`
+ * of `no-cache` (a hard reload) is what skips the server caches; dev sends no-store on every page.
+ */
+function throughPrivately(): NextResponse {
+  const response = NextResponse.next();
+  if (process.env.NODE_ENV !== "development") response.headers.set("Cache-Control", PRIVATE_CACHE_CONTROL);
+  return response;
 }
 
 function redirectToSignIn(request: NextRequest): NextResponse {
@@ -53,20 +96,25 @@ function redirectToSignIn(request: NextRequest): NextResponse {
 
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const pathname = normalizePath(request.nextUrl.pathname);
-  if (!NAVIGATION_METHODS.has(request.method) || PUBLIC_PATHS.has(pathname)) return NextResponse.next();
+  if (!NAVIGATION_METHODS.has(request.method)) return NextResponse.next();
 
   const token = request.cookies.get(COOKIE_NAMES.session)?.value;
+  if (isPersonalStorePath(pathname)) {
+    const isPersonal = token !== undefined || pathname === ORDER_CONFIRMATION_PATH;
+    return isPersonal ? throughPrivately() : NextResponse.next();
+  }
+  if (PUBLIC_PATHS.has(pathname)) return NextResponse.next();
   if (token === undefined) return redirectToSignIn(request);
-  if (!isAdminPath(pathname)) return NextResponse.next();
+  if (!isAdminPath(pathname)) return throughPrivately();
 
   const session = await readProxySession(token);
   if (session.kind === "signed-out") return redirectToSignIn(request);
   if (session.kind === "signed-in" && session.role !== Role.ADMIN) {
     return NextResponse.rewrite(new URL(NOT_FOUND_PATH, request.url), { status: 404 });
   }
-  return NextResponse.next();
+  return throughPrivately();
 }
 
 export const config = {
-  matcher: ["/account/:path*", "/admin/:path*"],
+  matcher: ["/account/:path*", "/admin/:path*", "/cart", "/wishlist", "/contact", "/checkout/:path*"],
 };

@@ -10,11 +10,32 @@ test.describe("account", () => {
     const accountNav = main.getByRole("navigation", { name: "Account" });
     await expect(accountNav.getByRole("link", { name: /Overview/ })).toHaveAttribute("aria-current", "page");
 
-    await accountNav.getByRole("button", { name: "Sign out" }).click();
+    // Another tab of this browser shows the account too. Wait until its scripts have run (no request
+    // for a while), so it listens for the sign-out.
+    const otherTab = await page.context().newPage();
+    await expect(await openPage(otherTab, "/account")).toContainText(customer.email);
+    await otherTab.waitForLoadState("networkidle");
+
+    // Sign out from a page loaded as a document, with the overview one step before it in the history.
+    const orders = await openPage(page, "/account/orders");
+    await orders.getByRole("navigation", { name: "Account" }).getByRole("button", { name: "Sign out" }).click();
     await expect(page).toHaveURL(/\/$/, { timeout: FIRST_VISIT_TIMEOUT_MS });
+
+    // The other tab reloads, and the server sends it to sign in.
+    await expect(otherTab).toHaveURL(/\/account\/sign-in\?next=%2Faccount$/, { timeout: FIRST_VISIT_TIMEOUT_MS });
+    await expect(otherTab.getByText(customer.email)).toHaveCount(0);
+    await otherTab.close();
     await expect(page.getByRole("banner").getByRole("link", { name: "Sign in" })).toBeVisible({
       timeout: FIRST_VISIT_TIMEOUT_MS,
     });
+
+    // Back shows nothing of the account: the home page took the orders page's place in the history, and
+    // the overview entry before it asks the server again, which sends the signed-out visitor to sign in.
+    // (The no-store header itself is checked in tests/integration/proxy-gate.test.ts.) On a history
+    // navigation Chrome may reuse a redirect it stored for the router, which adds `_rsc` to the URL.
+    await page.goBack();
+    await expect(page).toHaveURL(/\/account\/sign-in\?next=%2Faccount(&_rsc=[\w-]+)?$/, { timeout: FIRST_VISIT_TIMEOUT_MS });
+    await expect(page.getByText(customer.email)).toHaveCount(0);
 
     // The session is gone: the account sends the visitor to sign in again.
     await page.goto("/account");
