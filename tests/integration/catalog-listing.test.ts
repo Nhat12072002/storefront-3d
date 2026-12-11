@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { db } from "@/lib/db";
-import { listProducts } from "@/server/catalog";
+import { listProducts, searchSuggestions } from "@/server/catalog";
 
 import { hasSeededDatabase } from "../setup/test-db";
 
@@ -103,5 +103,19 @@ describe.runIf(isCatalogSeeded)("listProducts with the seeded catalog", () => {
 
     const nothing = await listProducts({ ...ALL, q: "zzzz-no-such-thing" });
     expect(nothing.total).toBe(0);
+  });
+
+  // PostgreSQL refuses U+0000 in a text value: "?q=%00" used to fail the query on every page that
+  // searches, and the suggestions API answered 500. Control characters now separate words.
+  it("treats control characters in the search text as spaces", async () => {
+    // Like a search made only of punctuation: nothing to match, and no error.
+    expect((await listProducts({ ...ALL, q: "\u0000" })).total).toBe(0);
+
+    const byBrand = await listProducts({ ...ALL, q: "Nordhavn" });
+    expect(slugsOf(await listProducts({ ...ALL, q: "\u0000Nordhavn\u0000" }))).toEqual(slugsOf(byBrand));
+
+    const suggestions = await searchSuggestions("nord\u0000");
+    expect(suggestions.brands.map((brand) => brand.slug)).toContain("nordhavn");
+    expect(await searchSuggestions("\u0000")).toEqual({ products: [], categories: [], brands: [], terms: [] });
   });
 });

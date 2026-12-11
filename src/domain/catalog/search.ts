@@ -30,6 +30,11 @@ export const SEARCH_RANK = {
 
 /** Unicode combining diacritical marks (U+0300 to U+036F), left over after NFKD decomposition. */
 const COMBINING_MARKS = /[\u0300-\u036f]/g;
+/**
+ * Control characters (C0, DEL and C1). They separate words like spaces do. PostgreSQL refuses U+0000
+ * in a text value, so a NUL kept in a query ("?q=%00") failed the whole product query.
+ */
+const CONTROL_CHARACTERS = /\p{Cc}/gu;
 const WHITESPACE_RUN = /\s+/g;
 /**
  * Characters that end a token. The list includes the LIKE wildcards (% and _), so a token can never
@@ -40,9 +45,18 @@ const EDGE_PUNCTUATION = /^[.-]+|[.-]+$/g;
 const WORD_SEPARATORS = /[\s%_\\'"`~!@#$^&*()+=[\]{}|;:,<>/?.-]+/;
 const SORT_LOCALE = "en";
 
-/** Lowercase, strip diacritics and collapse whitespace. `Product.searchText` is stored in this form. */
+/**
+ * Lowercase, strip diacritics, turn control characters into spaces and collapse whitespace.
+ * `Product.searchText` is stored in this form.
+ */
 export function normalizeSearchText(input: string): string {
-  return input.normalize("NFKD").replace(COMBINING_MARKS, "").toLowerCase().replace(WHITESPACE_RUN, " ").trim();
+  return input
+    .normalize("NFKD")
+    .replace(COMBINING_MARKS, "")
+    .replace(CONTROL_CHARACTERS, " ")
+    .toLowerCase()
+    .replace(WHITESPACE_RUN, " ")
+    .trim();
 }
 
 /** Canonical form of a query: equal searches produce the same string, and so the same cache key. */
