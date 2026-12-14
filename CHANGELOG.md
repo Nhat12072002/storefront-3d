@@ -56,6 +56,8 @@ audit log. The database migration makes every 0.3 administrator an Owner.
 - The seed keeps the audit trail. It refuses a database that is not local where
   staff have used the admin, unless `SEED_WIPE_STAFF=1` is set as well as
   `SEED_FORCE=1`.
+- Changing your password in the account settings counts as a sign-in: the last
+  sign-in shown in the account and in the admin moves to it.
 
 ### Security
 
@@ -70,11 +72,19 @@ audit log. The database migration makes every 0.3 administrator an Owner.
   account, or disable an Owner ask for the actor's own password, at most ten
   times in 15 minutes.
 - A disabled account gets the same sign-in error as a wrong password. Disabling
-  it ends its sessions and withdraws its password reset links at once.
+  it ends its sessions and withdraws its password reset links at once. Enabling
+  it again does the same, so nothing left from before signs it in.
+- A password reset or a disable from the admin stands when it lands while the
+  account's holder signs in, changes their password or signs out their other
+  devices. The sign-in fails as for a wrong password, and the other two say the
+  password was changed elsewhere and ask to sign in again, with no session.
 - Changing a password also withdraws the account's password reset links.
 - A staff member can make at most 30 access changes in 15 minutes and 10
   subscriber exports an hour, and every export is recorded.
 - The database refuses to change or delete an audit row.
+- On a database that is not local, the seed refuses the public demo passwords,
+  and `npm run db:seed:staff -- --remote` refuses them and a password shared by
+  two test accounts.
 
 ### Upgrading
 
@@ -82,7 +92,8 @@ audit log. The database migration makes every 0.3 administrator an Owner.
   columns, inserts the preset roles and makes every account with
   `User.role = 'ADMIN'` an Owner. It only adds, so 0.3.2 runs on a migrated
   database. Run `npm run db:deploy` before deploying 0.4.0, then
-  `npm run db:seed:staff -- --remote` for test accounts. `docs/DATABASES.md`,
+  `npm run db:seed:staff -- --remote` for test accounts, with a password of its
+  own for each role. `docs/DATABASES.md`,
   "Upgrading to 0.4.0", has the order, the checks and the rollback.
 - `User.role` now only mirrors "active Owner", so a rollback to 0.3.2 gives the
   admin to nobody else. Nothing authorizes on it: admin code uses

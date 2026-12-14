@@ -150,7 +150,7 @@ The store runs on a local SQLite file by default. To run it on PostgreSQL (Neon,
 
 ### Demo data
 
-- **Accounts:** `npm run db:seed` creates the Owner and one customer account from the `SEED_ADMIN_*` and `SEED_CUSTOMER_*` values in `.env`. With `SEED_STAFF_PASSWORD` set, as in `.env.example`, it also creates one test account per preset role: `staff-admin@`, `manager@`, `catalog@`, `warehouse@`, `support@` and `viewer@` at the Owner's domain. Change all of them before you deploy anywhere. You can also create your own account at `/account/sign-up`.
+- **Accounts:** `npm run db:seed` creates the Owner and one customer account from the `SEED_ADMIN_*` and `SEED_CUSTOMER_*` values in `.env`. With `SEED_STAFF_PASSWORD` set, as in `.env.example`, it also creates one test account per preset role: `staff-admin@`, `manager@`, `catalog@`, `warehouse@`, `support@` and `viewer@` at the Owner's domain, all with that one password, which is for a local database. Change all of them before you deploy anywhere: on a database that is not local the seed refuses the demo passwords, and `npm run db:seed:staff -- --remote` needs a different `SEED_STAFF_<ROLE>_PASSWORD` for each role. You can also create your own account at `/account/sign-up`.
 - **Coupons:** `WELCOME10`, `WINTER20`, `FIFTYOFF` and `FREESHIP` are valid. `EXPIRED15` and `MAXEDOUT` exist to show the error states.
 - **Payments:** with empty Stripe keys, checkout uses a clearly labelled demo flow and no money moves. With Stripe test keys (`sk_test_…`), checkout redirects to Stripe Checkout. To receive webhooks locally, run `stripe listen --forward-to localhost:3000/api/webhooks/stripe`.
 - **Email:** with `EMAIL_PROVIDER=console`, password reset links and order emails are printed to the server log.
@@ -188,7 +188,7 @@ Copy `.env.example` to `.env`. Never commit `.env`.
 | `AUTH_SECRET` | Secret that signs sessions and short-lived tokens |
 | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | The Owner account created by the seed |
 | `SEED_CUSTOMER_EMAIL`, `SEED_CUSTOMER_PASSWORD` | Customer account created by the seed |
-| `SEED_STAFF_PASSWORD` | Optional: the password of one test account per preset role, created by the seed and `npm run db:seed:staff` |
+| `SEED_STAFF_PASSWORD` | Optional, for a local database: one password for the test account of every preset role, created by the seed and `npm run db:seed:staff`. With `--remote`, set a different `SEED_STAFF_<ROLE>_PASSWORD` for each role instead |
 | `SEED_STAFF_<ROLE>_EMAIL`, `SEED_STAFF_<ROLE>_PASSWORD` | Optional, per preset (`ADMIN`, `MANAGER`, `CATALOG`, `WAREHOUSE`, `SUPPORT`, `VIEWER`): another address, or a password of its own |
 | `SEED_FORCE`, `SEED_WIPE_STAFF` | Leave unset. `1` lets the seed, which empties the database, run on one that is not local: see [docs/DATABASES.md](docs/DATABASES.md) |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Stripe test keys; leave empty for the demo payment flow |

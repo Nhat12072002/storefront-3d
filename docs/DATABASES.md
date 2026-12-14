@@ -61,7 +61,8 @@ database of its own.
 
    The seed deletes every row first, so it refuses a database that is not on `localhost` (and any database
    when `NODE_ENV=production`) unless `SEED_FORCE=1` is set. On such a database where staff have used the
-   admin, it also needs `SEED_WIPE_STAFF=1` (see "Staff access"). A production store runs
+   admin, it also needs `SEED_WIPE_STAFF=1`, and on one that is not local it refuses the public demo
+   passwords (see "Staff access"). A production store runs
    `npm run db:deploy` only, and never the seed: `npm run db:seed:staff` adds staff test accounts to a
    database that is kept.
 
@@ -85,7 +86,8 @@ Any of these gives a server on `localhost` (the seed runs there without `SEED_FO
 The unit and integration suites (`npm test`) run on SQLite unless `TEST_DATABASE_URL` names a PostgreSQL
 database. Give the tests a database of their own: the setup seeds it, which empties it first. The setup
 sets `SEED_WIPE_STAFF=1` for that seed, because the suites create staff there and the database serves
-them alone; a test database that is not on `localhost` still needs `SEED_FORCE=1`.
+them alone; a test database that is not on `localhost` still needs `SEED_FORCE=1`, and `SEED_*` passwords
+of its own: the seed refuses the public demo passwords of `.env.example` there.
 
 ```bash
 # SQLite: integration tests run on prisma/test.db, a copy of the seeded prisma/dev.db.
@@ -272,9 +274,11 @@ address is `SEED_STAFF_<ROLE>_EMAIL`, else `staff-admin@`, `manager@`, `catalog@
 `support@` or `viewer@` at the domain of `SEED_ADMIN_EMAIL`. A preset with no password is skipped. The
 operator chose these passwords, so the accounts are not asked to change them.
 
-On a database that is not local, `SEED_FORCE=1` lets the seed run (see "PostgreSQL" above). If an audit
-row there names a staff member who acted in the admin, the seed also needs `SEED_WIPE_STAFF=1`, because it
-deletes every staff account and custom role. The test setup sets it for `TEST_DATABASE_URL`.
+On a database that is not local, `SEED_FORCE=1` lets the seed run (see "PostgreSQL" above). There it
+refuses the public demo passwords of `.env.example` for every account it creates, the Owner, the customer
+and the staff test accounts, with no override, and names the variables to change. If an audit row there
+names a staff member who acted in the admin, the seed also needs `SEED_WIPE_STAFF=1`, because it deletes
+every staff account and custom role. The test setup sets it for `TEST_DATABASE_URL`.
 
 ### Staff accounts on a kept database: `npm run db:seed:staff`
 
@@ -286,8 +290,9 @@ way to get them on a production database:
 - It creates each configured staff test account (the `SEED_STAFF_*` variables above) whose address is
   free. An account that exists is reported as "exists, left unchanged".
 - Each creation goes in the audit trail with "Command line" as the actor.
-- With `--remote`, it refuses the public demo passwords of `.env.example`, with no override. Give it
-  strong passwords for that run only, kept outside the repository.
+- With `--remote`, it refuses the public demo passwords of `.env.example`, and one password for two
+  accounts, with no override: `SEED_STAFF_PASSWORD` alone gives every role the same one. Set a different
+  strong `SEED_STAFF_<ROLE>_PASSWORD` for each role, for that run only, kept outside the repository.
 
 ### Break-glass: `npm run db:grant-owner`
 
@@ -395,9 +400,11 @@ Do these steps in this order:
 3. **Database first.** Run `npm run db:deploy` with the production `DIRECT_DATABASE_URL`. `npm run build`
    runs no migration, so this step is always manual and always first. The running 0.3.2 keeps working.
 4. Deploy 0.4.0.
-5. Run `npm run db:seed:staff -- --remote` with the production URLs and strong `SEED_STAFF_*` passwords
-   set for that run only, kept outside git. The test accounts stay enabled for testing; disable or
-   delete them in Users when they are no longer needed.
+5. Run `npm run db:seed:staff -- --remote` (`'--'` in Windows PowerShell: see "Which database the
+   scripts write to") with the production URLs and a different strong `SEED_STAFF_<ROLE>_PASSWORD` for
+   each role, set for that run only and kept outside git: `--remote` refuses one password for two
+   accounts. The test accounts stay enabled for testing; disable or delete them in Users when they are no
+   longer needed.
 6. Check as the Owner: Users lists every account, Roles shows the seven presets, the Audit log shows the
    migration's rows, a customer gets 404 at `/admin`, and the Viewer test account sees its sections and
    gets 404 at `/admin/users`.
