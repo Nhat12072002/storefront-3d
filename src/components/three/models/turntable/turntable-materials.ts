@@ -5,7 +5,6 @@ import { Color, FrontSide, MeshPhysicalMaterial, MeshStandardMaterial } from "th
 
 import { getTexture } from "../../materials/texture-cache";
 import { RECORD_GROOVES_NORMAL, RECORD_GROOVES_ORM, RECORD_LABEL_PRINT } from "../../materials/turntable-textures";
-import { useDisposable } from "../shared/use-disposable";
 
 /**
  * Colour-independent materials of a turntable: the record's vinyl and the smoked acrylic lid.
@@ -85,9 +84,53 @@ const DARK_INK_SHARE = 0.22;
 const SILVER_INK = new Color(0.62, 0.62, 0.6);
 const SILVER_INK_SHARE = 0.85;
 
+export interface LabelMaterials {
+  paper: MeshStandardMaterial;
+  print: MeshStandardMaterial;
+}
+
+/**
+ * Each deck's label materials, by the detail material whose colour they take. They live as long
+ * as that material rather than the platter: a platter that mounts again keeps them, so their
+ * shader programs are never released and linked again in a visible frame (a new material whose
+ * old twin was already disposed finds no program to share). They go with the detail material,
+ * when the model unmounts.
+ */
+const labels = new WeakMap<MeshPhysicalMaterial, LabelMaterials>();
+
+function createLabelPrint(): MeshStandardMaterial {
+  const print = new MeshStandardMaterial({
+    name: "record-label-print",
+    roughness: LABEL_ROUGHNESS - 0.2,
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -4,
+  });
+  print.alphaMap = getTexture(RECORD_LABEL_PRINT);
+  return print;
+}
+
+/** The label materials of the deck whose detail material is `detail`, made on first use. */
+export function getLabelMaterials(detail: MeshPhysicalMaterial): LabelMaterials {
+  const existing = labels.get(detail);
+  if (existing) return existing;
+  const created: LabelMaterials = {
+    paper: new MeshStandardMaterial({ name: "record-label", roughness: LABEL_ROUGHNESS }),
+    print: createLabelPrint(),
+  };
+  detail.addEventListener("dispose", () => {
+    created.paper.dispose();
+    created.print.dispose();
+  });
+  labels.set(detail, created);
+  return created;
+}
+
 /** Matte paper label in the colour of the detail slot (it follows the colourway cross-fade). */
 export function useLabelMaterial(detail: MeshPhysicalMaterial): MeshStandardMaterial {
-  const material = useDisposable(() => new MeshStandardMaterial({ name: "record-label", roughness: LABEL_ROUGHNESS }), "record-label");
+  const material = getLabelMaterials(detail).paper;
   useFrame(() => {
     material.color.copy(detail.color);
   });
@@ -100,19 +143,7 @@ export function useLabelMaterial(detail: MeshPhysicalMaterial): MeshStandardMate
  * paper beneath it.
  */
 export function useLabelPrintMaterial(detail: MeshPhysicalMaterial): MeshStandardMaterial {
-  const material = useDisposable(() => {
-    const print = new MeshStandardMaterial({
-      name: "record-label-print",
-      roughness: LABEL_ROUGHNESS - 0.2,
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -4,
-    });
-    print.alphaMap = getTexture(RECORD_LABEL_PRINT);
-    return print;
-  }, "record-label-print");
+  const material = getLabelMaterials(detail).print;
   useFrame(() => {
     const { r, g, b } = detail.color;
     const luminance = r * 0.2126 + g * 0.7152 + b * 0.0722;
