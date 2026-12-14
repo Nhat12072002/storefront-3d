@@ -1,10 +1,8 @@
-import { AlertCircle } from "lucide-react";
-import { useId, type ReactNode } from "react";
+import { useId } from "react";
 
-import { AdminFormSection } from "@/components/admin/kit";
+import { AdminFormSection, CheckboxGroup } from "@/components/admin/kit";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field } from "@/components/ui/field";
-import { ICON_PROPS } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { RadioCard, RadioGroup } from "@/components/ui/radio";
 import { Select } from "@/components/ui/select";
@@ -257,23 +255,6 @@ export function CopySection({ index, sheet, limits, fieldError }: SheetSectionPr
         />
       </Field>
     </AdminFormSection>
-  );
-}
-
-/** A fieldset of checkboxes with the legend, error and hint of RadioGroup. */
-function CheckboxGroup({ legend, hint, error, children }: { legend: string; hint: string; error?: string; children: ReactNode }) {
-  return (
-    <fieldset className="flex min-w-0 flex-col">
-      <legend className="mb-2 text-small font-medium text-fg">{legend}</legend>
-      {children}
-      {error ? (
-        <p className="mt-2 flex items-start gap-2 text-caption text-error">
-          <AlertCircle {...ICON_PROPS} className="mt-px size-4 shrink-0" />
-          <span>{error}</span>
-        </p>
-      ) : null}
-      <p className="mt-2 text-caption text-fg-muted">{hint}</p>
-    </fieldset>
   );
 }
 

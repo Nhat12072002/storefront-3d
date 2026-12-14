@@ -18,6 +18,7 @@ export {
   type AdminPageHeaderSkeletonProps,
 } from "./admin-page-header";
 export { AdminSaveBar, type AdminSaveBarProps } from "./admin-save-bar";
+export { CheckboxGroup, type CheckboxGroupProps } from "./checkbox-group";
 export { ConfirmDialog, type ConfirmDialogProps } from "./confirm-dialog";
 export {
   DataTable,
