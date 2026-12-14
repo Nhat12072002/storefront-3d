@@ -6,8 +6,11 @@
  * - One entry per task: each waits for its own `scheduler.postTask` background task, or idle
  *   callback (timeout IDLE_TIMEOUT_MS), and the next is only scheduled once it is done. A stepped
  *   entry takes one task per step.
- * - A piece is handed over once. One nobody takes within PREBUILT_TTL_MS (the stage never
- *   mounted, or mounted with other keys) is disposed.
+ * - A piece is shared: every mounted component with its key holds the same one (two stages of one
+ *   model, as a product page's live view and its Anatomy, build it once). The store disposes it
+ *   once nobody holds it and PREBUILT_TTL_MS has passed: a piece no stage took (it never mounted,
+ *   or mounted with other keys), or one the last stage let go of (a stage that mounts again within
+ *   that time takes it back without building).
  * - Keys a mounted component holds are not built again: a colour change that only swaps the
  *   plinth's grain rebuilds the plinth, not the arm the model already shows.
  *
@@ -28,7 +31,7 @@
  */
 export type GeometryPlanEntry = { key: string } & ({ build: () => unknown } | { steps: () => Iterator<void, unknown, undefined> });
 
-/** How long a prebuilt piece waits for its component before it is disposed. */
+/** How long a prebuilt piece nobody holds waits for a component before it is disposed. */
 export const PREBUILT_TTL_MS = 30_000;
 /** The longest an idle callback may wait for an idle period before it runs anyway. */
 const IDLE_TIMEOUT_MS = 500;
@@ -37,7 +40,10 @@ const RESOLVED: Promise<void> = Promise.resolve();
 
 interface Prebuilt {
   value: unknown;
-  expiry: ReturnType<typeof setTimeout>;
+  /** Mounted components holding the value. */
+  holders: number;
+  /** The disposal pending while nobody holds the value. */
+  expiry: ReturnType<typeof setTimeout> | null;
 }
 
 interface QueuedEntry {
@@ -51,7 +57,7 @@ const prebuilt = new Map<string, Prebuilt>();
 /** Keys waiting for their task, each with the promise that settles once it is built (or skipped). */
 const queued = new Map<string, Promise<void>>();
 const queue: QueuedEntry[] = [];
-/** How many mounted components hold each key. */
+/** How many mounted components hold a value of their own (one they built) under each key. */
 const held = new Map<string, number>();
 let isPumping = false;
 
@@ -82,28 +88,33 @@ export function peekPrebuilt<T>(key: string): T | undefined {
   return prebuilt.get(key)?.value as T | undefined;
 }
 
-/** Takes the value prebuilt under `key`, once: a second take finds nothing. */
-export function takePrebuilt<T>(key: string): T | undefined {
-  const entry = prebuilt.get(key);
-  if (!entry) return undefined;
-  clearTimeout(entry.expiry);
-  prebuilt.delete(key);
-  return entry.value as T;
-}
-
 /**
- * A mounted component holds `value` under `key`: if it is the prebuilt one, the store lets go of
- * it (the component disposes it from now on), and while it is held no prebuild builds the key
- * again. Returns the release, for the component's unmount.
+ * A mounted component holds `value` under `key`; returns the release, for its unmount. While a key
+ * is held no prebuild builds it again.
+ *
+ * - The prebuilt value is shared: each holder counts, and the release of the last one leaves it
+ *   to the store, which disposes it PREBUILT_TTL_MS later unless a component holds it again.
+ * - Any other value (the component found nothing prebuilt and built its own) is the component's:
+ *   the release disposes it.
  */
 export function holdPrebuilt(key: string, value: unknown): () => void {
-  if (prebuilt.get(key)?.value === value) takePrebuilt(key);
+  const shared = prebuilt.get(key);
+  if (shared && shared.value === value) {
+    shared.holders += 1;
+    if (shared.expiry !== null) clearTimeout(shared.expiry);
+    shared.expiry = null;
+    return once(() => {
+      shared.holders -= 1;
+      if (shared.holders === 0) expireLater(key, shared);
+    });
+  }
   held.set(key, (held.get(key) ?? 0) + 1);
-  return () => {
+  return once(() => {
     const count = (held.get(key) ?? 1) - 1;
     if (count > 0) held.set(key, count);
     else held.delete(key);
-  };
+    disposeValue(value);
+  });
 }
 
 /** Runs a stepped build to its end in one go: what a component does when nothing was prebuilt. */
@@ -116,6 +127,16 @@ export function completeSteps<T>(steps: Iterator<void, T, undefined>): T {
 
 function isHeld(key: string): boolean {
   return (held.get(key) ?? 0) > 0;
+}
+
+/** A release that only counts the first time it is called. */
+function once(release: () => void): () => void {
+  let isReleased = false;
+  return () => {
+    if (isReleased) return;
+    isReleased = true;
+    release();
+  };
 }
 
 function enqueue(entry: GeometryPlanEntry): Promise<void> {
@@ -162,12 +183,19 @@ function advance(next: QueuedEntry): boolean {
 }
 
 function store(key: string, value: unknown): void {
-  const expiry = setTimeout(() => {
-    if (prebuilt.get(key)?.value !== value) return;
+  const entry: Prebuilt = { value, holders: 0, expiry: null };
+  prebuilt.set(key, entry);
+  expireLater(key, entry);
+}
+
+/** Disposes a piece nobody holds once PREBUILT_TTL_MS has passed, unless a component holds it by then. */
+function expireLater(key: string, entry: Prebuilt): void {
+  entry.expiry = setTimeout(() => {
+    entry.expiry = null;
+    if (entry.holders > 0 || prebuilt.get(key) !== entry) return;
     prebuilt.delete(key);
-    disposeValue(value);
+    disposeValue(entry.value);
   }, PREBUILT_TTL_MS);
-  prebuilt.set(key, { value, expiry });
 }
 
 interface Disposable {

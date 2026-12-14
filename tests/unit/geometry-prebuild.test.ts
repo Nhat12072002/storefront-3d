@@ -125,16 +125,15 @@ describe("prebuildGeometry", () => {
     expect(peekPrebuilt("a")).toBeInstanceOf(Piece);
   });
 
-  it("hands a piece over once; reading it leaves it in place", async () => {
-    const { prebuildGeometry, peekPrebuilt, takePrebuilt } = await loadPrebuild();
+  it("leaves a piece in place when it is read or held, for every mount of its key", async () => {
+    const { prebuildGeometry, peekPrebuilt, holdPrebuilt } = await loadPrebuild();
     await prebuildGeometry([entry("a")]);
 
     const piece = peekPrebuilt<Piece>("a");
     expect(piece).toBeInstanceOf(Piece);
     expect(peekPrebuilt("a")).toBe(piece);
-    expect(takePrebuilt("a")).toBe(piece);
-    expect(takePrebuilt("a")).toBeUndefined();
-    expect(peekPrebuilt("a")).toBeUndefined();
+    holdPrebuilt("a", piece);
+    expect(peekPrebuilt("a")).toBe(piece);
   });
 
   it("disposes a piece nobody takes within 30 seconds, records member by member", async () => {
@@ -154,7 +153,7 @@ describe("prebuildGeometry", () => {
     expect(peekPrebuilt("record")).toBeUndefined();
   });
 
-  it("lets go of a piece a mounted component holds, so it is never disposed under it", async () => {
+  it("never disposes a piece a mounted component holds", async () => {
     vi.useFakeTimers();
     const { prebuildGeometry, peekPrebuilt, holdPrebuilt, PREBUILT_TTL_MS } = await loadPrebuild();
     const done = prebuildGeometry([entry("a")]);
@@ -166,10 +165,71 @@ describe("prebuildGeometry", () => {
     await vi.advanceTimersByTimeAsync(PREBUILT_TTL_MS * 2);
 
     expect(piece.disposed).toBe(0);
+    expect(peekPrebuilt("a")).toBe(piece);
+  });
+
+  it("shares a piece between mounts and disposes it 30 seconds after the last lets go", async () => {
+    vi.useFakeTimers();
+    const { prebuildGeometry, peekPrebuilt, holdPrebuilt, isGeometryAvailable, PREBUILT_TTL_MS } = await loadPrebuild();
+    const built: string[] = [];
+    const done = prebuildGeometry([entry("a", built)]);
+    await vi.advanceTimersByTimeAsync(1);
+    await done;
+
+    // The product page's live view and its Anatomy: two stages of one model.
+    const piece = peekPrebuilt<Piece>("a") as Piece;
+    const releaseViewer = holdPrebuilt("a", piece);
+    await prebuildGeometry([entry("a", built)]);
+    expect(peekPrebuilt("a")).toBe(piece);
+    const releaseAnatomy = holdPrebuilt("a", piece);
+    expect(built).toEqual(["a"]);
+
+    releaseViewer();
+    releaseViewer();
+    await vi.advanceTimersByTimeAsync(PREBUILT_TTL_MS * 2);
+    expect(piece.disposed).toBe(0);
+
+    releaseAnatomy();
+    await vi.advanceTimersByTimeAsync(PREBUILT_TTL_MS - 100);
+    expect([piece.disposed, isGeometryAvailable("a")]).toEqual([0, true]);
+    await vi.advanceTimersByTimeAsync(100);
+    expect([piece.disposed, isGeometryAvailable("a")]).toEqual([1, false]);
     expect(peekPrebuilt("a")).toBeUndefined();
   });
 
-  it("skips keys a mounted component holds, and builds them again once it lets go", async () => {
+  it("hands a piece back to a stage that mounts again within 30 seconds", async () => {
+    vi.useFakeTimers();
+    const { prebuildGeometry, peekPrebuilt, holdPrebuilt, PREBUILT_TTL_MS } = await loadPrebuild();
+    const done = prebuildGeometry([entry("a")]);
+    await vi.advanceTimersByTimeAsync(1);
+    await done;
+
+    const piece = peekPrebuilt<Piece>("a") as Piece;
+    holdPrebuilt("a", piece)();
+    await vi.advanceTimersByTimeAsync(PREBUILT_TTL_MS - 100);
+    const release = holdPrebuilt("a", peekPrebuilt("a"));
+    await vi.advanceTimersByTimeAsync(PREBUILT_TTL_MS * 2);
+    expect(piece.disposed).toBe(0);
+
+    release();
+    await vi.advanceTimersByTimeAsync(PREBUILT_TTL_MS);
+    expect(piece.disposed).toBe(1);
+  });
+
+  it("disposes a piece a component built itself when that component lets go", async () => {
+    const { prebuildGeometry, peekPrebuilt, holdPrebuilt } = await loadPrebuild();
+    await prebuildGeometry([entry("a")]);
+    const own = new Piece();
+
+    const release = holdPrebuilt("a", own);
+    release();
+    release();
+
+    expect(own.disposed).toBe(1);
+    expect((peekPrebuilt("a") as Piece).disposed).toBe(0);
+  });
+
+  it("skips keys a component holds a piece of its own for, and builds them once it lets go", async () => {
     const { prebuildGeometry, holdPrebuilt, isGeometryAvailable } = await loadPrebuild();
     const built: string[] = [];
     const release = holdPrebuilt("a", new Piece());
@@ -396,6 +456,22 @@ async function loadPrepare() {
   return { ...prepare, ...prebuild };
 }
 
+/**
+ * Waits for `promise` under fake timeouts: runs the timers it waits on (the worker's answers, the
+ * prebuild's tasks) and lets the module loads in between finish.
+ */
+async function settle(promise: Promise<unknown>): Promise<void> {
+  let isSettled = false;
+  void promise.then(() => {
+    isSettled = true;
+  });
+  for (let round = 0; round < 2_000 && !isSettled; round += 1) {
+    await vi.advanceTimersByTimeAsync(5);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  await promise;
+}
+
 /** What a mounted model does: hold every piece of its plan, as its components would. */
 function mountPieces(keys: readonly string[], peek: (key: string) => unknown, hold: (key: string, value: unknown) => () => void) {
   const releases = keys.map((key) => hold(key, peek(key) ?? new Piece()));
@@ -417,10 +493,11 @@ describe("prepareModel", () => {
     for (const key of keys()) expect(peekPrebuilt(key), key).toBeDefined();
   });
 
-  it("keeps the promise while a mounted model holds it, then prepares again for the next mount", async () => {
-    const { prepareModel, holdPreparedModel, peekPrebuilt, holdPrebuilt } = await loadPrepare();
+  it("keeps the promise while a mounted model or its pieces last, then prepares again for the next mount", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { prepareModel, holdPreparedModel, peekPrebuilt, holdPrebuilt, PREBUILT_TTL_MS } = await loadPrepare();
     const first = prepareModel(TT1, "walnut", TT1_SIZE);
-    await first;
+    await settle(first);
 
     const release = holdPreparedModel(first);
     const unmountPieces = mountPieces(keys(), peekPrebuilt, holdPrebuilt);
@@ -428,33 +505,54 @@ describe("prepareModel", () => {
 
     unmountPieces();
     release();
+    // A stage that mounts again soon finds its pieces where it left them.
+    expect(prepareModel(TT1, "walnut", TT1_SIZE)).toBe(first);
+    await vi.advanceTimersByTimeAsync(PREBUILT_TTL_MS);
     const second = prepareModel(TT1, "walnut", TT1_SIZE);
     expect(second).not.toBe(first);
-    await second;
+    await settle(second);
     for (const key of keys()) expect(peekPrebuilt(key), key).toBeDefined();
   });
 
-  it("never hands a mounted model a new promise, even if its pieces went elsewhere", async () => {
-    const { prepareModel, holdPreparedModel, takePrebuilt } = await loadPrepare();
+  it("never hands a mounted model a new promise, even if its pieces expired", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { prepareModel, holdPreparedModel, peekPrebuilt, PREBUILT_TTL_MS } = await loadPrepare();
     const first = prepareModel(TT1, "walnut", TT1_SIZE);
-    await first;
+    await settle(first);
     holdPreparedModel(first);
 
-    for (const key of keys()) takePrebuilt(key);
+    await vi.advanceTimersByTimeAsync(PREBUILT_TTL_MS);
 
+    for (const key of keys()) expect(peekPrebuilt(key), key).toBeUndefined();
     expect(prepareModel(TT1, "walnut", TT1_SIZE)).toBe(first);
+  });
+
+  it("prepares a second stage of a shown model at once: it shares the pieces the first one holds", async () => {
+    const { prepareModel, prebuildGeometry, peekPrebuilt, holdPrebuilt, isGeometryAvailable } = await loadPrepare();
+    await prepareModel(TT1, "walnut", TT1_SIZE);
+    const shown = keys().map((key) => peekPrebuilt(key));
+    mountPieces(keys(), peekPrebuilt, holdPrebuilt);
+
+    // Another stage (or a colour change back) plans the same keys: nothing to build, the same pieces.
+    const built: string[] = [];
+    await prebuildGeometry(keys().map((key) => entry(key, built)));
+
+    expect(built).toEqual([]);
+    expect(keys().map((key) => peekPrebuilt(key))).toEqual(shown);
+    expect(keys().every((key) => isGeometryAvailable(key))).toBe(true);
   });
 
   it("rebuilds only what a colour change reshapes, not the pieces the model shows", async () => {
     const { prepareModel, peekPrebuilt, holdPrebuilt } = await loadPrepare();
     await prepareModel(TT1, "walnut", TT1_SIZE);
+    const shown = keys().map((key) => peekPrebuilt(key));
     mountPieces(keys(), peekPrebuilt, holdPrebuilt);
 
     await prepareModel(TT1, "black", TT1_SIZE);
 
     const base = turntableKeyBase(TT1, tt1.dimensions);
     expect(peekPrebuilt(`${base}:plinth:false`)).toBeDefined();
-    for (const key of keys()) expect(peekPrebuilt(key), key).toBeUndefined();
+    expect(keys().map((key) => peekPrebuilt(key))).toEqual(shown);
   });
 
   it("resolves, and leaves the model to build as it mounts, when preparing fails", async () => {

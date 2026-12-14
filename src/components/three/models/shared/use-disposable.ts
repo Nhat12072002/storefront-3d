@@ -15,33 +15,23 @@ interface Disposable {
  * really changes.
  *
  * A piece the model's geometry plan prebuilt under the same key (geometry-prebuild.ts) stands in
- * for the factory: the mount only takes it. The value is read while rendering and claimed once
- * mounted, so a render React discards leaves it for the next one.
+ * for the factory: the mount only takes it, and shares it with any other mount of the key (the
+ * store disposes it after the last one lets go). The value is read while rendering and held once
+ * mounted, so a render React discards leaves it for the next one. A value the factory built is
+ * the component's own and is disposed on unmount.
  */
 export function useDisposable<T extends Disposable>(factory: () => T, key: string): T {
   // The factory is recreated every render; `key` is the stable identity of its inputs.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const value = useMemo(() => peekPrebuilt<T>(key) ?? factory(), [key]);
-  useEffect(() => {
-    const release = holdPrebuilt(key, value);
-    return () => {
-      release();
-      value.dispose();
-    };
-  }, [key, value]);
+  useEffect(() => holdPrebuilt(key, value), [key, value]);
   return value;
 }
 
-/** Same as `useDisposable` for a record of resources built together. */
+/** Same as `useDisposable` for a record of resources built together (each member is disposed). */
 export function useDisposableRecord<T extends { [K in keyof T]: Disposable }>(factory: () => T, key: string): T {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const value = useMemo(() => peekPrebuilt<T>(key) ?? factory(), [key]);
-  useEffect(() => {
-    const release = holdPrebuilt(key, value);
-    return () => {
-      release();
-      (Object.values(value) as Disposable[]).forEach((item) => item.dispose());
-    };
-  }, [key, value]);
+  useEffect(() => holdPrebuilt(key, value), [key, value]);
   return value;
 }
