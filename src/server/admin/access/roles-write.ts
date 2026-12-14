@@ -27,7 +27,8 @@ import { verifyActorPassword } from "./reauth";
  * Each one:
  * - checks roles.manage (`authorize`, again: the action did too, and a service is an endpoint of its own);
  * - for a save that adds keys, asks for the actor's password before the lock (step-up, rules.ts
- *   `requiresStepUp`): a stolen session must not widen what a role's members can do;
+ *   `requiresStepUp`), and refuses inside the lock a save that adds keys to the role as held there
+ *   without having asked: a stolen session must not widen what a role's members can do;
  * - then runs in withAccessChange: the actor re-read inside the lock, the key and every rule checked
  *   again on what the database holds now (the Owner role is fixed, nobody touches the role they hold,
  *   and a non-Owner keeps every role they create or edit strictly below their own access, before and
@@ -170,9 +171,13 @@ export async function updateStaffRole(roleId: string, input: RoleSheetInput): Pr
       ROLE_UNCHANGED_MESSAGE,
     );
   }
+  // No form ever showed a version the role has not reached: a save landing before the lock could make
+  // it current, and the password question below would have been skipped for it.
+  if (input.version > stored.version) return fail("CONFLICT", STALE_ROLE_MESSAGE);
   // A form opened on an older version is refused as stale inside the lock: no password to ask for it.
-  const isCurrent = stored.version === input.version;
-  if (isCurrent && requiresStepUp({ kind: "save_role", before: before.permissions, after: input.permissions })) {
+  const askedPassword =
+    stored.version === input.version && requiresStepUp({ kind: "save_role", before: before.permissions, after: input.permissions });
+  if (askedPassword) {
     const verified = await verifyActorPassword(actorId, input.currentPassword, attempt);
     if (!verified.ok) return verified;
   }
@@ -185,8 +190,13 @@ export async function updateStaffRole(roleId: string, input: RoleSheetInput): Pr
     const lockedAttempt: AccessAttempt = { ...attempt, target: roleTarget(current) };
     const verdict = checkRoleSave(actor, snapshot, input.permissions);
     if (!verdict.ok) return refuseChange({ ...lockedAttempt, reason: verdict.reason });
-    // Any save in between bumped the version, so the password question above was decided on these keys.
     if (current.version !== input.version) return refuseChange({ ...lockedAttempt, reason: "stale" }, STALE_ROLE_MESSAGE);
+    // The password question was decided on the keys read before the lock; the save adds to the keys
+    // held now. Whenever those make it widen the role, the question must have been asked (as
+    // changeUserRole checks for a role that gained keys meanwhile).
+    if (!askedPassword && requiresStepUp({ kind: "save_role", before: snapshot.permissions, after: input.permissions })) {
+      return fail("CONFLICT", STALE_ROLE_MESSAGE);
+    }
     if (await nameTaken(tx, input.name, current.id)) return nameTakenFailure();
 
     const { count } = await tx.staffRole.updateMany({

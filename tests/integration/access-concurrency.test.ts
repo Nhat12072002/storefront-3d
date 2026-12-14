@@ -21,8 +21,9 @@ import { asAccount, createStaff, destroyStaff, type StaffFixture } from "./suppo
 
 /**
  * Access changes that race (spec 6.3, 7.2), through the real services as two staff members acting at
- * the same moment: two Owners demoting each other, two saves of the same role version, and a role
- * deleted while someone gives it to an account. The access-write lock serializes them, and each one
+ * the same moment: two Owners demoting each other, two saves of the same role version, a role
+ * deleted while someone gives it to an account, and a role save that adds keys while the role changes
+ * before its lock. The access-write lock serializes them, and each one
  * re-reads what it decides on inside the lock, so the second sees the first's result. Each race runs
  * a few rounds on fresh accounts and roles, so more than one interleaving is tried.
  *
@@ -100,12 +101,12 @@ describe.skipIf(!hasSeededDatabase)("access changes at the same moment", () => {
     return role.id;
   }
 
-  const roleInput = (name: string, description: string, permissions: readonly Permission[]) =>
+  const roleInput = (name: string, description: string, permissions: readonly Permission[], version = 1) =>
     roleSheetSchema.parse({
       name,
       description,
       permissions: [...permissions],
-      version: "1",
+      version: String(version),
       fromRoleId: "",
       returnTo: "",
       currentPassword: "",
@@ -201,5 +202,71 @@ describe.skipIf(!hasSeededDatabase)("access changes at the same moment", () => {
         if (!role) expect(await db.staffMember.count({ where: { roleId } })).toBe(0);
       }
     }
+  });
+
+  /**
+   * A role save decides before the lock whether to ask for the password, on the role as it read it.
+   * `meanwhile` runs just before the save's transaction begins, after those reads: the same
+   * interleaving every time, as a request that waited for the lock would meet it.
+   */
+  describe("a role save that adds keys while the role changes under it", () => {
+    // Below Owner, so the role saved here must stay strictly below these keys.
+    const MANAGER_KEYS: readonly Permission[] = ["roles.manage", "orders.view", "orders.note", "reviews.moderate"];
+
+    function beforeTheLock(meanwhile: () => Promise<unknown>) {
+      const transaction = db.$transaction.bind(db) as (...args: unknown[]) => unknown;
+      return vi.spyOn(db, "$transaction").mockImplementationOnce((async (...args: unknown[]) => {
+        await meanwhile();
+        return transaction(...args);
+      }) as never);
+    }
+
+    async function createManager(): Promise<StaffFixture> {
+      const manager = await createStaff(MANAGER_KEYS);
+      await db.user.update({ where: { id: manager.id }, data: { passwordHash } });
+      return manager;
+    }
+
+    const readKeys = (roleId: string) =>
+      db.staffRole.findUniqueOrThrow({ where: { id: roleId }, select: { permissions: true, version: true } });
+
+    // The form names version 2 while the role is at 1, so no password is asked as for a stale form. A
+    // save that asks none (a description) lands before the lock and makes 2 current: the keys must not
+    // go in unasked.
+    it("asks for the password even when a save in between makes a posted future version current", async () => {
+      const manager = await createManager();
+      const roleId = await createRole("future", ["orders.view"]);
+      const spy = beforeTheLock(() =>
+        db.staffRole.update({ where: { id: roleId }, data: { version: { increment: 1 }, description: "Saved meanwhile." } }),
+      );
+      try {
+        const result = await asAccount(manager, () =>
+          updateStaffRole(roleId, roleInput(named("future"), "", ["orders.view", "reviews.moderate"], 2)),
+        );
+        expect(result).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
+      } finally {
+        spy.mockRestore();
+      }
+      expect((await readKeys(roleId)).permissions).toEqual(["orders.view"]);
+    });
+
+    // Nothing in the app changes a role's keys without a new version, but the check inside the lock
+    // does not lean on that: the keys held there are the ones the save adds to.
+    it("asks again when the keys the password question was decided on changed before the lock", async () => {
+      const manager = await createManager();
+      const roleId = await createRole("keys", ["orders.view", "reviews.moderate"]);
+      const { permissions } = await readKeys(roleId);
+      const spy = beforeTheLock(() => db.staffRole.update({ where: { id: roleId }, data: { permissions: ["orders.view"] } }));
+      try {
+        // A rename that keeps the keys as read: no password to ask for it.
+        const result = await asAccount(manager, () =>
+          updateStaffRole(roleId, roleInput(named("keys renamed"), "", permissions as Permission[])),
+        );
+        expect(result).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
+      } finally {
+        spy.mockRestore();
+      }
+      expect(await readKeys(roleId)).toEqual({ permissions: ["orders.view"], version: 1 });
+    });
   });
 });
