@@ -9,6 +9,10 @@ import "server-only";
  * Only what a page or an action may call is exported. A helper that acts on an account other than
  * the caller's (deleting someone's appearance draft, say) stays private to its module, and the access
  * services in ./access, which run inside their own transaction, are imported from there by path.
+ *
+ * The permission matrix (tests/integration/admin-permission-matrix.test.ts) tries every service
+ * exported here and by the access read and write modules as each kind of visitor: a new export needs
+ * a row there, or a place on its list of constants and pure helpers.
  */
 export { getAdminNavCounts, ORDER_STATUSES_TO_FULFIL, type AdminNavCounts } from "./nav-counts";
 export {
@@ -78,15 +82,18 @@ export {
   changeAdminOrder,
   getAdminOrderSheet,
   listAdminOrders,
+  ORDER_STEP_REQUIREMENT,
   type AdminOrderAccount,
   type AdminOrderChange,
   type AdminOrderEvent,
   type AdminOrderPayment,
   type AdminOrderRow,
   type AdminOrderSheet,
+  type AdminOrderSheetAllowed,
 } from "./orders";
 export {
   CUSTOMER_SHEET_LIMITS,
+  findStaffAccountHref,
   getAdminCustomer,
   listAdminCustomers,
   SIGN_OUT_SELF_MESSAGE,
@@ -124,9 +131,11 @@ export {
   getProductListFilterOptions,
   listAdminCategories,
   listAdminProducts,
+  SAVE_PRODUCT_REQUIREMENT,
   saveCategory,
   savePictures,
   saveProduct,
+  saveProductStock,
   sheetStockLevel,
   storeRenderedPicture,
   type AdminCategoryRow,
@@ -141,6 +150,7 @@ export {
   type AdminProductImage,
   type AdminProductRow,
   type AdminProductSheet,
+  type AdminProductSheetAccess,
   type AdminStockLevel,
   type AdminVariantRow,
   type CatalogWrite,
