@@ -5,8 +5,8 @@ import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { productImageView } from "@/lib/product-images";
 import type { ProductListQuery } from "@/lib/validation/admin/catalog";
+import { beginRead } from "@/server/admin/access/read-guard";
 
-import { beginRead } from "./shared";
 import type { AdminOption, AdminProductRow, AdminStockLevel } from "./types";
 
 /*

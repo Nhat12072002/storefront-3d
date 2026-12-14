@@ -1,7 +1,5 @@
 import "server-only";
 
-import { io } from "next/cache";
-
 import {
   AREA_LABELS,
   AREA_PERMISSIONS,
@@ -24,13 +22,13 @@ import {
   type Sensitivity,
 } from "@/domain/access";
 import type { Prisma } from "@/generated/prisma/client";
-import { requirePermission } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { padFigure } from "@/lib/utils";
 import { copyRoleName } from "@/lib/validation/admin/roles";
-import type { AccessRequirement, StaffAccess, StaffRoleDetailDTO, StaffRoleSummaryDTO, StaffSession } from "@/types/access";
+import type { StaffAccess, StaffRoleDetailDTO, StaffRoleSummaryDTO } from "@/types/access";
 
 import { actorAccessOf, personName } from "./accounts";
+import { beginRead } from "./read-guard";
 
 /**
  * The roles area's reads: the list, the comparison grid, one role's sheet, and what a new role
@@ -43,12 +41,6 @@ import { actorAccessOf, personName } from "./accounts";
  * and a read-only one carries the reason the save would give. The actor's own key set never leaves
  * the server as such: the editor gets the keys it may tick, and whether the result must stay below.
  */
-
-async function beginRead(requirement: AccessRequirement): Promise<StaffSession> {
-  const staff = await requirePermission(requirement);
-  await io();
-  return staff;
-}
 
 /** The note on the Owner role's sheet, for everyone. */
 export const OWNER_ROLE_FIXED_NOTE = "Every permission, now and later. This role cannot be changed.";

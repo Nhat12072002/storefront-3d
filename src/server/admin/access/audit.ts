@@ -13,6 +13,8 @@ import { getClientIp } from "@/lib/rate-limit";
 import { UNKNOWN_CLIENT_IP } from "@/lib/rate-limit/client-ip";
 import type { StaffSession } from "@/types/access";
 
+import { personName } from "./accounts";
+
 /**
  * Writing the access audit trail (src/domain/access/events.ts says what each row holds). Rows are
  * snapshots: names, emails and role names as they were at the time, so a later rename or deletion
@@ -64,10 +66,6 @@ export interface AccessRefusal extends AccessAttempt {
 const EXPORT_TARGET_NAMES: Readonly<Record<AccessEventDetails<"data.exported">["kind"], string>> = {
   newsletter: "Newsletter subscribers",
 };
-
-function personName(person: { firstName: string; lastName: string }): string {
-  return `${person.firstName} ${person.lastName}`.trim();
-}
 
 export function userTarget(user: { id: string; firstName: string; lastName: string; email: string }): AccessEventTarget {
   return { type: "user", id: user.id, name: personName(user), email: user.email };

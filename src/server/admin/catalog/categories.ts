@@ -10,12 +10,12 @@ import { authorize } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { DUPLICATE_CATEGORY_SLUG_MESSAGE, type CategoryInput } from "@/lib/validation/admin/catalog";
 import { isValidEntityId } from "@/lib/validation/review";
+import { beginRead } from "@/server/admin/access/read-guard";
 import { VISIBLE_PRODUCT_WHERE } from "@/server/catalog/selects";
 import { lockRowsForUpdate } from "@/server/db/dialect";
 import { fail, ok, type ActionResult } from "@/types/action";
 
 import {
-  beginRead,
   categoryWriteTags,
   isUniqueConstraintViolation,
   refuseFields,

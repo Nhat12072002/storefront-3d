@@ -7,7 +7,7 @@ import { can, forbiddenMessage, orderIntentRequirement, phraseList, type Permiss
 import type { OrderState } from "@/domain/orders";
 import type { Prisma } from "@/generated/prisma/client";
 import { PaymentProvider, PaymentStatus, type FulfillmentStatus, type OrderStatus } from "@/generated/prisma/enums";
-import { authorize, requirePermission } from "@/lib/auth";
+import { authorize } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { isDefined } from "@/lib/utils";
 import {
@@ -26,10 +26,11 @@ import {
   type OrderStatuses,
   type SettledPaymentEffect,
 } from "@/lib/validation/admin/orders";
+import { beginRead } from "@/server/admin/access/read-guard";
 import { jsonTextContains, textContains } from "@/server/db/dialect";
 import { applyOrderTransition, loadOrderDetail, NOTE_EVENT_TYPE } from "@/server/orders";
 import { parseAddressSnapshot } from "@/server/orders/mappers";
-import type { AccessRequirement, PermissionRequirement, StaffAccess, StaffSession } from "@/types/access";
+import type { PermissionRequirement, StaffAccess } from "@/types/access";
 import { fail, ok, type ActionResult } from "@/types/action";
 import type { OrderDetailDTO, OrderEventDTO, PaymentDTO } from "@/types/order";
 
@@ -46,13 +47,6 @@ import type { OrderDetailDTO, OrderEventDTO, PaymentDTO } from "@/types/order";
 export const ORDER_STEP_REQUIREMENT = {
   anyOf: ["orders.fulfil", "orders.mark_paid", "orders.cancel", "orders.refund"],
 } as const satisfies PermissionRequirement;
-
-/** A read's first lines: the staff member, refused as not found without `requirement`, then request time. */
-async function beginRead(requirement: AccessRequirement): Promise<StaffSession> {
-  const staff = await requirePermission(requirement);
-  await io();
-  return staff;
-}
 
 /** One row of the order list. */
 export interface AdminOrderRow {

@@ -16,17 +16,15 @@ import {
   type RoleSnapshot,
 } from "@/domain/access";
 import type { Prisma } from "@/generated/prisma/client";
-import { getCurrentStaff, requirePermission } from "@/lib/auth";
+import { getCurrentStaff } from "@/lib/auth";
 import { db } from "@/lib/db";
 import type { UserListQuery, UserSignInFilter, UserStatusFilter } from "@/lib/validation/admin/users";
 import { textContains } from "@/server/db/dialect";
 import type {
   AccessEventDTO,
-  AccessRequirement,
   AccountStatus,
   AdminUserDetailDTO,
   AdminUserRowDTO,
-  StaffSession,
   UserActionState,
 } from "@/types/access";
 import { fail, ok, type ActionResult } from "@/types/action";
@@ -47,6 +45,7 @@ import {
   type RoleChangeChoice,
 } from "./accounts";
 import { ACCESS_EVENT_SELECT, toAccessEventDTOs } from "./audit-read";
+import { beginRead } from "./read-guard";
 
 /**
  * The users area's reads: the list and its figures, one account's sheet, the add-account form's
@@ -67,12 +66,6 @@ const RECENT_EVENT_COUNT = 10;
 const CANDIDATE_SCAN_LIMIT = 25;
 const CANDIDATE_RESULT_LIMIT = 8;
 const WHITESPACE_RUN = /\s+/;
-
-async function beginRead(requirement: AccessRequirement): Promise<StaffSession> {
-  const staff = await requirePermission(requirement);
-  await io();
-  return staff;
-}
 
 function daysBefore(now: Date, days: number): Date {
   return new Date(now.getTime() - days * DAY_MS);

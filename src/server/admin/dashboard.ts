@@ -8,12 +8,11 @@ import type { DashboardPeriod } from "@/components/admin/dashboard/period";
 import { can } from "@/domain/access/can";
 import { Prisma } from "@/generated/prisma/client";
 import { ContactStatus, OrderStatus, ProductStatus, ReviewStatus } from "@/generated/prisma/enums";
-import { requirePermission } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { isDefined } from "@/lib/utils";
+import { beginRead } from "@/server/admin/access/read-guard";
 import { utcDayOf } from "@/server/db/dialect";
 import { parseAddressSnapshot } from "@/server/orders/mappers";
-import type { AccessRequirement, StaffSession } from "@/types/access";
 
 import { ORDER_STATUSES_TO_FULFIL } from "./nav-counts";
 
@@ -92,13 +91,6 @@ export function dashboardWindows(period: DashboardPeriod, now: Date): DashboardW
 
 function saleWhere(window: DashboardWindow): Prisma.OrderWhereInput {
   return { paidAt: { gte: window.start, lt: window.end }, status: { in: [...SALE_STATUSES] } };
-}
-
-/** Every read: the requirement first, then out of the prerender (the SQLite driver is synchronous). */
-async function beginRead(requirement: AccessRequirement): Promise<StaffSession> {
-  const staff = await requirePermission(requirement);
-  await io();
-  return staff;
 }
 
 /**

@@ -13,10 +13,11 @@ import {
 } from "@/lib/three/model-descriptor";
 import { FAMILY_PARAM_FIELDS } from "@/lib/three/model-params";
 import { isValidEntityId } from "@/lib/validation/review";
+import { beginRead } from "@/server/admin/access/read-guard";
 import { parseFaqs, parseHighlights, parseSpecs, splitTags } from "@/server/catalog/json-columns";
 
 import { buildPicturePlan, type PicturePlan } from "./picture-plan";
-import { beginRead, FAMILY_LABELS, isStoreVisible, productStockLevel, variantStockLevel } from "./shared";
+import { FAMILY_LABELS, isStoreVisible, productStockLevel, variantStockLevel } from "./shared";
 import { productSheetAccess } from "./sheet-access";
 import type {
   AdminModelSummary,

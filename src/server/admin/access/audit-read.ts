@@ -1,17 +1,16 @@
 import "server-only";
 
-import { io } from "next/cache";
-
 import { auditEventFacts } from "@/components/admin/audit/audit-format";
 import { pageWindow, type AdminListResult } from "@/components/admin/kit/list-query";
 import { can } from "@/domain/access/can";
 import { ACCESS_TARGET_TYPES, describeAccessEvent, parseAccessEvent, type AccessTargetType } from "@/domain/access/events";
 import type { Prisma } from "@/generated/prisma/client";
-import { requirePermission } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { AUDIT_TARGET_TYPES, auditDateBounds, type AuditListQuery } from "@/lib/validation/admin/audit";
 import { isPostgres, textContains } from "@/server/db/dialect";
-import type { AccessEventDTO, AccessRequirement, StaffSession } from "@/types/access";
+import type { AccessEventDTO } from "@/types/access";
+
+import { beginRead } from "./read-guard";
 
 /**
  * Reading the access audit trail (./audit.ts writes it): the audit log's list, searched, filtered and
@@ -23,13 +22,6 @@ import type { AccessEventDTO, AccessRequirement, StaffSession } from "@/types/ac
  * as they are now. Only whether the target still exists is read live, in one query per kind for the
  * whole page, so a deleted account or role is no longer a link.
  */
-
-/** Every read: the permission first, then out of the prerender (the SQLite driver is synchronous). */
-async function beginRead(requirement: AccessRequirement): Promise<StaffSession> {
-  const staff = await requirePermission(requirement);
-  await io();
-  return staff;
-}
 
 /** Where a row's target may link for the signed-in staff member: the pages their role opens. */
 export interface AuditLinks {

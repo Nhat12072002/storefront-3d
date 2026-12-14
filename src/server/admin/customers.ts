@@ -1,6 +1,5 @@
 import "server-only";
 
-import { io } from "next/cache";
 import { z } from "zod";
 
 import { formatCountNoun, type CountNoun } from "@/components/admin/kit/format";
@@ -9,14 +8,15 @@ import { routes } from "@/config/routes";
 import { can } from "@/domain/access/can";
 import { Prisma } from "@/generated/prisma/client";
 import { OrderStatus, Role, type ReviewStatus } from "@/generated/prisma/enums";
-import { authorize, requirePermission } from "@/lib/auth";
+import { authorize } from "@/lib/auth";
 import { db } from "@/lib/db";
 import type { CustomerListQuery, CustomerSort } from "@/lib/validation/admin/customers";
 import { addressOrderBy, addressSelect } from "@/server/account/mappers";
 import { userTarget } from "@/server/admin/access/audit";
 import { endSessions } from "@/server/admin/access/cleanup";
 import { NOT_ALLOWED_MESSAGE, withAccessChange, type AccessChange } from "@/server/admin/access/lock";
-import type { AccessRequirement, StaffSession } from "@/types/access";
+import { beginRead } from "@/server/admin/access/read-guard";
+import { isStaffAccount } from "@/server/admin/access/users-read";
 import type { AddressDTO, CustomerSummaryDTO } from "@/types/account";
 import { fail, ok, type ActionResult } from "@/types/action";
 
@@ -45,13 +45,6 @@ export const SPEND_STATUSES: readonly OrderStatus[] = [
 
 /** The customer sheet shows the latest of each, with the total beside them. */
 export const CUSTOMER_SHEET_LIMITS = { orders: 20, reviews: 20, sessions: 10 } as const;
-
-/** Every read: the permission first, then out of the prerender (the SQLite driver is synchronous). */
-async function beginRead(requirement: AccessRequirement): Promise<StaffSession> {
-  const staff = await requirePermission(requirement);
-  await io();
-  return staff;
-}
 
 /** Accounts without a staff role: the only ones this area lists, opens or signs out. */
 const IS_CUSTOMER = Prisma.sql`NOT EXISTS (SELECT 1 FROM "StaffMember" sm WHERE sm."userId" = u."id")`;
@@ -346,8 +339,7 @@ export async function getAdminCustomer(userId: string): Promise<AdminCustomerDet
 export async function findStaffAccountHref(userId: string): Promise<string | null> {
   const staff = await beginRead("customers.view");
   if (!can(staff.access, "users.view")) return null;
-  const member = await db.staffMember.findUnique({ where: { userId }, select: { userId: true } });
-  return member ? routes.adminUser(userId) : null;
+  return (await isStaffAccount(userId)) ? routes.adminUser(userId) : null;
 }
 
 // ───────────────────────────── Sign-out ─────────────────────────────
