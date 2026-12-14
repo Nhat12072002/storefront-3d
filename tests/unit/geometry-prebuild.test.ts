@@ -2,9 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { parseDimensions } from "@/components/three/models/dimensions";
 import { geometryPlan } from "@/components/three/models/geometry-plans";
-import type { GeometryPlanEntry } from "@/components/three/models/shared/geometry-prebuild";
+import { completeSteps, type GeometryPlanEntry } from "@/components/three/models/shared/geometry-prebuild";
 import { computeSoundbarLayout, soundbarLayoutKey } from "@/components/three/models/soundbar/layout";
 import { computeTurntableLayout, turntableLayoutKey } from "@/components/three/models/turntable/layout";
+import { buildTonearmGroups, tonearmGroupSteps } from "@/components/three/models/turntable/tonearm";
 import type { TextureRequest } from "@/components/three/materials/texture-protocol";
 
 import { buildModelDescriptor } from "../../prisma/seed-data/build/model-descriptor";
@@ -31,6 +32,25 @@ function entry(key: string, built: string[] = [], value: () => unknown = () => n
       return value();
     },
   };
+}
+
+/** A stepped entry: one step per yield, then a Piece; `trace` records each step as it runs. */
+function steppedEntry(key: string, stepCount: number, trace: string[] = []): GeometryPlanEntry {
+  return {
+    key,
+    steps: function* () {
+      for (let step = 1; step <= stepCount; step += 1) {
+        trace.push(`${key}#${step}`);
+        if (step < stepCount) yield;
+      }
+      return new Piece();
+    },
+  };
+}
+
+/** What a plan entry builds, whether in one go or in steps. */
+function buildPlanned(planned: GeometryPlanEntry): unknown {
+  return "build" in planned ? planned.build() : completeSteps(planned.steps());
 }
 
 /** Fresh module state: the prebuilt store and its queue are page-lifetime. */
@@ -187,6 +207,66 @@ describe("prebuildGeometry", () => {
     expect(peekPrebuilt("broken")).toBeUndefined();
     expect(peekPrebuilt("a")).toBeInstanceOf(Piece);
   });
+
+  it("runs a stepped entry one step per task, before the next entry, and keeps what it returns", async () => {
+    const { tasks, runOne } = stubScheduler();
+    const { prebuildGeometry, peekPrebuilt } = await loadPrebuild();
+    const trace: string[] = [];
+    let isDone = false;
+    void prebuildGeometry([steppedEntry("arm", 3, trace), entry("b", trace)]).then(() => {
+      isDone = true;
+    });
+
+    runOne();
+    expect(trace).toEqual(["arm#1"]);
+    expect(peekPrebuilt("arm")).toBeUndefined();
+    runOne();
+    runOne();
+    expect(trace).toEqual(["arm#1", "arm#2", "arm#3"]);
+    expect(peekPrebuilt("arm")).toBeInstanceOf(Piece);
+    runOne();
+    expect(trace).toEqual(["arm#1", "arm#2", "arm#3", "b"]);
+    expect(tasks).toHaveLength(0);
+    await vi.waitFor(() => expect(isDone).toBe(true));
+  });
+
+  it("drops a stepped build half way once a mounted component holds its key", async () => {
+    const { runOne } = stubScheduler();
+    const { prebuildGeometry, peekPrebuilt, holdPrebuilt } = await loadPrebuild();
+    const trace: string[] = [];
+    const done = prebuildGeometry([steppedEntry("arm", 3, trace)]);
+
+    runOne();
+    holdPrebuilt("arm", new Piece());
+    runOne();
+    await done;
+
+    expect(trace).toEqual(["arm#1"]);
+    expect(peekPrebuilt("arm")).toBeUndefined();
+  });
+
+  it("leaves a stepped entry whose step throws to its component and still resolves", async () => {
+    const { prebuildGeometry, peekPrebuilt } = await loadPrebuild();
+    const broken: GeometryPlanEntry = {
+      key: "broken",
+      steps: function* () {
+        throw new Error("bad sweep");
+      },
+    };
+
+    await expect(prebuildGeometry([broken, entry("a")])).resolves.toBeUndefined();
+    expect(peekPrebuilt("broken")).toBeUndefined();
+    expect(peekPrebuilt("a")).toBeInstanceOf(Piece);
+  });
+
+  it("completes a stepped build in one go for a component that found nothing prebuilt", () => {
+    const trace: string[] = [];
+    const planned = steppedEntry("arm", 3, trace);
+    if (!("steps" in planned)) throw new Error("Not stepped");
+
+    expect(completeSteps(planned.steps())).toBeInstanceOf(Piece);
+    expect(trace).toEqual(["arm#1", "arm#2", "arm#3"]);
+  });
 });
 
 const tt1 = HIFI.find((product) => product.slug === "okuri-tt1");
@@ -227,7 +307,7 @@ describe("the turntable's geometry plan", () => {
 
   it("builds what the components' hooks hold: a disposable, or a record of disposables", () => {
     for (const planned of [...geometryPlan(TT1, TT1_SIZE, "walnut"), ...geometryPlan(TTD, parseDimensions(ttd.dimensions), null)]) {
-      const value = planned.build() as Record<string, unknown> & { dispose?: () => void };
+      const value = buildPlanned(planned) as Record<string, unknown> & { dispose?: () => void };
       if (typeof value.dispose === "function") {
         value.dispose();
         continue;
@@ -238,6 +318,45 @@ describe("the turntable's geometry plan", () => {
       }
     }
   });
+});
+
+describe("the tonearm, built in steps", () => {
+  const layouts = [TT1, TTD].map((descriptor, index) => {
+    if (descriptor.family !== "turntable") throw new Error("Not a turntable");
+    return computeTurntableLayout(descriptor.params, parseDimensions([tt1, ttd][index].dimensions));
+  });
+
+  it("is planned in steps", () => {
+    const arm = geometryPlan(TT1, TT1_SIZE, "walnut")[0];
+    expect("steps" in arm).toBe(true);
+  });
+
+  it.each(layouts.map((layout, index) => [["TT-1", "TT-D"][index], layout] as const))(
+    "builds the %s's arm in several steps, the same geometry as in one go",
+    (_name, layout) => {
+      const whole = buildTonearmGroups(layout);
+      const steps = tonearmGroupSteps(layout);
+      let count = 1;
+      let result = steps.next();
+      while (!result.done) {
+        count += 1;
+        result = steps.next();
+      }
+      const stepped = result.value;
+
+      expect(count).toBeGreaterThanOrEqual(5);
+      for (const slot of ["accent", "black", "steel", "detail", "rubber"] as const) {
+        const a = whole.get(slot);
+        const b = stepped.get(slot);
+        expect(Boolean(b), slot).toBe(Boolean(a));
+        if (!a || !b) continue;
+        expect(Array.from(b.getAttribute("position").array), slot).toEqual(Array.from(a.getAttribute("position").array));
+        expect(Array.from(b.getIndex()?.array ?? []), slot).toEqual(Array.from(a.getIndex()?.array ?? []));
+      }
+      whole.dispose();
+      stepped.dispose();
+    },
+  );
 });
 
 describe("the soundbar's geometry plan", () => {
@@ -251,7 +370,7 @@ describe("the soundbar's geometry plan", () => {
     const plan = geometryPlan(LINE, LINE_SIZE, null);
     expect(plan.map((planned) => planned.key)).toEqual([soundbarLayoutKey(computeSoundbarLayout(LINE.params, LINE_SIZE))]);
 
-    const record = plan[0].build() as Record<string, { dispose?: () => void }>;
+    const record = buildPlanned(plan[0]) as Record<string, { dispose?: () => void }>;
     expect(Object.keys(record)).toEqual(expect.arrayContaining(["body", "wrap", "feet"]));
     for (const [name, member] of Object.entries(record)) {
       expect(typeof member.dispose, name).toBe("function");

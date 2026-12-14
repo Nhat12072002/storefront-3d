@@ -4,7 +4,8 @@
  * pieces from here by key instead of building them (useDisposable, useDisposableRecord).
  *
  * - One entry per task: each waits for its own `scheduler.postTask` background task, or idle
- *   callback (timeout IDLE_TIMEOUT_MS), and the next is only scheduled once it is done.
+ *   callback (timeout IDLE_TIMEOUT_MS), and the next is only scheduled once it is done. A stepped
+ *   entry takes one task per step.
  * - A piece is handed over once. One nobody takes within PREBUILT_TTL_MS (the stage never
  *   mounted, or mounted with other keys) is disposed.
  * - Keys a mounted component holds are not built again: a colour change that only swaps the
@@ -20,11 +21,12 @@
  * same resource (for example `${turntableLayoutKey(layout)}:platter`): the component takes the
  * prebuilt value by that key, and a key that differs only costs the prebuild. `build` returns
  * exactly what the component's factory would: a disposable or a record of disposables.
+ *
+ * A piece too large for one short task gives `steps` instead: a generator doing the same work,
+ * pausing (yielding) between parts and returning the same value. Each step gets its own task; the
+ * component runs the same generator through (completeSteps), so both build the very same thing.
  */
-export interface GeometryPlanEntry {
-  key: string;
-  build: () => unknown;
-}
+export type GeometryPlanEntry = { key: string } & ({ build: () => unknown } | { steps: () => Iterator<void, unknown, undefined> });
 
 /** How long a prebuilt piece waits for its component before it is disposed. */
 export const PREBUILT_TTL_MS = 30_000;
@@ -41,6 +43,8 @@ interface Prebuilt {
 interface QueuedEntry {
   entry: GeometryPlanEntry;
   done: () => void;
+  /** A stepped build under way; the entry stays at the head of the queue until it is finished. */
+  steps?: Iterator<void, unknown, undefined>;
 }
 
 const prebuilt = new Map<string, Prebuilt>();
@@ -102,6 +106,14 @@ export function holdPrebuilt(key: string, value: unknown): () => void {
   };
 }
 
+/** Runs a stepped build to its end in one go: what a component does when nothing was prebuilt. */
+export function completeSteps<T>(steps: Iterator<void, T, undefined>): T {
+  for (;;) {
+    const result = steps.next();
+    if (result.done) return result.value;
+  }
+}
+
 function isHeld(key: string): boolean {
   return (held.get(key) ?? 0) > 0;
 }
@@ -116,34 +128,46 @@ function enqueue(entry: GeometryPlanEntry): Promise<void> {
   return promise;
 }
 
-/** One entry per task; the next task is scheduled only when this one has finished. */
+/** One entry, or one step of a stepped entry, per task; the next task is scheduled only when this one has finished. */
 function runNext(): void {
-  const next = queue.shift();
-  if (next) {
-    const { entry, done } = next;
-    // A component that mounted meanwhile built the piece itself; building it again would be waste.
-    if (!isHeld(entry.key) && !prebuilt.has(entry.key)) store(entry);
-    queued.delete(entry.key);
-    done();
+  const next = queue[0];
+  if (next && advance(next)) {
+    queue.shift();
+    queued.delete(next.entry.key);
+    next.done();
   }
   if (queue.length > 0) scheduleTask(runNext);
   else isPumping = false;
 }
 
-function store(entry: GeometryPlanEntry): void {
-  let value: unknown;
+/** This task's share of an entry; true once the entry is finished: built, skipped or failed. */
+function advance(next: QueuedEntry): boolean {
+  const { entry } = next;
+  // A component that mounted meanwhile built the piece itself; building it (any further) would be
+  // waste. A stepped build dropped half way leaves only plain arrays behind, nothing on the GPU.
+  if (isHeld(entry.key) || prebuilt.has(entry.key)) return true;
   try {
-    value = entry.build();
+    if ("build" in entry) {
+      store(entry.key, entry.build());
+      return true;
+    }
+    next.steps ??= entry.steps();
+    const result = next.steps.next();
+    if (!result.done) return false;
+    store(entry.key, result.value);
   } catch {
     // Left to the component: it builds the piece as it mounts and its error boundary reports it.
-    return;
   }
+  return true;
+}
+
+function store(key: string, value: unknown): void {
   const expiry = setTimeout(() => {
-    if (prebuilt.get(entry.key)?.value !== value) return;
-    prebuilt.delete(entry.key);
+    if (prebuilt.get(key)?.value !== value) return;
+    prebuilt.delete(key);
     disposeValue(value);
   }, PREBUILT_TTL_MS);
-  prebuilt.set(entry.key, { value, expiry });
+  prebuilt.set(key, { value, expiry });
 }
 
 interface Disposable {
