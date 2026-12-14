@@ -1171,7 +1171,7 @@ describe.skipIf(!hasSeededDatabase)("admin engagement", () => {
         expect(refused.status).toBe(429);
         expect(refused.headers.get("content-type")).toBe("text/plain; charset=utf-8");
         expect(refused.headers.get("content-disposition")).toBeNull();
-        expect(await refused.text()).toMatch(/^Too many attempts\. Try again in /);
+        expect(await refused.text()).toBe("Too many exports. Try again later.");
         expect(await db.accessEvent.count({ where: { actorId: exporter.id, action: "data.exported" } })).toBe(budget);
       });
     });

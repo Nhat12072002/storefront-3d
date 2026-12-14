@@ -7,7 +7,7 @@
  */
 import { routes } from "@/config/routes";
 import { can } from "@/domain/access/can";
-import { padFigure } from "@/lib/utils";
+import { padFigure } from "@/lib/format/figure";
 import type { AccessRequirement, StaffAccess } from "@/types/access";
 
 export type AdminSectionKey =

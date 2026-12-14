@@ -34,6 +34,7 @@ export type AccountRateLimit = keyof typeof ACCOUNT_RATE_LIMITS;
 /** Budgets whose refusal says what was limited; the rest say when to try again. */
 const LIMIT_MESSAGES: Readonly<Partial<Record<AccountRateLimit, string>>> = {
   accessWritesPerActor: "Too many access changes. Wait a few minutes.",
+  newsletterExportPerActor: "Too many exports. Try again later.",
 };
 
 export interface RateLimitCheck {

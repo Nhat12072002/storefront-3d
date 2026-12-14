@@ -150,12 +150,16 @@ export function CategoryListView({ rows, canManage, canViewProducts }: CategoryL
   );
 }
 
-/** The list's shape while it streams in: the columns a manager sees, so the list does not shift for them. */
+/**
+ * The list's shape while it streams in: the columns every role sees. Not the actions column: the
+ * skeleton renders before the session is read, so it cannot know the role, and an Actions header
+ * would promise a role that may only look controls it never gets.
+ */
 export function CategoryListSkeleton() {
   return (
     <div>
       <Skeleton aria-hidden="true" className="mb-6 h-3.5 w-40" />
-      <DataTableSkeleton columns={[...BASE_COLUMNS, actionsColumn(false)]} label="Loading categories" rows={5} />
+      <DataTableSkeleton columns={BASE_COLUMNS} label="Loading categories" rows={5} />
     </div>
   );
 }

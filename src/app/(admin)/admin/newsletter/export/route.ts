@@ -36,7 +36,8 @@ function textResponse(status: number, text: string): Response {
  *    staff without it) gets a bare 404, the answer the admin pages give, so the export neither leaks
  *    the list nor admits it exists. (src/proxy.ts already answers most of them before this runs.)
  * 2. The actor's export budget (newsletterExportPerActor), so a stolen session cannot drain the list
- *    over and over.
+ *    over and over. A refusal is a 429 with the budget's own words ("Too many exports. Try again
+ *    later.", src/server/account/rate-limits.ts).
  * 3. The read, then the audit row (data.exported, with the row count and the filters). A row that
  *    cannot be written means no file: no personal data leaves without its record.
  * Reading the session is request data, so the handler runs per request and is never prerendered.
