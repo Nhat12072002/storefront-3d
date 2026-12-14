@@ -3,9 +3,6 @@
  * it may be gone by then (its row moved, left the page or was deleted; "Disable" became "Enable"), and
  * a dialog that closes hands the focus back to its trigger, which may be gone too. So the move waits
  * until the page has settled: no dialog open any more, and the caller's own condition met.
- *
- * The same helper as src/components/admin/engagement/focus-after-change.ts, which moves here once
- * that area imports it from the kit.
  */
 
 /** Long enough for a slow re-render in development; after that the focus is left where it is. */

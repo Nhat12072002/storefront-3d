@@ -4,14 +4,13 @@ import { useState } from "react";
 
 import { saveProductAction } from "@/actions/admin/catalog";
 import { FormNotice, useActionForm, type FormStateAction } from "@/components/account/form-notice";
-import { AdminSaveBar } from "@/components/admin/kit";
+import { AdminSaveBar, ViewOnlyNote } from "@/components/admin/kit";
 import { toast } from "@/components/ui/toast-store";
 import { routes } from "@/config/routes";
 import type { CatalogLimits } from "@/lib/validation/admin/catalog";
 import type { AdminProductFormOptions, AdminProductSheet } from "@/server/admin";
 
 import { AddVariantDialog } from "./add-variant-dialog";
-import { ViewOnlyNote } from "./locked-note";
 import { ModelSection } from "./model-section";
 import { PicturesSection } from "./pictures-section";
 import { ProductStockForm } from "./product-stock-form";
@@ -95,7 +94,7 @@ export function ProductSheetForm({ sheet, options, limits }: ProductSheetFormPro
 
   return (
     <>
-      {access.viewOnlyNote ? <ViewOnlyNote>{access.viewOnlyNote}</ViewOnlyNote> : null}
+      {access.viewOnlyNote ? <ViewOnlyNote className="mb-10">{access.viewOnlyNote}</ViewOnlyNote> : null}
       {isSaved ? (
         <form
           ref={formRef}

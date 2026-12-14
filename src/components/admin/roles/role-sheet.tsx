@@ -4,7 +4,7 @@ import { Suspense } from "react";
 
 import { createRoleAction, deleteRoleAction, updateRoleAction } from "@/actions/admin/roles";
 import { FormNotice } from "@/components/account/form-notice";
-import { AdminPageHeader, AdminPageHeaderSkeleton, ConfirmDialog } from "@/components/admin/kit";
+import { AdminPageHeader, AdminPageHeaderSkeleton, ConfirmDialog, ViewOnlyNote } from "@/components/admin/kit";
 import { RoleMembers, RoleMembersSkeleton } from "@/components/admin/users/role-members";
 import { ICON_PROPS } from "@/components/ui/icon";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -16,7 +16,7 @@ import { getRoleDraft, getStaffRole, type RoleDeleteState } from "@/server/admin
 import type { StaffRoleDetailDTO } from "@/types/access";
 
 import { RoleEditor } from "./role-editor";
-import { RoleMark, RoleNote } from "./role-format";
+import { RoleMark } from "./role-format";
 import { DuplicateRoleLink } from "./role-list";
 import { RolePermissionsView } from "./role-permissions";
 
@@ -87,7 +87,7 @@ export async function RoleSheet({ params }: { params: Promise<{ roleId: string }
         actions={<HeaderActions role={role} canDuplicate={sheet.canDuplicate} deleteState={sheet.delete} />}
       />
       <div className="flex flex-col gap-10 lg:gap-12">
-        {role.readOnlyReason ? <RoleNote>{role.readOnlyReason}</RoleNote> : null}
+        {role.readOnlyReason ? <ViewOnlyNote>{role.readOnlyReason}</ViewOnlyNote> : null}
         {editor ? (
           <RoleEditor
             action={updateRoleAction.bind(null, role.id)}

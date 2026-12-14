@@ -33,10 +33,10 @@ import {
   type AdminSubscriberRow,
 } from "@/server/admin";
 
-import { SUBSCRIBERS_EMPTY_ID } from "./focus-after-change";
 import { formatAdminDate } from "./format";
 import { SOURCE_OPTIONS, sourceLabel, SUBSCRIBER_STATUS_LABELS, SUBSCRIBER_STATUS_OPTIONS } from "./labels";
 import { RemoveSubscriber } from "./subscriber-actions";
+import { SUBSCRIBERS_EMPTY_ID } from "./subscriber-focus";
 
 const SUBSCRIBER_NOUN: CountNoun = { one: "subscriber", other: "subscribers" };
 

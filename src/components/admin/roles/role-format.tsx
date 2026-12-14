@@ -1,5 +1,4 @@
 import { Lock } from "lucide-react";
-import type { ReactNode } from "react";
 
 import { ICON_PROPS } from "@/components/ui/icon";
 import { ALL_PERMISSIONS, type Sensitivity } from "@/domain/access/permissions";
@@ -63,21 +62,5 @@ export function SensitivityLabels({ sensitivity }: { sensitivity: readonly Sensi
         </span>
       ))}
     </span>
-  );
-}
-
-/** The top of a role sheet that cannot be changed here: why. */
-export function RoleNote({ children, className }: { children: ReactNode; className?: string }) {
-  return (
-    <p
-      role="note"
-      className={cn(
-        "flex items-start gap-3 border border-dashed border-line-strong px-4 py-3 text-small text-fg-muted",
-        className,
-      )}
-    >
-      <Lock {...ICON_PROPS} className="mt-0.5 size-4 shrink-0" />
-      <span>{children}</span>
-    </p>
   );
 }

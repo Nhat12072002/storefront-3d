@@ -6,8 +6,7 @@ import { useId, useMemo, useRef, useState, useTransition } from "react";
 
 import { FormNotice } from "@/components/account/form-notice";
 import { saveSeasonsAction } from "@/actions/admin/seasons";
-import { AdminSaveBar } from "@/components/admin/kit";
-import { ViewOnlyNote } from "@/components/admin/settings/view-only-note";
+import { AdminSaveBar, ViewOnlyNote } from "@/components/admin/kit";
 import { startSeasonPreview } from "@/components/seasons/season-preview";
 import { Button } from "@/components/ui/button";
 import { ICON_PROPS } from "@/components/ui/icon";
@@ -77,7 +76,7 @@ export interface SeasonsEditorProps {
   updatedBy: string | null;
   /** ISO 8601, from the server's clock. */
   now: string;
-  /** Why this staff member may look but not change ("Your role, Viewer, can't change the seasons."), or null when they can save. */
+  /** Why this staff member may look but not change ("View only. Your role, Viewer, can't change the seasons."), or null when they can save. */
   readOnlyReason: string | null;
 }
 
@@ -170,7 +169,7 @@ export function SeasonsEditor({ saved, appearance, updatedAt, updatedBy, now, re
     <div className="flex flex-col gap-14">
       <div className="grid gap-x-14 gap-y-12 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <div className="flex min-w-0 flex-col gap-10">
-          {readOnlyReason !== null ? <ViewOnlyNote id={noteId} reason={readOnlyReason} /> : null}
+          {readOnlyReason !== null ? <ViewOnlyNote id={noteId}>{readOnlyReason}</ViewOnlyNote> : null}
           <section aria-labelledby={`${ID_PREFIX}-today`} className="flex flex-col gap-4">
             <h2 id={`${ID_PREFIX}-today`} className="type-label text-fg-muted">
               Today, {formatLongDay(today)}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { can } from "@/domain/access/can";
-import { forbiddenMessage, missingAbility } from "@/domain/access/messages";
+import { forbiddenMessage, missingAbility, viewOnlyMessage } from "@/domain/access/messages";
 import { OWNER_ROLE_ID, closePermissions, type Permission } from "@/domain/access/permissions";
 import type { StaffAccess } from "@/types/access";
 
@@ -64,6 +64,13 @@ describe("forbiddenMessage", () => {
     expect(missingAbility(manager, { allOf: ["orders.cancel", "orders.refund"] })).toBe("refund orders");
   });
 
+  it("joins the keys of allOf the role lacks with or: it can do none of them", () => {
+    const viewer = staff(["orders.view"], { roleName: "Viewer" });
+    expect(forbiddenMessage(viewer, { allOf: ["orders.cancel", "orders.refund"] })).toBe(
+      "Your role, Viewer, can't cancel orders or refund orders. Ask an Owner or someone who manages staff if you need it.",
+    );
+  });
+
   it("offers the alternatives of anyOf", () => {
     expect(missingAbility(EDITOR, { anyOf: ["products.price", "products.stock"] })).toBe(
       "change prices or change stock counts",
@@ -72,5 +79,16 @@ describe("forbiddenMessage", () => {
 
   it("says when only an Owner can", () => {
     expect(forbiddenMessage(EDITOR, "owner")).toContain("can't do this: it is for Owners only.");
+  });
+});
+
+describe("viewOnlyMessage", () => {
+  it("names the role and what the sheet's changes need", () => {
+    const viewer = staff(["coupons.view"], { roleName: "Viewer" });
+    expect(viewOnlyMessage(viewer, "coupons.manage")).toBe("View only. Your role, Viewer, can't change coupons.");
+  });
+
+  it("names the area when no single requirement says it", () => {
+    expect(viewOnlyMessage(EDITOR, { noun: "products" })).toBe("View only. Your role, Catalog editor, can't change products.");
   });
 });

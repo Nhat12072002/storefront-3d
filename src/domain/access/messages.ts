@@ -29,7 +29,11 @@ export const DENY_MESSAGES: Readonly<Record<DenyReason, string>> = {
 /** The version check on a role save: the role-side wording of `stale`. */
 export const STALE_ROLE_MESSAGE = "This role changed since you opened it. Reload to see the changes.";
 
-/** The part of a requirement the access lacks, as a clause: "change prices", "cancel orders and refund orders". */
+/**
+ * The part of a requirement the access lacks, as a clause after "can't": "change prices", "cancel
+ * orders or refund orders". The keys a refusal names are joined with "or": the role can do none of
+ * them ("can't cancel orders and refund orders" would read as if one of the two were allowed).
+ */
 export function missingAbility(access: StaffAccess, requirement: AccessRequirement): string {
   // Every staff role meets "staff"; the clause is there so the function stays total.
   if (requirement === "staff") return "use the admin";
@@ -37,10 +41,27 @@ export function missingAbility(access: StaffAccess, requirement: AccessRequireme
   if (typeof requirement === "string") return phraseList([requirement]);
   if ("anyOf" in requirement) return phraseList(requirement.anyOf, "or");
   const lacking = requirement.allOf.filter((key) => !access.permissions.includes(key));
-  return phraseList(lacking.length > 0 ? lacking : requirement.allOf);
+  return phraseList(lacking.length > 0 ? lacking : requirement.allOf, "or");
 }
 
 /** "Your role, Catalog editor, can't change prices. Ask an Owner or someone who manages staff if you need it." */
 export function forbiddenMessage(access: StaffAccess, requirement: AccessRequirement): string {
   return `Your role, ${access.roleName}, can't ${missingAbility(access, requirement)}. ${ASK_FOR_ACCESS}`;
+}
+
+/**
+ * What a view-only sheet cannot change: the requirement its changes need, worded by missingAbility,
+ * or the area's noun when no single requirement says it ({ noun: "products" }: "change products").
+ */
+export type ViewOnlySubject = AccessRequirement | { noun: string };
+
+/**
+ * The top note of a sheet the role may open but not change (spec 5.9): "View only. Your role,
+ * Viewer, can't change coupons." It names the role, so a missing Save reads as a decision, not a
+ * fault. Worded on the server: a Client Component never sees the role's permissions.
+ */
+export function viewOnlyMessage(access: StaffAccess, subject: ViewOnlySubject): string {
+  const ability =
+    typeof subject === "object" && "noun" in subject ? `change ${subject.noun}` : missingAbility(access, subject);
+  return `View only. Your role, ${access.roleName}, can't ${ability}.`;
 }

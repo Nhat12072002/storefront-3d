@@ -1,6 +1,6 @@
 import { AlertCircle, Plus } from "lucide-react";
 
-import { AdminFormSection, formatCountNoun } from "@/components/admin/kit";
+import { AdminFormSection, formatCountNoun, LockedValues } from "@/components/admin/kit";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { ICON_PROPS } from "@/components/ui/icon";
@@ -12,7 +12,6 @@ import type { AdminVariantRow } from "@/server/admin";
 
 import { StockLevelBadge } from "./badges";
 import { moneyInputValue } from "./labels";
-import { LockedValues } from "./locked-note";
 import {
   lockedChoiceProps,
   lockedTextProps,

@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 
+import { LockedValues } from "@/components/admin/kit";
 import { Field } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -9,7 +10,6 @@ import type { FamilyParamField, ParamValue } from "@/lib/three/model-params";
 import type { AdminOption } from "@/server/admin";
 
 import { formatParamValue, humanizeToken } from "./labels";
-import { LockedValues } from "./locked-note";
 import { lockedChoiceProps, type FieldErrorOf, type SectionLock } from "./sheet-context";
 
 /** A family and its shape as the model fields hold them; a param left out takes its default. */

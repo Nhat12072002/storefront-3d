@@ -4,7 +4,7 @@ import { AlertCircle, Plus, Trash2 } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
-import { AdminFormSection } from "@/components/admin/kit";
+import { AdminFormSection, LOCKED_CONTROL_CLASSES } from "@/components/admin/kit";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { ICON_PROPS } from "@/components/ui/icon";
@@ -13,7 +13,6 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn, padFigure } from "@/lib/utils";
 
-import { LOCKED_CONTROL_CLASSES } from "./locked-note";
 import { lockedTextProps, useSectionLock, type FieldErrorOf, type SectionLock, type SheetSectionProps } from "./sheet-context";
 import { SectionLockNote } from "./sheet-sections";
 

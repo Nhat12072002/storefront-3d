@@ -5,7 +5,7 @@ import Image from "next/image";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { savePicturesAction } from "@/actions/admin/catalog";
-import { AdminFormSection, StatusBadge } from "@/components/admin/kit";
+import { AdminFormSection, LockedNote, StatusBadge } from "@/components/admin/kit";
 import { CropMarks } from "@/components/product/crop-marks";
 import { canRenderStills, StillRenderer } from "@/components/three/render/still-renderer";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,6 @@ import { cn, padFigure } from "@/lib/utils";
 import type { AdminPictures, AdminPictureSlot, AdminProductSheet } from "@/server/admin";
 
 import { PICTURE_VIEW_LABELS, PICTURES_STATE_LABELS, PICTURES_STATE_TONES } from "./labels";
-import { LockedNote } from "./locked-note";
 import { uploadPicture } from "./picture-upload";
 
 /** A cut-out tile is a quarter of the fields' column from sm, half of it on a phone. */

@@ -4,7 +4,7 @@ import { io } from "next/cache";
 import { cookies } from "next/headers";
 
 import { can } from "@/domain/access/can";
-import { missingAbility } from "@/domain/access/messages";
+import { viewOnlyMessage } from "@/domain/access/messages";
 import {
   DEFAULT_APPEARANCE,
   parseAppearance,
@@ -63,7 +63,7 @@ export interface AdminAppearance {
   revisions: AppearanceRevisionRow[];
   /** The draft this staff member last previewed on the store, unless it matches what is saved. Null without `appearance.edit`. */
   draft: Appearance | null;
-  /** Why this staff member can only look ("Your role, Viewer, can't change the appearance."), or null when they can save. */
+  /** Why this staff member can only look ("View only. Your role, Viewer, can't change the appearance."), or null when they can save. */
   readOnlyReason: string | null;
 }
 
@@ -118,7 +118,7 @@ export async function getAdminAppearance(): Promise<AdminAppearance> {
     updatedBy: setting?.updatedBy ?? null,
     revisions,
     draft: draft && !sameAppearance(draft, appearance) ? draft : null,
-    readOnlyReason: canEdit ? null : `Your role, ${access.roleName}, can't ${missingAbility(access, "appearance.edit")}.`,
+    readOnlyReason: canEdit ? null : viewOnlyMessage(access, "appearance.edit"),
   };
 }
 

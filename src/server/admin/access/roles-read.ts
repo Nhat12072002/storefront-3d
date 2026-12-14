@@ -15,8 +15,8 @@ import {
   checkRoleSave,
   effectivePermissions,
   isPresetRoleId,
-  missingAbility,
   roleNameKey,
+  viewOnlyMessage,
   type ActorAccess,
   type Permission,
   type PermissionArea,
@@ -177,15 +177,11 @@ function editorFactsOf(access: StaffAccess): RoleEditorFacts {
   return { grantable: [...access.permissions], mustStayBelow: !access.isOwner };
 }
 
-/** "View only. Your role, Viewer, can't create or change roles." */
-function viewOnlyWithoutManage(access: StaffAccess): string {
-  return `View only. Your role, ${access.roleName}, can't ${missingAbility(access, "roles.manage")}.`;
-}
-
 /** Why the actor may not change the role, or null when they may. The Owner role is fixed for everyone. */
 function readOnlyReasonFor(access: StaffAccess, actor: ActorAccess, role: RoleSnapshot): string | null {
   if (role.id === OWNER_ROLE_ID) return OWNER_ROLE_FIXED_NOTE;
-  if (!can(access, "roles.manage")) return viewOnlyWithoutManage(access);
+  // "View only. Your role, Viewer, can't create or change roles."
+  if (!can(access, "roles.manage")) return viewOnlyMessage(access, "roles.manage");
   const verdict = checkRoleSave(actor, role, role.permissions);
   return verdict.ok ? null : `View only. ${DENY_MESSAGES[verdict.reason]}`;
 }

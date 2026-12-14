@@ -1,6 +1,5 @@
-import { Ban, Lock, Trash2 } from "lucide-react";
+import { Ban, Trash2 } from "lucide-react";
 import { notFound } from "next/navigation";
-import type { ReactNode } from "react";
 
 import { createCouponAction, deleteCouponAction, disableCouponAction, updateCouponAction } from "@/actions/admin/coupons";
 import {
@@ -11,6 +10,7 @@ import {
   StatGrid,
   StatGridSkeleton,
   StatTile,
+  ViewOnlyNote,
   type CountNoun,
 } from "@/components/admin/kit";
 import { formatOrderDate } from "@/components/orders/format";
@@ -18,12 +18,11 @@ import { ICON_PROPS } from "@/components/ui/icon";
 import { Skeleton } from "@/components/ui/skeleton";
 import { routes } from "@/config/routes";
 import { can } from "@/domain/access/can";
-import { missingAbility } from "@/domain/access/messages";
+import { viewOnlyMessage } from "@/domain/access/messages";
 import { requirePermission } from "@/lib/auth";
 import { formatMoney } from "@/lib/money";
 import { couponFormValues, NEW_COUPON_VALUES } from "@/lib/validation/admin/coupons";
 import { getAdminCoupon, type AdminCouponDetail } from "@/server/admin";
-import type { StaffAccess } from "@/types/access";
 
 import { formatCouponTerms, formatCouponUses, formatCouponWindow } from "./coupon-format";
 import { CouponForm, CouponFormView } from "./coupon-form";
@@ -95,21 +94,6 @@ function availabilityNote({ usage }: AdminCouponDetail): string {
   return `${switchedOff} It is on ${formatCountNoun(usage.orderCount, ORDER_NOUN)}, so it stays for their records and cannot be deleted.`;
 }
 
-/** The top of a sheet the role may only look at: why nothing on it can be changed. */
-function ViewOnlyNote({ children }: { children: ReactNode }) {
-  return (
-    <p role="note" className="flex items-start gap-3 border border-dashed border-line-strong px-4 py-3 text-small text-fg-muted">
-      <Lock {...ICON_PROPS} className="mt-0.5 size-4 shrink-0" />
-      <span>{children}</span>
-    </p>
-  );
-}
-
-/** "View only. Your role, Viewer, can't change coupons." */
-function viewOnlyMessage(access: StaffAccess): string {
-  return `View only. Your role, ${access.roleName}, can't ${missingAbility(access, "coupons.manage")}.`;
-}
-
 /**
  * One coupon: its terms and state in the header with the disable and delete actions, what it has
  * done so far, then the form. Reads the session, the id and the coupon, so it renders under the
@@ -137,7 +121,7 @@ export async function CouponSheet({ params }: { params: Promise<{ couponId: stri
         actions={hasActions ? <CouponActions coupon={coupon} /> : null}
       />
       <div className="flex flex-col gap-10 lg:gap-12">
-        {canManage ? null : <ViewOnlyNote>{viewOnlyMessage(staff.access)}</ViewOnlyNote>}
+        {canManage ? null : <ViewOnlyNote>{viewOnlyMessage(staff.access, "coupons.manage")}</ViewOnlyNote>}
         <CouponFigures coupon={coupon} />
         {canManage ? (
           <CouponForm

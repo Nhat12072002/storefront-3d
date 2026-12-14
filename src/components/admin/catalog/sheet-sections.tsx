@@ -1,6 +1,6 @@
 import { useId } from "react";
 
-import { AdminFormSection, CheckboxGroup } from "@/components/admin/kit";
+import { AdminFormSection, CheckboxGroup, LockedNote, LockedValues } from "@/components/admin/kit";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,6 @@ import { routes } from "@/config/routes";
 import type { ProductStatus } from "@/generated/prisma/enums";
 
 import { moneyInputValue } from "./labels";
-import { LockedNote, LockedValues } from "./locked-note";
 import {
   firstErrorUnder,
   lockedChoiceProps,

@@ -3,7 +3,7 @@ import "server-only";
 import { io } from "next/cache";
 
 import { can } from "@/domain/access/can";
-import { missingAbility } from "@/domain/access/messages";
+import { viewOnlyMessage } from "@/domain/access/messages";
 import { DEFAULT_APPEARANCE, parseAppearance, type Appearance } from "@/domain/appearance";
 import { DEFAULT_SEASONS, parseSeasonSettings, type SeasonSettings } from "@/domain/seasons";
 import type { Prisma } from "@/generated/prisma/client";
@@ -30,7 +30,7 @@ export interface AdminSeasons {
   updatedBy: string | null;
   /** Now, as ISO 8601: the editor shows what is on today and plans the year from it. */
   now: string;
-  /** Why this staff member can only look ("Your role, Viewer, can't change the seasons."), or null when they can save. */
+  /** Why this staff member can only look ("View only. Your role, Viewer, can't change the seasons."), or null when they can save. */
   readOnlyReason: string | null;
 }
 
@@ -48,7 +48,7 @@ export async function getAdminSeasons(): Promise<AdminSeasons> {
     updatedAt: setting?.updatedAt.toISOString() ?? null,
     updatedBy: setting?.updatedBy ?? null,
     now: new Date().toISOString(),
-    readOnlyReason: can(access, "seasons.edit") ? null : `Your role, ${access.roleName}, can't ${missingAbility(access, "seasons.edit")}.`,
+    readOnlyReason: can(access, "seasons.edit") ? null : viewOnlyMessage(access, "seasons.edit"),
   };
 }
 

@@ -5,11 +5,10 @@
  */
 import { useId } from "react";
 
+import { LOCKED_CONTROL_CLASSES } from "@/components/admin/kit";
 import type { CatalogLimits } from "@/lib/validation/admin/catalog";
 import { cn } from "@/lib/utils";
 import type { AdminProductFormOptions, AdminProductSheet } from "@/server/admin";
-
-import { LOCKED_CONTROL_CLASSES } from "./locked-note";
 
 export type FieldErrorOf = (name: string) => string | undefined;
 

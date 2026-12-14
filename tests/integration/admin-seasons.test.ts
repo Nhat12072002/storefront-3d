@@ -155,7 +155,7 @@ describe.skipIf(!hasSeededDatabase)("admin seasons", () => {
   describe("roles", () => {
     it("opens the editor view only without seasons.edit, and refuses a save", async () => {
       const viewer = await createStaff("role-viewer");
-      expect((await asAccount(viewer, () => getAdminSeasons())).readOnlyReason).toBe("Your role, Viewer, can't change the seasons.");
+      expect((await asAccount(viewer, () => getAdminSeasons())).readOnlyReason).toBe("View only. Your role, Viewer, can't change the seasons.");
       const before = await seasonsRecord();
       expect(await asAccount(viewer, () => saveSeasonsAction(JSON.stringify(DEFAULT_SEASONS)))).toMatchObject({
         ok: false,

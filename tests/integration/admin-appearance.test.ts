@@ -195,7 +195,7 @@ describe.skipIf(!hasSeededDatabase)("admin appearance", () => {
     it("opens the editor view only without appearance.edit, and refuses every change", async () => {
       const viewer = await staff("role-viewer");
       const opened = await asAccount(viewer, () => getAdminAppearance());
-      expect(opened.readOnlyReason).toBe("Your role, Viewer, can't change the appearance.");
+      expect(opened.readOnlyReason).toBe("View only. Your role, Viewer, can't change the appearance.");
       expect(opened.draft).toBeNull();
 
       const before = await appearanceRecords();
@@ -218,7 +218,7 @@ describe.skipIf(!hasSeededDatabase)("admin appearance", () => {
       const admin = await staff("role-admin");
       expect((await asAccount(admin, () => getAdminAppearance())).readOnlyReason).toBeNull();
       const manager = await staff("role-manager");
-      expect((await asAccount(manager, () => getAdminAppearance())).readOnlyReason).toBe("Your role, Manager, can't change the appearance.");
+      expect((await asAccount(manager, () => getAdminAppearance())).readOnlyReason).toBe("View only. Your role, Manager, can't change the appearance.");
     });
   });
 

@@ -1,6 +1,7 @@
 import "server-only";
 
 import { can } from "@/domain/access/can";
+import { viewOnlyMessage } from "@/domain/access/messages";
 import { PERMISSIONS, type Permission } from "@/domain/access/permissions";
 import {
   allowedProductGroups,
@@ -90,7 +91,7 @@ export function productSheetAccess(access: StaffAccess, status: ProductStatus): 
   const mode = savesSheet ? "edit" : groups.has("stock") ? "stock" : "view";
   const viewOnlyNote =
     mode === "view"
-      ? `View only. Your role, ${access.roleName}, can't change products.`
+      ? viewOnlyMessage(access, { noun: "products" })
       : mode === "stock"
         ? `View only, except the stock counts. Your role, ${access.roleName}, can change those under Variants.`
         : null;

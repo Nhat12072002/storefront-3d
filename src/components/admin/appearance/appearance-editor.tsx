@@ -10,8 +10,7 @@ import {
   saveAppearanceAction,
   startAppearancePreviewAction,
 } from "@/actions/admin/appearance";
-import { AdminSaveBar } from "@/components/admin/kit";
-import { ViewOnlyNote } from "@/components/admin/settings/view-only-note";
+import { AdminSaveBar, ViewOnlyNote } from "@/components/admin/kit";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { ICON_PROPS } from "@/components/ui/icon";
@@ -80,7 +79,7 @@ export interface AppearanceEditorProps {
   revisionLimit: number;
   products: readonly ProductCardDTO[];
   /**
-   * Why this staff member may look but not change ("Your role, Viewer, can't change the
+   * Why this staff member may look but not change ("View only. Your role, Viewer, can't change the
    * appearance."), or null when they can save, restore and preview.
    */
   readOnlyReason: string | null;
@@ -218,7 +217,7 @@ export function AppearanceEditor({ saved, draft, updatedAt, updatedBy, revisions
     <div onKeyDown={handleKeyDown} className="flex flex-col gap-12">
       <div className="grid gap-x-12 gap-y-10 xl:grid-cols-[minmax(0,1fr)_minmax(23rem,29rem)]">
         <div className="flex min-w-0 flex-col gap-8">
-          {readOnlyReason !== null ? <ViewOnlyNote id={noteId} reason={readOnlyReason} /> : null}
+          {readOnlyReason !== null ? <ViewOnlyNote id={noteId}>{readOnlyReason}</ViewOnlyNote> : null}
           {draft && !isReadOnly ? (
             <FormNotice tone="success">
               <span className="flex flex-wrap items-center gap-x-4 gap-y-1">

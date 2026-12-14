@@ -7,9 +7,17 @@
  *   <DataTable caption="Orders" columns={COLUMNS} rows={…} rowKey={…} rowHref={…} sort={ORDER_LIST.tableSort(query)} empty={<EmptyState … />} />
  *   <ListFooter list={ORDER_LIST} query={query} result={result} noun={…} />
  *
- * Server-safe unless marked: ConfirmDialog, AdminSaveBar, FilterForm and ScrollFrame are Client
- * Components; everything else renders on the server and inside Client Components alike.
+ * Server-safe unless marked: ConfirmDialog, AdminSaveBar, FilterForm, OneTimeSecretDialog and
+ * ScrollFrame are Client Components, and focusWhenSettled runs in the browser only; everything else
+ * renders on the server and inside Client Components alike.
  */
+export {
+  LOCKED_CONTROL_CLASSES,
+  LockedNote,
+  LockedValues,
+  ViewOnlyNote,
+  type ViewOnlyNoteProps,
+} from "./access-notes";
 export { AdminFormSection, type AdminFormSectionProps } from "./admin-form-section";
 export {
   AdminPageHeader,
@@ -36,6 +44,7 @@ export {
   type FilterSearch,
   type FilterSelect,
 } from "./filter-bar";
+export { focusWhenSettled, type FocusWhenSettledOptions } from "./focus";
 export { formatCount, formatCountNoun, type CountNoun } from "./format";
 export { ListFooter, type ListFooterProps } from "./list-footer";
 export { AdminListSkeleton, type AdminListSkeletonProps } from "./list-skeleton";
@@ -58,6 +67,7 @@ export {
   type RawSearchParams,
   type SortDirection,
 } from "./list-query";
+export { OneTimeSecretDialog, type OneTimeSecretDialogProps } from "./one-time-secret-dialog";
 export { DefinitionList, Panel, type DefinitionItem, type DefinitionListProps, type PanelProps } from "./panel";
 export { ScrollFrame, type ScrollFrameProps } from "./scroll-frame";
 export {
