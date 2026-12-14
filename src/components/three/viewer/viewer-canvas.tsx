@@ -5,6 +5,7 @@ import type { Group } from "three";
 
 import type { ModelDescriptor } from "@/lib/three/model-descriptor";
 
+import { PartMarker } from "../anatomy/part-marker";
 import { ManagedCanvas } from "../canvas/managed-canvas";
 import type { StageQuality } from "../canvas/use-stage-quality";
 import { ProductModel } from "../models";
@@ -50,6 +51,10 @@ export interface ViewerCanvasProps {
   container: RefObject<HTMLElement | null>;
   /** Filled with the camera's commands (named angles, the ruler, Turn once) while the view is live. */
   commandsRef: RefObject<ViewerCommands | null>;
+  /** The part the page marks (PartEntry.part), or null. */
+  markedPart: string | null;
+  /** The page's numbered dot, pinned to the marked part. */
+  partDotRef: RefObject<HTMLElement | null>;
   /** Whole degrees the camera looks from, whenever they change. */
   onAngles: (azimuth: number, elevation: number) => void;
   /** Every frame the camera turns: its azimuth in degrees, unwrapped (called per frame: keep it to a DOM write). */
@@ -83,6 +88,8 @@ function ViewerScene({
   turnLimit,
   container,
   commandsRef,
+  markedPart,
+  partDotRef,
   onAngles,
   onTurn,
   onHeldAngle,
@@ -137,6 +144,8 @@ function ViewerScene({
       <group ref={root}>
         <ProductModel descriptor={descriptor} colorKey={colorKey} dimensions={dimensions} explode={explode} />
       </group>
+      {/* Mounted with a mark only, after the camera's frame callback, so the dot follows the camera in the same frame. */}
+      {markedPart && ready ? <PartMarker root={root} part={markedPart} dot={partDotRef} /> : null}
     </StudioStage>
   );
 }

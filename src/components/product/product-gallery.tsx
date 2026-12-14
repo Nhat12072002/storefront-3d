@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeft, ArrowRight, Rotate3d } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 
 import { hasHardwareWebGL } from "@/components/three/canvas/capabilities";
 import { LiveView, preloadLiveView } from "@/components/three/viewer/live-view";
@@ -16,6 +16,7 @@ import { DimensionLine } from "@/components/ui/dimension-line";
 import { ICON_PROPS } from "@/components/ui/icon";
 import { toast } from "@/components/ui/toast-store";
 import type { ProductImageView } from "@/lib/product-images";
+import { hasProductParts, productParts } from "@/lib/three/product-parts";
 import { cn } from "@/lib/utils";
 import type { ProductDetailDTO, VariantDTO } from "@/types/catalog";
 
@@ -96,6 +97,14 @@ export function ProductGallery({ product, variant }: ProductGalleryProps) {
   const model = product.model3d;
   // Decided from the catalogue alone, so the server renders the same thumbnail row the shopper sees.
   const offersLive = hasLiveView(model);
+  // The live view's parts (over-ear and turntable models), named and noted from the catalogue.
+  const parts = useMemo(
+    () =>
+      model?.kind === "procedural" && hasProductParts(model.family)
+        ? productParts({ family: model.family, specs: product.specs, materials: product.materials })
+        : [],
+    [model, product.specs, product.materials],
+  );
   const isLiveOn = live === "on";
   const isPosterHidden = isLiveOn && readySession === liveSession;
   // The still can still come alive: the 3D view is offered, has not failed and is not open.
@@ -229,6 +238,7 @@ export function ProductGallery({ product, variant }: ProductGalleryProps) {
               colorKey={variant.colorKey}
               dimensions={product.dimensions}
               baseView={liveView}
+              parts={parts}
               label={`${product.name} in ${variant.colorName}`}
               onReadyChange={(isReady) => handleReadyChange(session, isReady)}
               onFailure={handleLiveFailure}

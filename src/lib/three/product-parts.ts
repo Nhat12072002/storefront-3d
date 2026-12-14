@@ -54,10 +54,11 @@ interface PartDefinition {
 /**
  * Over-ear headphones, outside in along the right cup's axis, then what holds the cups. Only the
  * right cup is listed: it faces the camera in every drawing (azimuth 54° and up), and its layers
- * are the ones that come apart toward the viewer.
+ * are the ones that come apart toward the viewer. Its cushion faces the head, so the viewer shows
+ * it from the front left, past the left cup.
  */
 const OVER_EAR_PARTS: readonly PartDefinition[] = [
-  { part: "cushion-right", name: "Ear cushion", note: { materials: /pad|cushion|foam/i }, azimuth: 120, elevation: 14 },
+  { part: "cushion-right", name: "Ear cushion", note: { materials: /pad|cushion|foam/i }, azimuth: 300, elevation: 14 },
   { part: "baffle-right", name: "Baffle", note: null, azimuth: 54, elevation: 22, opens: true },
   { part: "driver-right", name: "Driver", note: { spec: "Driver" }, azimuth: 54, elevation: 22, opens: true },
   { part: "housing-right", name: "Cup", note: { materials: /cup/i }, azimuth: 84, elevation: 8 },

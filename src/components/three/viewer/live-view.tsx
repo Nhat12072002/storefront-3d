@@ -12,6 +12,7 @@ import { ICON_PROPS } from "@/components/ui/icon";
 import { Spinner } from "@/components/ui/spinner";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import type { ModelDescriptor } from "@/lib/three/model-descriptor";
+import type { PartEntry } from "@/lib/three/product-parts";
 import { cn, padFigure } from "@/lib/utils";
 
 import { hasHardwareWebGL, isLowPowerDevice, isSaveDataOn } from "../canvas/capabilities";
@@ -22,6 +23,7 @@ import { useStageVisibility } from "../canvas/use-stage-visibility";
 import { AngleChips } from "./angle-chips";
 import { turnedToMessage } from "./side-names";
 import { placeNeedle, ViewRuler } from "./view-ruler";
+import { ViewerPartDot, ViewerParts } from "./viewer-parts";
 import {
   hasLiveView,
   VIEWER_CONTROL_CLASSES,
@@ -39,8 +41,9 @@ import {
  * is drawn the gallery keeps the still on the stage as a poster; the canvas then fades in over it.
  *
  * On the product page the view turns all the way round. Under the stage (`toolsTarget`) it sets
- * out a ruler with a needle at its heading and the named angles; on the stage, Turn once takes the
- * product round one time. A turn that comes to rest from a key, an angle or Turn once is said
+ * out a ruler with a needle at its heading, the named angles and the parts (over-ear and turntable
+ * models: each turns the product to face its part and marks it with a numbered dot); on the stage,
+ * Turn once takes the product round one time. A turn that comes to rest from a key, an angle or Turn once is said
  * politely to screen readers ("Turned to back"); drags stay silent.
  *
  * Policies: one of the site's two canvas slots while the stage is near the viewport (released when
@@ -93,6 +96,8 @@ export interface LiveViewProps {
   dimensions: string;
   /** Still the camera starts on: the gallery shows it as the poster until the first frame. */
   baseView: LiveBaseView;
+  /** The model's named parts (product-parts), offered under the angles; none for other families. */
+  parts?: readonly PartEntry[];
   /** The product in its colour, for screen readers: "Sotto One in Graphite". */
   label: string;
   /** The canvas covers the poster (true) or the poster must show again (false). */
@@ -100,11 +105,26 @@ export interface LiveViewProps {
   onFailure: (failure: LiveViewFailure) => void;
 }
 
-export function LiveView({ stage, toolsTarget = null, isShown, descriptor, colorKey, dimensions, baseView, label, onReadyChange, onFailure }: LiveViewProps) {
+const NO_PARTS: readonly PartEntry[] = [];
+
+export function LiveView({
+  stage,
+  toolsTarget = null,
+  isShown,
+  descriptor,
+  colorKey,
+  dimensions,
+  baseView,
+  parts = NO_PARTS,
+  label,
+  onReadyChange,
+  onFailure,
+}: LiveViewProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const azimuthRef = useRef<HTMLSpanElement>(null);
   const elevationRef = useRef<HTMLSpanElement>(null);
   const needleRef = useRef<HTMLSpanElement | null>(null);
+  const partDotRef = useRef<HTMLSpanElement>(null);
   const turnRef = useRef(0);
   const commandsRef = useRef<ViewerCommands | null>(null);
   const descriptionId = useId();
@@ -125,6 +145,7 @@ export function LiveView({ stage, toolsTarget = null, isShown, descriptor, color
   const [heldAngle, setHeldAngle] = useState<ViewerAngle | null>(null);
   const [isTurning, setIsTurning] = useState(false);
   const [announcement, setAnnouncement] = useState<Announcement | null>(null);
+  const [markedPart, setMarkedPart] = useState<string | null>(null);
 
   const isReady = hasSlot && ready !== null;
   const isLive = isShown && isReady;
@@ -162,8 +183,22 @@ export function LiveView({ stage, toolsTarget = null, isShown, descriptor, color
   }, []);
   const handleScrub = useCallback((azimuth: number, isScrubbing: boolean) => commandsRef.current?.turnTo(azimuth, isScrubbing), []);
   const handleSelectAngle = useCallback((angle: ViewerAngle) => commandsRef.current?.showAngle(angle), []);
+  // A part turns the product to face it (opening the cups first for one hidden inside) and is marked; pressed again, it is let go.
+  const handleSelectPart = (entry: PartEntry) => {
+    if (entry.part === markedPart) {
+      setMarkedPart(null);
+      return;
+    }
+    if (entry.opens && ready?.canExplode) setIsExploded(true);
+    if (entry.azimuth !== undefined) commandsRef.current?.turnTo(entry.azimuth, false);
+    setMarkedPart(entry.part);
+  };
+  const markedIndex = parts.findIndex((entry) => entry.part === markedPart);
 
-  const reset = () => setResetCount((count) => count + 1);
+  const reset = () => {
+    setResetCount((count) => count + 1);
+    setMarkedPart(null);
+  };
   const handleFocus = (event: FocusEvent<HTMLDivElement>) => setIsKeyboardFocus(event.currentTarget.matches(":focus-visible"));
 
   const hint = isKeyboardFocus ? "Arrow keys turn it" : isFinePointer ? "Drag to turn" : "Swipe to turn";
@@ -201,6 +236,8 @@ export function LiveView({ stage, toolsTarget = null, isShown, descriptor, color
                 turnLimit={null}
                 container={surfaceRef}
                 commandsRef={commandsRef}
+                markedPart={markedIndex >= 0 ? markedPart : null}
+                partDotRef={partDotRef}
                 onAngles={handleAngles}
                 onTurn={handleTurn}
                 onHeldAngle={setHeldAngle}
@@ -213,6 +250,7 @@ export function LiveView({ stage, toolsTarget = null, isShown, descriptor, color
               />
             </ThreeErrorBoundary>
           ) : null}
+          <ViewerPartDot dotRef={partDotRef} number={markedIndex >= 0 ? markedIndex + 1 : null} />
         </div>
       </div>
       <p id={descriptionId} className="sr-only">
@@ -289,6 +327,7 @@ export function LiveView({ stage, toolsTarget = null, isShown, descriptor, color
             <div inert={!isLive} className={cn("transition-opacity duration-slow ease-out", isLive ? "opacity-100" : "opacity-0")}>
               <ViewRuler needleRef={attachNeedle} onScrub={handleScrub} />
               <AngleChips held={heldAngle} onSelect={handleSelectAngle} className="mt-3" />
+              {parts.length > 0 ? <ViewerParts parts={parts} marked={markedPart} onSelect={handleSelectPart} className="mt-3" /> : null}
             </div>,
             toolsTarget,
           )
