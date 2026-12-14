@@ -1,10 +1,12 @@
 "use client";
 
+import { Lock } from "lucide-react";
 import { useEffect, useRef, useState, useTransition } from "react";
 
 import { changeOrderAction } from "@/actions/admin/orders";
 import { FormNotice } from "@/components/account/form-notice";
 import { Button } from "@/components/ui/button";
+import { ICON_PROPS } from "@/components/ui/icon";
 import { toast } from "@/components/ui/toast-store";
 import type { OrderStatuses } from "@/lib/validation/admin/orders";
 
@@ -32,8 +34,13 @@ export interface OrderActionsProps {
   standing: string;
   /** What the customer wrote at checkout, for whoever packs the parcel. */
   customerNote: string | null;
-  /** The steps the order can take now, worded for it (orderSteps). */
+  /** The steps the order can take now that the role may take, worded for it (orderSteps). */
   steps: readonly OrderStep[];
+  /**
+   * One line, worded on the server, for the steps the order could take that the role may not: "Your
+   * role, Support, can't move orders through fulfilment, so those steps are not shown." Null when none.
+   */
+  withheldStepsNote: string | null;
   /** Carriers used before, offered while shipping. */
   carriers: readonly string[];
   shipLimits: ShipFieldLimits;
@@ -41,10 +48,12 @@ export interface OrderActionsProps {
 
 /**
  * The working part of an order sheet: where the order stands, and only the steps the order can take
- * from there. The parcel's next step leads in the primary style; the steps that ask first (cancel,
- * refund, a payment or a return recorded by hand) sit apart. A step re-renders the sheet on the
- * server; when that takes away the button that held the focus, the focus moves to the new standing
- * (or to the refusal), never to the top of the page. Refusals stay here, in the panel.
+ * from there and the role may take. The parcel's next step leads in the primary style; the steps that
+ * ask first (cancel, refund, a payment or a return recorded by hand) sit apart. Steps the role may not
+ * take are left out and one line says so, so a missing button reads as a decision, not a fault. A
+ * step re-renders the sheet on the server; when that takes away the button that held the focus, the
+ * focus moves to the new standing (or to the refusal), never to the top of the page. Refusals stay
+ * here, in the panel.
  */
 export function OrderActions({
   orderId,
@@ -53,6 +62,7 @@ export function OrderActions({
   standing,
   customerNote,
   steps,
+  withheldStepsNote,
   carriers,
   shipLimits,
 }: OrderActionsProps) {
@@ -166,6 +176,12 @@ export function OrderActions({
             </div>
           ) : null}
         </div>
+      ) : null}
+      {withheldStepsNote ? (
+        <p role="note" className="flex max-w-[64ch] items-start gap-3 text-small text-fg-muted">
+          <Lock {...ICON_PROPS} className="mt-0.5 size-4 shrink-0" />
+          <span className="min-w-0">{withheldStepsNote}</span>
+        </p>
       ) : null}
       {notice ? (
         <FormNotice ref={noticeRef} tone="error">

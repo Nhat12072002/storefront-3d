@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { DefinitionList, Panel, type DefinitionItem } from "@/components/admin/kit";
 import { countryName } from "@/components/checkout/form-values";
 import { formatOrderDate, formatOrderDateTime } from "@/components/orders";
@@ -77,7 +79,25 @@ interface FactsPanelProps {
   index: number;
 }
 
-/** Who ordered: the account behind the order (linked) or a guest, and how to reach them. */
+/**
+ * The link to the account behind the order, as the role allows: a customer's sheet, or a staff
+ * account's sheet in Users (staff are not customers). Null for a guest, or without the area's key.
+ */
+function accountLink({ account, allowed }: AdminOrderSheet): ReactNode {
+  if (!account || !allowed.openAccount) return null;
+  const isStaff = allowed.openAccount === "staff";
+  return (
+    <TextLink
+      href={isStaff ? routes.adminUser(account.id) : routes.adminCustomer(account.id)}
+      variant="quiet"
+      className="px-2 text-small"
+    >
+      {isStaff ? "View account" : "View customer"}
+    </TextLink>
+  );
+}
+
+/** Who ordered: the account behind the order (linked, as the role allows) or a guest, and how to reach them. */
 export function OrderCustomerPanel({ sheet, id, index }: FactsPanelProps) {
   const { order, account } = sheet;
   const name = account?.name || `${order.shippingAddress.firstName} ${order.shippingAddress.lastName}`.trim();
@@ -96,18 +116,7 @@ export function OrderCustomerPanel({ sheet, id, index }: FactsPanelProps) {
     { term: "Checkout", value: account ? "Signed in to an account" : "As a guest" },
   ];
   return (
-    <Panel
-      title="Customer"
-      id={id}
-      index={index}
-      actions={
-        account ? (
-          <TextLink href={routes.adminCustomer(account.id)} variant="quiet" className="px-2 text-small">
-            View customer
-          </TextLink>
-        ) : null
-      }
-    >
+    <Panel title="Customer" id={id} index={index} actions={accountLink(sheet)}>
       <DefinitionList items={items} />
     </Panel>
   );

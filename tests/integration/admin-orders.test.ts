@@ -59,6 +59,7 @@ import {
   type OrderStatuses,
 } from "@/lib/validation/admin/orders";
 import { getAdminOrderSheet, listAdminOrders, type AdminOrderRow, type AdminOrderSheet } from "@/server/admin";
+import { ORDER_STEP_REQUIREMENT } from "@/server/admin/orders";
 import { CacheTags, productTags } from "@/server/cache-tags";
 import { addCartLine } from "@/server/cart";
 import { placeOrder } from "@/server/checkout";
@@ -70,13 +71,25 @@ import { hasSeededDatabase } from "../setup/test-db";
 import { cacheCalls, resetCacheCalls } from "../stubs/next-cache";
 import { checkoutInput, createCommerceFixture, danishAddress, type CommerceFixture } from "./support/commerce-fixtures";
 import { CookieJar, runInRequest } from "./support/request-context";
-import { grantOwner } from "./support/staff";
+import {
+  asAccount,
+  createStaff,
+  destroyStaff,
+  everythingBut,
+  exactly,
+  expectForbidden,
+  expectNotFoundDigest,
+  grantOwner,
+  type StaffFixture,
+} from "./support/staff";
 
 /**
  * The admin's orders: the list (search, filters, sorts and pages in the database), the order sheet,
  * and the steps staff take there. The list's own orders carry the run id in their numbers, and every
  * scoped search includes it, so the seeded orders neither leak into the results nor change; only the
- * page test reads the whole list. The steps run on demo-paid orders placed through checkout.
+ * page test reads the whole list. The steps run on demo-paid orders placed through checkout. The
+ * behaviour runs as an Owner; "who may do what" runs each guard and each step as the roles that hold
+ * or lack its key.
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -91,6 +104,7 @@ const PAID: OrderStatuses = {
   fulfillmentStatus: FulfillmentStatus.UNFULFILLED,
 };
 const STALE_ORDER_MESSAGE = "This order changed at the same moment. Reload it and try again.";
+const SIGNED_OUT = { digest: expect.stringMatching(/^NEXT_REDIRECT;/) };
 
 function ago(milliseconds: number): Date {
   return new Date(Date.now() - milliseconds);
@@ -157,9 +171,10 @@ describe.skipIf(!hasSeededDatabase)("admin orders", () => {
   const asCustomer = <T>(work: () => Promise<T>) => runInRequest(customerJar, work);
   const signedOut = <T>(work: () => Promise<T>) => runInRequest(new CookieJar(), work);
 
-  async function expectAdminOnly(work: () => Promise<unknown>): Promise<void> {
+  /** Nobody but staff gets past the guard: a visitor is sent to sign in, a customer finds nothing. */
+  async function expectStaffOnly(work: () => Promise<unknown>): Promise<void> {
     await expect(asCustomer(work)).rejects.toMatchObject({ digest: NOT_FOUND_DIGEST });
-    await expect(signedOut(work)).rejects.toMatchObject({ digest: expect.stringMatching(/^NEXT_REDIRECT;/) });
+    await expect(signedOut(work)).rejects.toMatchObject(SIGNED_OUT);
   }
 
   /** A demo-paid guest order of one unit of the fixture's plenty product, placed through checkout. */
@@ -230,6 +245,7 @@ describe.skipIf(!hasSeededDatabase)("admin orders", () => {
   afterAll(async () => {
     // Removes the run's orders (by email domain), its users and their sessions, and its catalogue.
     await fixture.destroy();
+    await destroyStaff();
     vi.unstubAllEnvs();
   });
 
@@ -370,8 +386,11 @@ describe.skipIf(!hasSeededDatabase)("admin orders", () => {
       for (const spec of specs) await createListOrder(spec);
     });
 
-    it("is for administrators only", async () => {
-      await expectAdminOnly(() => listAdminOrders(ORDER_LIST.parse({})));
+    it("is for staff who may see orders", async () => {
+      const read = () => listAdminOrders(ORDER_LIST.parse({ q: scope }));
+      await expectStaffOnly(read);
+      await expectNotFoundDigest(asAccount(await createStaff(everythingBut("orders.view")), read));
+      expect((await asAccount(await createStaff(exactly("orders.view")), read)).total).toBe(5);
     });
 
     it("leads with the newest order and shows each row's facts", async () => {
@@ -448,9 +467,12 @@ describe.skipIf(!hasSeededDatabase)("admin orders", () => {
   // ───────────────────────────── The sheet ─────────────────────────────
 
   describe("the sheet", () => {
-    it("is for administrators only, and an unknown or malformed id is no order", async () => {
+    it("is for staff who may see orders, and an unknown or malformed id is no order", async () => {
       const order = await placePaidOrder("sheet-gate");
-      await expectAdminOnly(() => getAdminOrderSheet(order.id));
+      const read = () => getAdminOrderSheet(order.id);
+      await expectStaffOnly(read);
+      await expectNotFoundDigest(asAccount(await createStaff(everythingBut("orders.view")), read));
+      expect((await asAccount(await createStaff(exactly("orders.view")), read))?.order.number).toBe(order.number);
       expect(await asAdmin(() => getAdminOrderSheet(UNKNOWN_ID))).toBeNull();
       expect(await asAdmin(() => getAdminOrderSheet(MALFORMED_ID))).toBeNull();
     });
@@ -463,6 +485,8 @@ describe.skipIf(!hasSeededDatabase)("admin orders", () => {
       expect(sheet.order.number).toBe(order.number);
       expect(sheet.account).toBeNull();
       expect(sheet.actions).toEqual(["startPacking", "markPacked", "ship", "cancel"]);
+      expect(sheet.withheldStepsNote).toBeNull();
+      expect(sheet.allowed).toEqual({ addNote: true, openProducts: true, openAccount: null });
       expect(sheet.events.map((event) => event.message)).toEqual(["Payment confirmed", "Order placed"]);
       expect(sheet.events.every((event) => event.actorName === null && !event.isNote)).toBe(true);
       expect(sheet.payments).toEqual([
@@ -512,20 +536,47 @@ describe.skipIf(!hasSeededDatabase)("admin orders", () => {
   // ───────────────────────────── The steps ─────────────────────────────
 
   describe("the steps", () => {
-    it("refuse a customer and a visitor, and leave the order as it was", async () => {
+    it("refuse a visitor, a customer and staff without their key, and leave the order as it was", async () => {
       const order = await placePaidOrder("refused");
       const before = await orderState(order.id);
       const eventCount = await db.orderEvent.count({ where: { orderId: order.id } });
-
-      await expectAdminOnly(() => changeOrderAction({ orderId: order.id, intent: "startPacking", expected: PAID }));
+      const step = () => changeOrderAction({ orderId: order.id, intent: "startPacking", expected: PAID });
       const shipping = await shipForm(order.id, { carrier: "PostNord" });
-      await expectAdminOnly(() => shipOrderAction(IDLE_FORM_STATE, shipping));
-      await expectAdminOnly(() => addOrderNoteAction(IDLE_FORM_STATE, formData({ orderId: order.id, note: "Hello" })));
+      const ship = () => shipOrderAction(IDLE_FORM_STATE, shipping);
+      const note = () => addOrderNoteAction(IDLE_FORM_STATE, formData({ orderId: order.id, note: "Hello" }));
+
+      for (const work of [step, ship, note]) await expectStaffOnly(work);
+      expect(refreshCount()).toBe(0);
+      // Staff holding every key but the one the action asks for: refused in words, and the sheet re-renders.
+      expectForbidden(await asAccount(await createStaff(everythingBut(ORDER_STEP_REQUIREMENT)), step));
+      expectForbidden(await asAccount(await createStaff(everythingBut("orders.fulfil")), ship));
+      expectForbidden(await asAccount(await createStaff(everythingBut("orders.note")), note));
 
       expect(await orderState(order.id)).toEqual(before);
       expect(await db.orderEvent.count({ where: { orderId: order.id } })).toBe(eventCount);
       expect(tagUpdates()).toEqual([]);
-      expect(refreshCount()).toBe(0);
+      expect(refreshCount()).toBe(3);
+    });
+
+    it("let staff holding exactly what each one needs past the guard", async () => {
+      const order = await placePaidOrder("exactly");
+      const stepper = await createStaff(exactly(ORDER_STEP_REQUIREMENT));
+      const shipper = await createStaff(exactly("orders.fulfil"));
+      const writer = await createStaff(exactly("orders.note"));
+
+      const packing = await asAccount(stepper, () =>
+        changeOrderAction({ orderId: order.id, intent: "startPacking", expected: PAID }),
+      );
+      expect(packing).toEqual({ ok: true, data: undefined, message: `${order.number} is being packed.` });
+      const shipping = await shipForm(order.id, { carrier: "Fixture Freight" });
+      expect(await asAccount(shipper, () => shipOrderAction(IDLE_FORM_STATE, shipping))).toMatchObject({ status: "success" });
+      const noting = formData({ orderId: order.id, note: "Left with the neighbour." });
+      expect(await asAccount(writer, () => addOrderNoteAction(IDLE_FORM_STATE, noting))).toMatchObject({ status: "success" });
+
+      expect(await orderState(order.id)).toMatchObject({ status: OrderStatus.SHIPPED, carrier: "Fixture Freight" });
+      expect(await eventsBy(order.id, stepper.id)).toEqual([{ type: "status_changed", message: "Order is being packed" }]);
+      expect(await eventsBy(order.id, shipper.id)).toContainEqual({ type: "status_changed", message: "Order shipped" });
+      expect(await eventsBy(order.id, writer.id)).toEqual([{ type: "note", message: "Left with the neighbour." }]);
     });
 
     it("refuse bad input before they read the order", async () => {
@@ -945,6 +996,231 @@ describe.skipIf(!hasSeededDatabase)("admin orders", () => {
       });
       expect(fakeStripe.refundPayment).toHaveBeenCalledTimes(1);
       expect(await orderState(order.id)).toMatchObject({ status: OrderStatus.CANCELLED, paymentStatus: PaymentStatus.REFUNDED });
+    });
+  });
+
+  // ───────────────────────────── Who may do what ─────────────────────────────
+
+  describe("who may do what", () => {
+    const ASK = "Ask an Owner or someone who manages staff if you need it.";
+    let manager: StaffFixture;
+    let warehouse: StaffFixture;
+    let support: StaffFixture;
+    let viewer: StaffFixture;
+
+    beforeAll(async () => {
+      manager = await createStaff("role-manager");
+      warehouse = await createStaff("role-warehouse");
+      support = await createStaff("role-support");
+      viewer = await createStaff("role-viewer");
+    });
+
+    /** A step as `account`'s sheet sends it, with the statuses the order is in now. */
+    async function stepAs(account: StaffFixture, orderId: string, intent: OrderActionIntent, reason?: string) {
+      const expected = await statusesOf(orderId);
+      return asAccount(account, () => changeOrderAction({ orderId, intent, expected, reason }));
+    }
+
+    function sheetAs(account: { id: string }, orderId: string): Promise<AdminOrderSheet> {
+      return asAccount(account, async () => {
+        const sheet = await getAdminOrderSheet(orderId);
+        if (!sheet) throw new Error("The sheet is missing.");
+        return sheet;
+      });
+    }
+
+    /** A demo order still waiting for its payment: marking it paid captures, cancelling it only voids. */
+    async function placeUnpaidOrder(label: string): Promise<{ id: string; number: string }> {
+      const order = await placePaidOrder(label);
+      await db.payment.updateMany({ where: { orderId: order.id }, data: { status: PaymentStatus.PENDING } });
+      await db.order.update({
+        where: { id: order.id },
+        data: { status: OrderStatus.PENDING, paymentStatus: PaymentStatus.PENDING, paidAt: null },
+      });
+      return order;
+    }
+
+    /** Everything a refused step could have touched, to compare before and after. */
+    async function footprint(orderId: string) {
+      const variantId = fixture.products.plenty.variantIds[0];
+      return {
+        order: await orderState(orderId),
+        payment: await paymentOf(orderId),
+        events: await db.orderEvent.count({ where: { orderId } }),
+        stock: (await db.inventory.findUniqueOrThrow({ where: { variantId } })).quantity,
+      };
+    }
+
+    it("show each role only the steps it may take, and say in one line why the others are missing", async () => {
+      const paid = await placePaidOrder("roles-paid");
+      const unpaid = await placeUnpaidOrder("roles-unpaid");
+
+      const asManager = await sheetAs(manager, paid.id);
+      expect(asManager.actions).toEqual(["startPacking", "markPacked", "ship"]);
+      expect(asManager.withheldStepsNote).toBe("Your role, Manager, can't refund orders, so that step is not shown.");
+      expect(await sheetAs(manager, unpaid.id)).toMatchObject({
+        actions: ["cancel"],
+        withheldStepsNote: "Your role, Manager, can't mark orders paid, so that step is not shown.",
+      });
+
+      const asWarehouse = await sheetAs(warehouse, paid.id);
+      expect(asWarehouse.actions).toEqual(["startPacking", "markPacked", "ship"]);
+      expect(asWarehouse.withheldStepsNote).toBe(
+        "Your role, Warehouse, can't cancel orders or refund orders, so that step is not shown.",
+      );
+      expect(asWarehouse.carriers.length).toBeGreaterThan(0);
+
+      const asSupport = await sheetAs(support, paid.id);
+      expect(asSupport.actions).toEqual([]);
+      expect(asSupport.withheldStepsNote).toBe(
+        "Your role, Support, can't move orders through fulfilment, cancel orders or refund orders, so those steps are not shown.",
+      );
+      // Nothing to ship with, so no carriers are read.
+      expect(asSupport.carriers).toEqual([]);
+      expect(orderSteps(asSupport)).toEqual([]);
+
+      // An order with nothing left to do holds nothing back.
+      await takeStep(unpaid.id, "cancel", { reason: "Never paid." });
+      expect(await sheetAs(viewer, unpaid.id)).toMatchObject({ actions: [], withheldStepsNote: null });
+    });
+
+    it("let a Manager cancel an unpaid order, but not a captured one, whose cancellation is a refund", async () => {
+      const unpaid = await placeUnpaidOrder("manager-unpaid");
+      const captured = await placeStripeOrder("manager-captured");
+
+      expect(await stepAs(manager, unpaid.id, "markPaid", "Bank transfer.")).toEqual({
+        ok: false,
+        error: { code: "FORBIDDEN", message: `Your role, Manager, can't mark orders paid. ${ASK}` },
+      });
+      expect(await orderState(unpaid.id)).toMatchObject({ status: OrderStatus.PENDING, paymentStatus: PaymentStatus.PENDING });
+
+      expect(await stepAs(manager, unpaid.id, "cancel", "Never paid.")).toEqual({
+        ok: true,
+        data: undefined,
+        message: `${unpaid.number} is cancelled. Nothing had been charged.`,
+      });
+      expect(await orderState(unpaid.id)).toMatchObject({ status: OrderStatus.CANCELLED });
+      expect(await eventsBy(unpaid.id, manager.id)).toContainEqual({ type: "note", message: "Reason for cancelling: Never paid." });
+      // Taken after the cancellation above, which put its unit back on the shelf.
+      const capturedBefore = await footprint(captured.id);
+      resetCacheCalls();
+
+      expect(await stepAs(manager, captured.id, "cancel", "Asked to.")).toEqual({
+        ok: false,
+        error: { code: "FORBIDDEN", message: `Your role, Manager, can't refund orders. ${ASK}` },
+      });
+      expect(await footprint(captured.id)).toEqual(capturedBefore);
+      expect(fakeStripe.refundPayment).not.toHaveBeenCalled();
+      expect(await eventsBy(captured.id, manager.id)).toEqual([]);
+      expect(tagUpdates()).toEqual([]);
+      expect(refreshCount()).toBe(1);
+    });
+
+    it("let Warehouse move the parcel, and never cancel, refund or mark an order paid", async () => {
+      const order = await placePaidOrder("warehouse");
+      const unpaid = await placeUnpaidOrder("warehouse-unpaid");
+
+      expect(await stepAs(warehouse, order.id, "startPacking")).toMatchObject({ ok: true });
+      const shipping = await shipForm(order.id, { carrier: "Fixture Freight", trackingNumber: "WH1" });
+      expect(await asAccount(warehouse, () => shipOrderAction(IDLE_FORM_STATE, shipping))).toMatchObject({ status: "success" });
+      expect(await stepAs(warehouse, order.id, "markDelivered")).toMatchObject({ ok: true });
+      expect((await sheetAs(warehouse, order.id)).actions).toEqual(["markReturned"]);
+
+      const delivered = await footprint(order.id);
+      const waiting = await footprint(unpaid.id);
+      resetCacheCalls();
+      expect(await stepAs(warehouse, order.id, "refund", "Arrived scratched.")).toEqual({
+        ok: false,
+        error: { code: "FORBIDDEN", message: `Your role, Warehouse, can't refund orders. ${ASK}` },
+      });
+      expectForbidden(await stepAs(warehouse, unpaid.id, "cancel", "Asked to."));
+      expectForbidden(await stepAs(warehouse, unpaid.id, "markPaid", "Bank transfer."));
+      expect(await footprint(order.id)).toEqual(delivered);
+      expect(await footprint(unpaid.id)).toEqual(waiting);
+      expect(tagUpdates()).toEqual([]);
+      expect(refreshCount()).toBe(3);
+    });
+
+    it("need both keys to cancel a captured payment, and one for an unpaid order", async () => {
+      const captured = await placeStripeOrder("both-keys");
+      const before = await footprint(captured.id);
+      const refundOnly = await createStaff(["orders.refund"]);
+      const cancelOnly = await createStaff(["orders.cancel"]);
+      const both = await createStaff(exactly({ allOf: ["orders.cancel", "orders.refund"] }));
+
+      expect(await stepAs(refundOnly, captured.id, "cancel", "Asked to.")).toMatchObject({
+        ok: false,
+        error: { code: "FORBIDDEN", message: expect.stringContaining("can't cancel orders.") },
+      });
+      expect(await stepAs(cancelOnly, captured.id, "cancel", "Asked to.")).toMatchObject({
+        ok: false,
+        error: { code: "FORBIDDEN", message: expect.stringContaining("can't refund orders.") },
+      });
+      expect(await footprint(captured.id)).toEqual(before);
+      expect(fakeStripe.refundPayment).not.toHaveBeenCalled();
+
+      expect((await sheetAs(both, captured.id)).actions).toEqual(["cancel"]);
+      expect(await stepAs(both, captured.id, "cancel", "Asked to.")).toEqual({
+        ok: true,
+        data: undefined,
+        message: `${captured.number} is cancelled. The payment went back to the customer.`,
+      });
+      expect(fakeStripe.refundPayment).toHaveBeenCalledTimes(1);
+
+      const unpaid = await placeUnpaidOrder("cancel-only");
+      expect((await sheetAs(cancelOnly, unpaid.id)).actions).toEqual(["cancel"]);
+      expect(await stepAs(cancelOnly, unpaid.id, "cancel", "Never paid.")).toMatchObject({ ok: true });
+    });
+
+    it("let Support read the sheet and add notes, and refuse it every step", async () => {
+      const order = await placePaidOrder("support");
+      const before = await footprint(order.id);
+
+      expect(await stepAs(support, order.id, "startPacking")).toEqual({
+        ok: false,
+        error: {
+          code: "FORBIDDEN",
+          message: `Your role, Support, can't move orders through fulfilment, mark orders paid, cancel orders or refund orders. ${ASK}`,
+        },
+      });
+      expect(await footprint(order.id)).toEqual(before);
+
+      const note = formData({ orderId: order.id, note: "Called about the delivery date." });
+      expect(await asAccount(support, () => addOrderNoteAction(IDLE_FORM_STATE, note))).toMatchObject({ status: "success" });
+      expect(await eventsBy(order.id, support.id)).toEqual([{ type: "note", message: "Called about the delivery date." }]);
+    });
+
+    it("show the note form, product links and the account link only with their keys", async () => {
+      const customer = await fixture.createCustomer("roles-account");
+      const colleague = await createStaff(["orders.view"]);
+      const customerOrder = await placePaidOrder("customer-account");
+      const staffOrder = await placePaidOrder("staff-account");
+      await db.order.update({ where: { id: customerOrder.id }, data: { userId: customer.id } });
+      await db.order.update({ where: { id: staffOrder.id }, data: { userId: colleague.id } });
+      const customersOnly = await createStaff(["orders.view", "customers.view"]);
+      const usersOnly = await createStaff(["orders.view", "users.view"]);
+
+      expect((await sheetAs(viewer, customerOrder.id)).allowed).toEqual({
+        addNote: false,
+        openProducts: true,
+        openAccount: "customer",
+      });
+      expect((await sheetAs(support, customerOrder.id)).allowed).toEqual({
+        addNote: true,
+        openProducts: false,
+        openAccount: "customer",
+      });
+      expect((await sheetAs(customersOnly, customerOrder.id)).allowed.openAccount).toBe("customer");
+      // A staff account is not a customer: it opens in Users, for those who may see accounts.
+      expect((await sheetAs(customersOnly, staffOrder.id)).allowed.openAccount).toBeNull();
+      expect((await sheetAs(usersOnly, staffOrder.id)).allowed.openAccount).toBe("staff");
+      expect((await sheetAs(usersOnly, customerOrder.id)).allowed.openAccount).toBeNull();
+      expect((await asAdmin(() => getAdminOrderSheet(staffOrder.id)))?.allowed.openAccount).toBe("staff");
+
+      const before = await footprint(customerOrder.id);
+      const note = formData({ orderId: customerOrder.id, note: "Only looking." });
+      expectForbidden(await asAccount(viewer, () => addOrderNoteAction(IDLE_FORM_STATE, note)));
+      expect(await footprint(customerOrder.id)).toEqual(before);
     });
   });
 });
