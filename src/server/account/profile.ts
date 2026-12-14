@@ -8,10 +8,12 @@ import { createSession, hashPassword, requireUser, verifyPassword } from "@/lib/
 import { destroyAllSessions } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import type { ChangePasswordInput, ProfileInput } from "@/lib/validation/account";
+import { clientAddressForAudit } from "@/server/admin/access/audit";
 import type { AccountProfileDTO, AccountSecurityDTO, SessionUser } from "@/types/account";
 import { fail, ok, type ActionResult } from "@/types/action";
 
 import { profileSelect, toProfileDTO } from "./mappers";
+import { storeOwnPassword } from "./own-password";
 import { checkRateLimits } from "./rate-limits";
 
 const WRONG_PASSWORD_MESSAGE = "That is not your current password.";
@@ -29,15 +31,23 @@ export async function getAccountProfile(returnTo: string = routes.accountSetting
   return toProfileDTO(row);
 }
 
-/** Sessions and last sign-in of the signed-in customer. Request-time: render inside `<Suspense>`. */
+/**
+ * Sessions, last sign-in and whether a new password is due, for the signed-in customer. The flag is
+ * read for the session's own account only, so the store shows it to its holder and nobody else.
+ * Request-time: render inside `<Suspense>`.
+ */
 export async function getAccountSecurity(): Promise<AccountSecurityDTO> {
   const user = await requireUser(routes.accountSettings());
   await io();
   const [activeSessionCount, row] = await Promise.all([
     db.session.count({ where: { userId: user.id, expiresAt: { gt: new Date() } } }),
-    db.user.findUnique({ where: { id: user.id }, select: { lastLoginAt: true } }),
+    db.user.findUnique({ where: { id: user.id }, select: { lastLoginAt: true, passwordChangeRequired: true } }),
   ]);
-  return { activeSessionCount, lastSignInAt: row?.lastLoginAt?.toISOString() ?? null };
+  return {
+    activeSessionCount,
+    lastSignInAt: row?.lastLoginAt?.toISOString() ?? null,
+    passwordChangeRequired: row?.passwordChangeRequired ?? false,
+  };
 }
 
 /** Update name, phone and the marketing choice. The sign-in email is not changed here. */
@@ -56,8 +66,10 @@ export async function updateProfile(user: SessionUser, input: ProfileInput): Pro
 }
 
 /**
- * Replace the password after checking the current one (rate limited per account). Every other device
- * is signed out; this browser gets a fresh session so it stays signed in. Server Actions only.
+ * Replace the password after checking the current one (rate limited per account). The new hash, the
+ * cleared `passwordChangeRequired` flag, the removal of every reset link of the account (a link asked
+ * for before the change must not undo it) and, for staff, the audit row commit together. Every other
+ * device is signed out; this browser gets a fresh session so it stays signed in. Server Actions only.
  */
 export async function changePassword(user: SessionUser, input: ChangePasswordInput): Promise<ActionResult> {
   const limited = await checkRateLimits([{ limit: "passwordChangePerUser", subject: user.id }]);
@@ -67,7 +79,13 @@ export async function changePassword(user: SessionUser, input: ChangePasswordInp
   const isMatch = await verifyPassword(input.currentPassword, row?.passwordHash ?? null);
   if (!isMatch) return fail("VALIDATION", WRONG_PASSWORD_MESSAGE, { currentPassword: [WRONG_PASSWORD_MESSAGE] });
 
-  await db.user.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(input.newPassword) } });
+  // Hashing and the address come first: the transaction holds its write lock for the writes only.
+  const passwordHash = await hashPassword(input.newPassword);
+  const ipAddress = await clientAddressForAudit();
+  await db.$transaction(async (tx) => {
+    await storeOwnPassword(tx, { userId: user.id, passwordHash, via: "settings", ipAddress });
+    await tx.passwordResetToken.deleteMany({ where: { userId: user.id } });
+  });
   await destroyAllSessions(user.id);
   await createSession(user.id);
   return ok(undefined, "Password changed. Any other device you used is now signed out.");

@@ -14,7 +14,10 @@ import { fail, ok, type ActionResult } from "@/types/action";
 import { checkRateLimits } from "./rate-limits";
 import { startCustomerSession } from "./session-start";
 
-/** One answer for an unknown email and a wrong password, so the form never reveals who has an account. */
+/**
+ * One answer for an unknown email, a wrong password and a disabled account, so the form never reveals
+ * who has an account or what state it is in.
+ */
 export const INVALID_CREDENTIALS_MESSAGE = "That email and password do not match. Check both and try again.";
 export const EMAIL_TAKEN_MESSAGE = "An account already uses this email. Sign in, or reset the password if you forgot it.";
 
@@ -22,7 +25,9 @@ export type SignInInput = z.infer<typeof signInSchema>;
 
 /**
  * Check an email and password and, when they match, sign the customer in on this browser (session,
- * guest cart and wishlist merged). Rate limited per client and per email address. Server Actions only.
+ * guest cart and wishlist merged). Rate limited per client and per email address. A disabled account
+ * gets the answer of a wrong password, and only after the password check, so neither the words nor
+ * the timing tell it apart: no session, and no sign-in time. Server Actions only.
  */
 export async function signInWithPassword(input: SignInInput): Promise<ActionResult<SessionUser>> {
   const limited = await checkRateLimits([
@@ -33,14 +38,14 @@ export async function signInWithPassword(input: SignInInput): Promise<ActionResu
 
   const account = await db.user.findUnique({
     where: { email: input.email },
-    select: { ...SESSION_USER_SELECT, passwordHash: true },
+    select: { ...SESSION_USER_SELECT, passwordHash: true, disabledAt: true },
   });
   // verifyPassword runs a dummy comparison for a missing account, so both failures take as long.
   const isMatch = await verifyPassword(input.password, account?.passwordHash ?? null);
-  if (!account || !isMatch) return fail("UNAUTHENTICATED", INVALID_CREDENTIALS_MESSAGE);
+  if (!account || !isMatch || account.disabledAt !== null) return fail("UNAUTHENTICATED", INVALID_CREDENTIALS_MESSAGE);
 
   await startCustomerSession(account.id);
-  // The hash was selected for the check above; the answer carries the session's fields only.
+  // The hash and the status were selected for the checks above; the answer carries the session's fields only.
   return ok(toSessionUser(account));
 }
 
