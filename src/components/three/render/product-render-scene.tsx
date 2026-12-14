@@ -7,9 +7,7 @@ import { NeutralToneMapping, PCFShadowMap, PerspectiveCamera, SRGBColorSpace, Ve
 import { ThreeErrorBoundary } from "../canvas/three-error-boundary";
 import { FAMILY_VIEW_PRESETS, ProductModel } from "../models";
 import { collectFitPoints, projectExtent, resolveViewPreset, type CameraPose, type ViewPreset } from "../stage/camera-fit";
-import { applyCameraPose, frameModel, framingPoints } from "../stage/frame-model";
-import { pointsRadius } from "../stage/camera-fit";
-import { shadowOutline, shadowReach } from "../stage/shadow-extent";
+import { applyCameraPose, frameModel } from "../stage/frame-model";
 import { useStage } from "../stage/stage-context";
 import { StudioStage } from "../stage/studio-stage";
 import type { RigYawSource } from "../stage/studio-lighting";
@@ -82,16 +80,6 @@ function RenderCamera({ root, preset, rigYawRef, frameFade, isMeasured, onSettle
       const pose = frameModel(object, preset, aspect);
       applyCameraPose(camera, pose);
       writeFrameFade(frameFade, object, pose, aspect);
-      // DEBUG-SHADOWS (temporary)
-      {
-        const raw = collectFitPoints(object);
-        const radiusNow = pointsRadius(raw);
-        const sample = framingPoints(raw, radiusNow);
-        const outline = shadowOutline(raw, radiusNow);
-        const body = projectExtent(sample.subarray(0, sample.length - outline.length), pose, aspect);
-        const ring = projectExtent(outline, pose, aspect);
-        (window as unknown as Record<string, unknown>).__SHADOW_DEBUG__ = { radiusNow, reach: shadowReach(radiusNow), outlinePoints: outline.length / 3, body, ring, distance: pose.distance, fade: frameFade.toArray() };
-      }
       rigYawRef.current = pose.azimuth;
       requestShadowUpdate();
       state.isFramed = true;
