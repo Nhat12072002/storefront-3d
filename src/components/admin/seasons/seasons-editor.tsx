@@ -2,11 +2,12 @@
 
 import { RotateCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useId, useMemo, useRef, useState, useTransition } from "react";
 
 import { FormNotice } from "@/components/account/form-notice";
 import { saveSeasonsAction } from "@/actions/admin/seasons";
 import { AdminSaveBar } from "@/components/admin/kit";
+import { ViewOnlyNote } from "@/components/admin/settings/view-only-note";
 import { startSeasonPreview } from "@/components/seasons/season-preview";
 import { Button } from "@/components/ui/button";
 import { ICON_PROPS } from "@/components/ui/icon";
@@ -76,14 +77,22 @@ export interface SeasonsEditorProps {
   updatedBy: string | null;
   /** ISO 8601, from the server's clock. */
   now: string;
+  /** Why this staff member may look but not change ("Your role, Viewer, can't change the seasons."), or null when they can save. */
+  readOnlyReason: string | null;
 }
 
 /**
  * The seasons editor: what shows today, the year ahead and a date to check, then every season to
  * open and set. Edits stay in the browser until Save, and every view above follows them, so the
  * timeline shows the schedule being made. A season can be previewed on the store before saving.
+ *
+ * View only (no `seasons.edit`), every season still opens and its settings show, disabled, with no
+ * Save. Checking a date and previewing a season stay: both happen in this browser alone and change
+ * nothing on the store.
  */
-export function SeasonsEditor({ saved, appearance, updatedAt, updatedBy, now }: SeasonsEditorProps) {
+export function SeasonsEditor({ saved, appearance, updatedAt, updatedBy, now, readOnlyReason }: SeasonsEditorProps) {
+  const isReadOnly = readOnlyReason !== null;
+  const noteId = useId();
   const router = useRouter();
   const [draft, setDraft] = useState<SeasonSettings>(saved);
   const [hasTriedSave, setHasTriedSave] = useState(false);
@@ -161,6 +170,7 @@ export function SeasonsEditor({ saved, appearance, updatedAt, updatedBy, now }: 
     <div className="flex flex-col gap-14">
       <div className="grid gap-x-14 gap-y-12 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <div className="flex min-w-0 flex-col gap-10">
+          {readOnlyReason !== null ? <ViewOnlyNote id={noteId} reason={readOnlyReason} /> : null}
           <section aria-labelledby={`${ID_PREFIX}-today`} className="flex flex-col gap-4">
             <h2 id={`${ID_PREFIX}-today`} className="type-label text-fg-muted">
               Today, {formatLongDay(today)}
@@ -203,22 +213,26 @@ export function SeasonsEditor({ saved, appearance, updatedAt, updatedBy, now }: 
               before any by date.
             </p>
           </div>
-          <div className="flex flex-wrap gap-1">
-            <Button variant="ghost" size="sm" isMagnetic={false} disabled={!isDirty} onClick={() => setDraft(saved)} className="px-3">
-              Discard<span className="sr-only"> changes</span>
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              isMagnetic={false}
-              iconStart={<RotateCcw {...ICON_PROPS} className="size-4" />}
-              disabled={isShipped}
-              onClick={() => setDraft(DEFAULT_SEASONS)}
-              className="px-3"
-            >
-              Restore the shipped seasons
-            </Button>
-          </div>
+          {isReadOnly ? (
+            <p className="text-small text-fg-muted">{savedStatus}</p>
+          ) : (
+            <div className="flex flex-wrap gap-1">
+              <Button variant="ghost" size="sm" isMagnetic={false} disabled={!isDirty} onClick={() => setDraft(saved)} className="px-3">
+                Discard<span className="sr-only"> changes</span>
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                isMagnetic={false}
+                iconStart={<RotateCcw {...ICON_PROPS} className="size-4" />}
+                disabled={isShipped}
+                onClick={() => setDraft(DEFAULT_SEASONS)}
+                className="px-3"
+              >
+                Restore the shipped seasons
+              </Button>
+            </div>
+          )}
         </div>
 
         {notice ? (
@@ -246,6 +260,7 @@ export function SeasonsEditor({ saved, appearance, updatedAt, updatedBy, now }: 
               errors={errorsOf(fieldErrors, id)}
               isEdited={!sameSeasonSettings({ ...saved, seasons: { ...saved.seasons, [id]: draft.seasons[id] } }, saved)}
               isShowing={active?.id === id}
+              lockedBy={isReadOnly ? noteId : null}
               onChange={(season) => updateSeason(id, season)}
               onPreview={() => preview(id)}
             />
@@ -253,23 +268,25 @@ export function SeasonsEditor({ saved, appearance, updatedAt, updatedBy, now }: 
         </div>
       </section>
 
-      <AdminSaveBar
-        saveLabel="Save seasons"
-        isPending={isSaving}
-        onSave={save}
-        status={
-          isSaving ? (
-            "Saving"
-          ) : isDirty ? (
-            <span className="inline-flex items-center gap-2">
-              <span aria-hidden="true" className="size-1.5 rounded-full bg-accent-line" />
-              Unsaved changes
-            </span>
-          ) : (
-            savedStatus
-          )
-        }
-      />
+      {isReadOnly ? null : (
+        <AdminSaveBar
+          saveLabel="Save seasons"
+          isPending={isSaving}
+          onSave={save}
+          status={
+            isSaving ? (
+              "Saving"
+            ) : isDirty ? (
+              <span className="inline-flex items-center gap-2">
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-accent-line" />
+                Unsaved changes
+              </span>
+            ) : (
+              savedStatus
+            )
+          }
+        />
+      )}
     </div>
   );
 }

@@ -55,6 +55,11 @@ export interface SeasonCardProps {
   isEdited: boolean;
   /** It is the season the store shows today, with these settings. */
   isShowing: boolean;
+  /**
+   * The id of the note saying why the settings cannot be changed (view only), or null when they can.
+   * Locked settings still show their values; the preview stays, since it changes nothing.
+   */
+  lockedBy: string | null;
   onChange: (next: Season) => void;
   onPreview: () => void;
 }
@@ -64,8 +69,10 @@ export interface SeasonCardProps {
  * settings: when, where, the effect with a live sample on the store's ground, the ribbon and the
  * accent. Native <details>, so it opens from the keyboard and find-in-page reaches its fields.
  */
-export function SeasonCard({ id, index, season, appearance, today, errors, isEdited, isShowing, onChange, onPreview }: SeasonCardProps) {
+export function SeasonCard({ id, index, season, appearance, today, errors, isEdited, isShowing, lockedBy, onChange, onPreview }: SeasonCardProps) {
   const uid = useId();
+  // Both columns of settings are fieldsets: disabled together when view only, the preview left out.
+  const locked = { disabled: lockedBy !== null, "aria-describedby": lockedBy ?? undefined };
   const [isOpen, setIsOpen] = useState(false);
   const info = SEASON_INFO[id];
   const next = currentOrNextWindow(id, season, today);
@@ -113,7 +120,7 @@ export function SeasonCard({ id, index, season, appearance, today, errors, isEdi
       </summary>
 
       <div className="grid gap-x-12 gap-y-10 pt-2 pb-12 lg:grid-cols-2">
-        <div className="flex min-w-0 flex-col gap-10">
+        <fieldset {...locked} className="flex min-w-0 flex-col gap-10">
           <EditorSection
             index={1}
             id={`${uid}-when`}
@@ -192,9 +199,9 @@ export function SeasonCard({ id, index, season, appearance, today, errors, isEdi
             </fieldset>
             {error("pages") ? <p className="text-small text-error">{error("pages")}</p> : null}
           </EditorSection>
-        </div>
+        </fieldset>
 
-        <div className="flex min-w-0 flex-col gap-10">
+        <fieldset {...locked} className="flex min-w-0 flex-col gap-10">
           <EditorSection index={3} id={`${uid}-effect`} title="Effect" description="Drawn on one layer over the page, in the store's hairline, and only while the season shows.">
             <OptionGroup
               legend="Drawing"
@@ -305,7 +312,7 @@ export function SeasonCard({ id, index, season, appearance, today, errors, isEdi
               </div>
             ) : null}
           </EditorSection>
-        </div>
+        </fieldset>
 
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line pt-5 lg:col-span-2">
           <Button

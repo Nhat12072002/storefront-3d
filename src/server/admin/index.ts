@@ -1,14 +1,19 @@
 import "server-only";
 
 /**
- * Admin services: everything the admin pages read and change. Every function checks the admin
- * itself (`requireAdmin()`), on top of the page and the action that call it. Reads are request-time
- * data and never cached: render them inside <Suspense>.
+ * Admin services: everything the admin pages read and change. Every read and write checks its own
+ * permission (`requirePermission` for a read, `authorize` for a write, src/lib/auth/access.ts), on top
+ * of the page and the action that call it; the one exception, `endAppearancePreview`, only takes the
+ * caller's own draft away. Reads are request-time data and never cached: render them inside <Suspense>.
+ *
+ * Only what a page or an action may call is exported. A helper that acts on an account other than
+ * the caller's (deleting someone's appearance draft, say) stays private to its module, and the access
+ * services in ./access, which run inside their own transaction, are imported from there by path.
  */
 export { getAdminNavCounts, ORDER_STATUSES_TO_FULFIL, type AdminNavCounts } from "./nav-counts";
 export {
   APPEARANCE_REVISION_LIMIT,
-  deleteAppearanceDraft,
+  endAppearancePreview,
   getAdminAppearance,
   getAppearancePreview,
   restoreAppearanceRevision,
