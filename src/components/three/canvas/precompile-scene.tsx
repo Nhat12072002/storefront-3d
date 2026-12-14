@@ -19,6 +19,7 @@ import {
 } from "three";
 
 import { acquireBootLock } from "./boot-lock";
+import { latePrograms } from "./late-programs";
 import { shadowDepthProxies, transmissionProxies } from "./shadow-depth-variants";
 import { subscribeWarmups, warmupSources, type WarmupSource } from "./warmup-registry";
 
@@ -348,7 +349,7 @@ async function boot(context: BootContext, isGate: boolean): Promise<boolean> {
     gl.setRenderTarget(null);
     gl.render(scene, camera);
     if (IS_DEVELOPMENT) {
-      const late = programsOf(gl).filter((program) => !before.has(program));
+      const late = latePrograms(programsOf(gl), before);
       if (late.length > 0) {
         console.warn(`[3d] ${context.stage}: ${late.length} shader program(s) linked in the warm frame, not compiled ahead:`, late.map(describeProgram));
       }
@@ -444,7 +445,7 @@ export function PrecompileScene({ stage, compileKey, onCompiled }: PrecompileSce
     const watched = watch.current;
     if (!IS_DEVELOPMENT || !watched) return;
     // Programs made by the previous frame's render show up here.
-    const late = programsOf(gl).filter((program) => !watched.programs.has(program));
+    const late = latePrograms(programsOf(gl), watched.programs);
     if (late.length > 0) {
       late.forEach((program) => watched.programs.add(program));
       console.warn(`[3d] ${stage}: ${late.length} shader program(s) linked after the stage was ready:`, late.map(describeProgram));

@@ -6,6 +6,7 @@ import { Color, MathUtils, type Material, type MeshPhysicalMaterial } from "thre
 
 import type { Colorway, SurfaceFinish } from "@/lib/three/model-descriptor";
 
+import { warmUpName } from "../canvas/late-programs";
 import { useStage } from "../stage/stage-context";
 import {
   applyFinishTextures,
@@ -130,7 +131,7 @@ export function fadeStandIns(material: MeshPhysicalMaterial, target: SlotTarget)
       continue;
     }
     seen.add(state);
-    standIn.name = `${material.name} (warm-up)`;
+    standIn.name = warmUpName(material.name);
     standIn.userData.isWarmUpStandIn = true;
     standIns.push(standIn);
   }
