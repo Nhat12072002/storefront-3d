@@ -5,7 +5,6 @@ import {
   FilterBar,
   formatCount,
   ListFooter,
-  StatusBadge,
   type CountNoun,
   type DataTableColumn,
   type FilterSelect,
@@ -14,27 +13,17 @@ import {
 import { formatOrderDate } from "@/components/orders/format";
 import { TextLink } from "@/components/ui/text-link";
 import { routes } from "@/config/routes";
-import { Role } from "@/generated/prisma/enums";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { formatMoney } from "@/lib/money";
 import { CUSTOMER_LIST, type CustomerListQuery } from "@/lib/validation/admin/customers";
 import { listAdminCustomers } from "@/server/admin";
 import type { CustomerSummaryDTO } from "@/types/account";
 
-import { customerName, ROLE_LABELS, ROLE_TONES } from "./customer-format";
+import { customerName } from "./customer-format";
 
 const CUSTOMER_NOUN: CountNoun = { one: "customer", other: "customers" };
 
-const SELECTS: readonly FilterSelect<"role" | "newsletter" | "ordered">[] = [
-  {
-    name: "role",
-    label: "Role",
-    allLabel: "All roles",
-    options: [
-      { value: Role.CUSTOMER, label: "Customers" },
-      { value: Role.ADMIN, label: "Admins" },
-    ],
-  },
+const SELECTS: readonly FilterSelect<"newsletter" | "ordered">[] = [
   {
     name: "newsletter",
     label: "Newsletter",
@@ -55,21 +44,12 @@ const SELECTS: readonly FilterSelect<"role" | "newsletter" | "ordered">[] = [
   },
 ];
 
-function NameCell({ customer }: { customer: CustomerSummaryDTO }) {
-  return (
-    <span className="inline-flex items-center gap-3">
-      <span>{customerName(customer)}</span>
-      {customer.role === Role.ADMIN ? <StatusBadge tone={ROLE_TONES[customer.role]}>{ROLE_LABELS[customer.role]}</StatusBadge> : null}
-    </span>
-  );
-}
-
 function DateCell({ iso }: { iso: string }) {
   return <time dateTime={iso}>{formatOrderDate(iso)}</time>;
 }
 
 const COLUMNS: readonly DataTableColumn<CustomerSummaryDTO>[] = [
-  { key: "name", header: "Name", cell: (customer) => <NameCell customer={customer} /> },
+  { key: "name", header: "Name", cell: (customer) => customerName(customer) },
   { key: "email", header: "Email", cell: (customer) => <span className="text-fg-muted">{customer.email}</span> },
   {
     key: "joined",
@@ -114,12 +94,12 @@ function CustomersEmpty({ query }: { query: CustomerListQuery }) {
 }
 
 /**
- * Everyone with an account: search by name or email, role, newsletter and order filters, and sorts
- * by joining date, orders, spend and last order, all bound to the URL. Reads the session and the
- * accounts, so it renders under the page's <Suspense>.
+ * Every customer account (never staff): search by name or email, newsletter and order filters, and
+ * sorts by joining date, orders, spend and last order, all bound to the URL. Reads the session and
+ * the accounts, so it renders under the page's <Suspense>; it needs `customers.view`.
  */
 export async function CustomerList({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
-  await requireAdmin();
+  await requirePermission("customers.view");
   const query = CUSTOMER_LIST.parse(await searchParams);
   const result = await listAdminCustomers(query);
   return (

@@ -1,5 +1,6 @@
-import { Ban, Trash2 } from "lucide-react";
+import { Ban, Lock, Trash2 } from "lucide-react";
 import { notFound } from "next/navigation";
+import type { ReactNode } from "react";
 
 import { createCouponAction, deleteCouponAction, disableCouponAction, updateCouponAction } from "@/actions/admin/coupons";
 import {
@@ -16,13 +17,16 @@ import { formatOrderDate } from "@/components/orders/format";
 import { ICON_PROPS } from "@/components/ui/icon";
 import { Skeleton } from "@/components/ui/skeleton";
 import { routes } from "@/config/routes";
-import { requireAdmin } from "@/lib/auth";
+import { can } from "@/domain/access/can";
+import { missingAbility } from "@/domain/access/messages";
+import { requirePermission } from "@/lib/auth";
 import { formatMoney } from "@/lib/money";
 import { couponFormValues, NEW_COUPON_VALUES } from "@/lib/validation/admin/coupons";
 import { getAdminCoupon, type AdminCouponDetail } from "@/server/admin";
+import type { StaffAccess } from "@/types/access";
 
 import { formatCouponTerms, formatCouponUses, formatCouponWindow } from "./coupon-format";
-import { CouponForm } from "./coupon-form";
+import { CouponForm, CouponFormView } from "./coupon-form";
 import { CouponStateBadge } from "./coupon-state-badge";
 
 const USE_NOUN: CountNoun = { one: "use", other: "uses" };
@@ -91,18 +95,37 @@ function availabilityNote({ usage }: AdminCouponDetail): string {
   return `${switchedOff} It is on ${formatCountNoun(usage.orderCount, ORDER_NOUN)}, so it stays for their records and cannot be deleted.`;
 }
 
+/** The top of a sheet the role may only look at: why nothing on it can be changed. */
+function ViewOnlyNote({ children }: { children: ReactNode }) {
+  return (
+    <p role="note" className="flex items-start gap-3 border border-dashed border-line-strong px-4 py-3 text-small text-fg-muted">
+      <Lock {...ICON_PROPS} className="mt-0.5 size-4 shrink-0" />
+      <span>{children}</span>
+    </p>
+  );
+}
+
+/** "View only. Your role, Viewer, can't change coupons." */
+function viewOnlyMessage(access: StaffAccess): string {
+  return `View only. Your role, ${access.roleName}, can't ${missingAbility(access, "coupons.manage")}.`;
+}
+
 /**
  * One coupon: its terms and state in the header with the disable and delete actions, what it has
  * done so far, then the form. Reads the session, the id and the coupon, so it renders under the
- * page's <Suspense>; an unknown id is the admin's not-found page.
+ * page's <Suspense>; an unknown id is the admin's not-found page. It needs `coupons.view`; without
+ * `coupons.manage` the sheet is view only: a note says so, the form's controls are disabled, and
+ * there is no save bar, no disable and no delete.
  */
 export async function CouponSheet({ params }: { params: Promise<{ couponId: string }> }) {
-  await requireAdmin();
+  const staff = await requirePermission("coupons.view");
   const { couponId } = await params;
   const coupon = await getAdminCoupon(couponId);
   if (!coupon) notFound();
 
-  const hasActions = coupon.isActive || coupon.usage.orderCount === 0;
+  const canManage = can(staff.access, "coupons.manage");
+  const hasActions = canManage && (coupon.isActive || coupon.usage.orderCount === 0);
+  const idPrefix = `coupon-${coupon.id}`;
   return (
     <>
       <AdminPageHeader
@@ -114,24 +137,34 @@ export async function CouponSheet({ params }: { params: Promise<{ couponId: stri
         actions={hasActions ? <CouponActions coupon={coupon} /> : null}
       />
       <div className="flex flex-col gap-10 lg:gap-12">
+        {canManage ? null : <ViewOnlyNote>{viewOnlyMessage(staff.access)}</ViewOnlyNote>}
         <CouponFigures coupon={coupon} />
-        <CouponForm
-          action={updateCouponAction.bind(null, coupon.id)}
-          defaults={couponFormValues(coupon)}
-          version={coupon.updatedAt}
-          idPrefix={`coupon-${coupon.id}`}
-          usageCount={coupon.usageCount}
-          availabilityNote={availabilityNote(coupon)}
-          saveLabel="Save coupon"
-        />
+        {canManage ? (
+          <CouponForm
+            action={updateCouponAction.bind(null, coupon.id)}
+            defaults={couponFormValues(coupon)}
+            version={coupon.updatedAt}
+            idPrefix={idPrefix}
+            usageCount={coupon.usageCount}
+            availabilityNote={availabilityNote(coupon)}
+            saveLabel="Save coupon"
+          />
+        ) : (
+          <CouponFormView
+            defaults={couponFormValues(coupon)}
+            idPrefix={idPrefix}
+            usageCount={coupon.usageCount}
+            availabilityNote={availabilityNote(coupon)}
+          />
+        )}
       </div>
     </>
   );
 }
 
-/** The form for a new code. Reads the session only; the page's header is static. */
+/** The form for a new code (`coupons.manage`). Reads the session only; the page's header is static. */
 export async function NewCouponForm() {
-  await requireAdmin();
+  await requirePermission("coupons.manage");
   return (
     <CouponForm
       action={createCouponAction}

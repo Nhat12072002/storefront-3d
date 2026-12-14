@@ -18,9 +18,9 @@ import {
 } from "@/components/admin/kit";
 import { buttonStyles } from "@/components/ui/button-styles";
 import { ICON_PROPS } from "@/components/ui/icon";
-import { Skeleton } from "@/components/ui/skeleton";
 import { TextLink } from "@/components/ui/text-link";
-import { requireAdmin } from "@/lib/auth";
+import { can } from "@/domain/access/can";
+import { getCurrentStaff, requirePermission } from "@/lib/auth";
 import {
   SUBSCRIBER_LIST,
   subscriberExportHref,
@@ -77,13 +77,15 @@ const COLUMNS: readonly DataTableColumn<AdminSubscriberRow>[] = [
     cell: (subscriber) => <DateCell iso={subscriber.createdAt} />,
   },
   { key: "unsubscribed", header: "Unsubscribed", cell: (subscriber) => <DateCell iso={subscriber.unsubscribedAt} /> },
-  {
-    key: "actions",
-    header: "Actions",
-    isInteractive: true,
-    cell: (subscriber) => <RemoveSubscriber subscriberId={subscriber.id} email={subscriber.email} />,
-  },
 ];
+
+/** Removing an address: a column only for a role that may (`newsletter.manage`). */
+const REMOVE_COLUMN: DataTableColumn<AdminSubscriberRow> = {
+  key: "actions",
+  header: "Actions",
+  isInteractive: true,
+  cell: (subscriber) => <RemoveSubscriber subscriberId={subscriber.id} email={subscriber.email} />,
+};
 
 /** Focusable from script: the place the focus goes when the last row on the page is removed. */
 function SubscribersEmpty({ query }: { query: SubscriberListQuery }) {
@@ -118,10 +120,12 @@ function SubscribersEmptyState({ query }: { query: SubscriberListQuery }) {
 
 /**
  * The subscriber list: search by email, status and source filters bound to the URL, newest sign-ups
- * first. Reads the session and the list, so it renders under the page's <Suspense>.
+ * first. Reads the session and the list, so it renders under the page's <Suspense>. It needs
+ * `newsletter.view`; removing an address comes with `newsletter.manage` only.
  */
 export async function SubscriberList({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
-  await requireAdmin();
+  const staff = await requirePermission("newsletter.view");
+  const canRemove = can(staff.access, "newsletter.manage");
   const query = SUBSCRIBER_LIST.parse(await searchParams);
   const result = await listNewsletterSubscribers(query);
   return (
@@ -137,7 +141,7 @@ export async function SubscriberList({ searchParams }: { searchParams: Promise<R
       />
       <DataTable
         caption="Newsletter subscribers"
-        columns={COLUMNS}
+        columns={canRemove ? [...COLUMNS, REMOVE_COLUMN] : COLUMNS}
         rows={result.items}
         rowKey={(subscriber) => subscriber.id}
         sort={SUBSCRIBER_LIST.tableSort(query)}
@@ -148,6 +152,7 @@ export async function SubscriberList({ searchParams }: { searchParams: Promise<R
   );
 }
 
+/** The columns every reader of the list sees: the static shell holds nothing only some roles get. */
 export function SubscriberListSkeleton() {
   return <AdminListSkeleton columns={COLUMNS} label="Loading subscribers" selects={SELECTS.length} />;
 }
@@ -165,7 +170,7 @@ function signupDelta(recent: number, before: number): StatDelta {
 
 /** The figures over the list: who gets the newsletter, who joined lately, who left. */
 export async function NewsletterFigures() {
-  await requireAdmin();
+  await requirePermission("newsletter.view");
   const figures = await getNewsletterFigures();
   const everyone = SUBSCRIBER_LIST.parse({});
   return (
@@ -193,10 +198,14 @@ export async function NewsletterFigures() {
 }
 
 /**
- * The page's action: the list as searched and filtered, as a CSV file. A plain link, not next/link:
- * the route handler answers with a download, not a page.
+ * The page's action: the list as searched and filtered, as a CSV file, for a role that may export it
+ * (`newsletter.export`), else nothing. Render it under <Suspense fallback={null}>, so the static shell
+ * never holds a control only some roles get. A plain link, not next/link: the route handler answers
+ * with a download, not a page, and records the export before it sends the file.
  */
 export async function SubscriberExportLink({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
+  const staff = await getCurrentStaff();
+  if (!can(staff?.access ?? null, "newsletter.export")) return null;
   const query = SUBSCRIBER_LIST.parse(await searchParams);
   return (
     <a href={subscriberExportHref(query)} download className={buttonStyles({ variant: "secondary", size: "sm" })}>
@@ -204,8 +213,4 @@ export async function SubscriberExportLink({ searchParams }: { searchParams: Pro
       {SUBSCRIBER_LIST.isFiltered(query) ? "Export filtered CSV" : "Export CSV"}
     </a>
   );
-}
-
-export function SubscriberExportLinkSkeleton() {
-  return <Skeleton className="h-11 w-36" />;
 }

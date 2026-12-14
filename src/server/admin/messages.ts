@@ -7,7 +7,7 @@ import { STORE } from "@/config/store";
 import { normalizeOrderNumber } from "@/domain/orders";
 import type { Prisma } from "@/generated/prisma/client";
 import { ContactStatus, type OrderStatus } from "@/generated/prisma/enums";
-import { requireAdmin } from "@/lib/auth";
+import { authorize, requirePermission } from "@/lib/auth";
 import { db } from "@/lib/db";
 import {
   firstIssueMessage,
@@ -100,7 +100,7 @@ function messageWhere({ q, filters }: MessageListQuery): Prisma.ContactMessageWh
 
 /** One page of the inbox, newest first by default. Request-time data: render it under <Suspense>. */
 export async function listAdminMessages(query: MessageListQuery): Promise<AdminListResult<AdminMessageRow>> {
-  await requireAdmin();
+  await requirePermission("messages.view");
   await io();
   const where = messageWhere(query);
   const total = await db.contactMessage.count({ where });
@@ -123,7 +123,7 @@ export async function listAdminMessages(query: MessageListQuery): Promise<AdminL
 
 /** Messages nobody has opened yet: the same count the navigation prints. */
 export async function countNewMessages(): Promise<number> {
-  await requireAdmin();
+  await requirePermission("messages.view");
   await io();
   return db.contactMessage.count({ where: { status: ContactStatus.NEW } });
 }
@@ -151,10 +151,11 @@ async function findNamedOrder(orderNumber: string, senderEmail: string): Promise
 
 /**
  * One message with the order it names. Reading it changes nothing: the page marks it read through a
- * Server Action once it has rendered in the browser (MarkReadOnView), never on the GET.
+ * Server Action once it has rendered in the browser (MarkReadOnView), never on the GET, and only for
+ * someone with `messages.manage`. A role that may only read messages leaves a new one new.
  */
 export async function getAdminMessage(messageId: string): Promise<AdminMessageDetail | null> {
-  await requireAdmin();
+  await requirePermission("messages.view");
   const parsed = messageIdSchema.safeParse(messageId);
   if (!parsed.success) return null;
   await io();
@@ -187,7 +188,8 @@ function messageStatusMessage(previous: ContactStatus, status: ContactStatus): s
 
 /** Mark a message read or unread, archive it or restore it. Any status can follow any other. */
 export async function setMessageStatus(input: MessageStatusChange): Promise<ActionResult<MessageStatusResult>> {
-  await requireAdmin();
+  const auth = await authorize("messages.manage");
+  if (!auth.ok) return auth;
   const parsed = messageStatusChangeSchema.safeParse(input);
   if (!parsed.success) return fail("VALIDATION", firstIssueMessage(parsed.error));
   const { messageId, status } = parsed.data;
@@ -207,7 +209,8 @@ export async function setMessageStatus(input: MessageStatusChange): Promise<Acti
  * archive or race an admin's own "Mark as unread" into the wrong state.
  */
 export async function markMessageRead(messageId: string): Promise<ActionResult<{ changed: boolean }>> {
-  await requireAdmin();
+  const auth = await authorize("messages.manage");
+  if (!auth.ok) return auth;
   const parsed = messageIdSchema.safeParse(messageId);
   if (!parsed.success) return fail("VALIDATION", firstIssueMessage(parsed.error));
 

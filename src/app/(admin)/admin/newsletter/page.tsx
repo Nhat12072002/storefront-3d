@@ -4,7 +4,6 @@ import { Suspense } from "react";
 import {
   NewsletterFigures,
   SubscriberExportLink,
-  SubscriberExportLinkSkeleton,
   SubscriberList,
   SubscriberListSkeleton,
 } from "@/components/admin/engagement/subscriber-list";
@@ -15,8 +14,9 @@ export const metadata: Metadata = {
 };
 
 /**
- * The newsletter list. The header is static; the export link reads the URL, the figures and the list
- * read the session and the database, so each streams in under its own <Suspense>.
+ * The newsletter list. The header is static; the export link shows only to a role that may export
+ * (it reads the session and the URL), and the figures and the list read the session and the
+ * database, so each streams in under its own <Suspense>.
  */
 export default function AdminNewsletterPage({ searchParams }: PageProps<"/admin/newsletter">) {
   return (
@@ -24,9 +24,9 @@ export default function AdminNewsletterPage({ searchParams }: PageProps<"/admin/
       <AdminPageHeader
         section="newsletter"
         title="Newsletter"
-        lead="Everyone who signed up in the footer, on the home page or at checkout. The export follows the search and filters below."
+        lead="Everyone who signed up in the footer, on the home page or at checkout."
         actions={
-          <Suspense fallback={<SubscriberExportLinkSkeleton />}>
+          <Suspense fallback={null}>
             <SubscriberExportLink searchParams={searchParams} />
           </Suspense>
         }
