@@ -23,6 +23,13 @@ export function hasLiveView(model: ModelDescriptor | null): model is ModelDescri
   return model.kind === "gltf" || !PLACEHOLDER_FAMILIES.has(model.family);
 }
 
+/**
+ * The pill every control of the live view wears (Turn once, Reset view, the angles), and the
+ * gallery's Turn in 3D pill on the still it comes alive from.
+ */
+export const VIEWER_CONTROL_CLASSES =
+  "pointer-events-auto inline-flex min-h-11 items-center gap-2 rounded-full bg-stone/85 px-4 type-label text-fg backdrop-blur-sm transition-[background-color,color,box-shadow] duration-fast hover:bg-stone aria-pressed:bg-fg aria-pressed:text-ground";
+
 /** Still views the live camera can start from: a detail crop has no whole product to turn. */
 export type LiveBaseView = Extract<ProductImageView, "hero" | "angle" | "side">;
 
@@ -40,4 +47,29 @@ export type LiveViewFailure = "no-webgl" | "context-lost" | "load-error" | "plac
 export interface LiveViewReady {
   /** The model separates into layers (over-ear cups, earbuds and their case). */
   canExplode: boolean;
+}
+
+/**
+ * The named angles the live view glides to, in the order the page offers them. Front, Three-quarter
+ * and Side are the stills' own views (hero, angle, side), so "Side" in 3D shows what the side still
+ * shows; Back is the front's opposite and Top looks down from the front's heading.
+ */
+export const VIEWER_ANGLES = [
+  { key: "front", label: "Front" },
+  { key: "three-quarter", label: "Three-quarter" },
+  { key: "side", label: "Side" },
+  { key: "back", label: "Back" },
+  { key: "top", label: "Top" },
+] as const;
+
+export type ViewerAngle = (typeof VIEWER_ANGLES)[number]["key"];
+
+/** What the page asks of the live camera. The viewer fills it in once its first frame is on screen. */
+export interface ViewerCommands {
+  /** Glides to a named angle. */
+  showAngle: (angle: ViewerAngle) => void;
+  /** Turns to an azimuth in degrees (the ruler): a glide, or following at once while it is dragged. */
+  turnTo: (azimuth: number, isScrubbing: boolean) => void;
+  /** Starts Turn once, or stops it: the product carries its speed into a short coast. */
+  setTurning: (isTurning: boolean) => void;
 }

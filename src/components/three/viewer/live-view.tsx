@@ -1,9 +1,11 @@
 "use client";
 
-import { RotateCcw, UnfoldHorizontal } from "lucide-react";
+import { Rotate3d, RotateCcw, Square, UnfoldHorizontal } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type FocusEvent, type RefObject } from "react";
+import { createPortal } from "react-dom";
 
+import { useMotionPaused } from "@/components/motion/motion-pause-store";
 import { FINE_POINTER_QUERY } from "@/components/motion/tokens";
 import { useStaticMotion } from "@/components/motion/use-static-motion";
 import { ICON_PROPS } from "@/components/ui/icon";
@@ -17,13 +19,29 @@ import { ThreeErrorBoundary } from "../canvas/three-error-boundary";
 import { useCanvasSlot } from "../canvas/use-canvas-slot";
 import { useStageQuality, type StageQuality } from "../canvas/use-stage-quality";
 import { useStageVisibility } from "../canvas/use-stage-visibility";
-import { hasLiveView, type LiveBaseView, type LiveViewFailure, type LiveViewReady } from "./viewer-support";
+import { AngleChips } from "./angle-chips";
+import { turnedToMessage } from "./side-names";
+import { placeNeedle, ViewRuler } from "./view-ruler";
+import {
+  hasLiveView,
+  VIEWER_CONTROL_CLASSES,
+  type LiveBaseView,
+  type LiveViewFailure,
+  type LiveViewReady,
+  type ViewerAngle,
+  type ViewerCommands,
+} from "./viewer-support";
 
 /**
  * The live 3D view of a product, laid over the gallery stage. This module carries no three.js:
  * the canvas (viewer-canvas.tsx) is a separate chunk that downloads the first time a shopper opens
  * the view, or a moment earlier when the pointer rests on the 3D thumbnail. Until the first frame
  * is drawn the gallery keeps the still on the stage as a poster; the canvas then fades in over it.
+ *
+ * On the product page the view turns all the way round. Under the stage (`toolsTarget`) it sets
+ * out a ruler with a needle at its heading and the named angles; on the stage, Turn once takes the
+ * product round one time. A turn that comes to rest from a key, an angle or Turn once is said
+ * politely to screen readers ("Turned to back"); drags stay silent.
  *
  * Policies: one of the site's two canvas slots while the stage is near the viewport (released when
  * it scrolls far away), no frames while it is offscreen, a lower render budget on phones and
@@ -56,12 +74,17 @@ function useViewerQuality(): StageQuality {
   return isLowPower ? LOW_POWER_QUALITY : quality;
 }
 
-const CONTROL_CLASSES =
-  "pointer-events-auto inline-flex min-h-11 items-center gap-2 rounded-full bg-stone/85 px-4 type-label text-fg backdrop-blur-sm transition-[background-color,color] duration-fast hover:bg-stone aria-pressed:bg-fg aria-pressed:text-ground";
+/** The last polite message: a new id makes the region read it again, even when the words repeat. */
+interface Announcement {
+  id: number;
+  text: string;
+}
 
 export interface LiveViewProps {
   /** The stage plate: the canvas mounts while it is near the viewport and renders while it is on screen. */
   stage: RefObject<HTMLElement | null>;
+  /** Where the ruler and the angles go, under the stage (without one the view goes without them). */
+  toolsTarget?: HTMLElement | null;
   /** False while the stage hands back to a still: the canvas fades out, then the page unmounts it. */
   isShown: boolean;
   descriptor: ModelDescriptor;
@@ -77,13 +100,17 @@ export interface LiveViewProps {
   onFailure: (failure: LiveViewFailure) => void;
 }
 
-export function LiveView({ stage, isShown, descriptor, colorKey, dimensions, baseView, label, onReadyChange, onFailure }: LiveViewProps) {
+export function LiveView({ stage, toolsTarget = null, isShown, descriptor, colorKey, dimensions, baseView, label, onReadyChange, onFailure }: LiveViewProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const azimuthRef = useRef<HTMLSpanElement>(null);
   const elevationRef = useRef<HTMLSpanElement>(null);
+  const needleRef = useRef<HTMLSpanElement | null>(null);
+  const turnRef = useRef(0);
+  const commandsRef = useRef<ViewerCommands | null>(null);
   const descriptionId = useId();
   const quality = useViewerQuality();
   const isStatic = useStaticMotion();
+  const [isMotionPaused] = useMotionPaused();
   const isFinePointer = useMediaQuery(FINE_POINTER_QUERY);
   const { isNear, isVisible } = useStageVisibility(stage);
   // A family withheld from 3D (PLACEHOLDER_FAMILIES) gets no canvas, should the page open it anyway.
@@ -95,6 +122,9 @@ export function LiveView({ stage, isShown, descriptor, colorKey, dimensions, bas
   const [hasInteracted, setHasInteracted] = useState(false);
   const [hasPlayedIntro, setHasPlayedIntro] = useState(false);
   const [isKeyboardFocus, setIsKeyboardFocus] = useState(false);
+  const [heldAngle, setHeldAngle] = useState<ViewerAngle | null>(null);
+  const [isTurning, setIsTurning] = useState(false);
+  const [announcement, setAnnouncement] = useState<Announcement | null>(null);
 
   const isReady = hasSlot && ready !== null;
   const isLive = isShown && isReady;
@@ -107,6 +137,8 @@ export function LiveView({ stage, isShown, descriptor, colorKey, dimensions, bas
     (next: LiveViewReady | null) => {
       setReady(next);
       onReadyChange(next !== null);
+      // A canvas that goes away (scrolled far off) takes its motion with it.
+      if (next === null) setIsTurning(false);
     },
     [onReadyChange],
   );
@@ -116,6 +148,20 @@ export function LiveView({ stage, isShown, descriptor, colorKey, dimensions, bas
     if (azimuthRef.current) azimuthRef.current.textContent = `${String(azimuth).padStart(3, "0")}°`;
     if (elevationRef.current) elevationRef.current.textContent = `${padFigure(elevation)}°`;
   }, []);
+  const handleTurn = useCallback((azimuth: number) => {
+    turnRef.current = azimuth;
+    if (needleRef.current) placeNeedle(needleRef.current, azimuth);
+  }, []);
+  const handleSettle = useCallback((azimuth: number, elevation: number) => {
+    setAnnouncement((last) => ({ id: (last?.id ?? 0) + 1, text: turnedToMessage(azimuth, elevation) }));
+  }, []);
+  // The ruler mounts after the canvas has reported a turn: it starts at the latest heading.
+  const attachNeedle = useCallback((track: HTMLSpanElement | null) => {
+    needleRef.current = track;
+    if (track) placeNeedle(track, turnRef.current);
+  }, []);
+  const handleScrub = useCallback((azimuth: number, isScrubbing: boolean) => commandsRef.current?.turnTo(azimuth, isScrubbing), []);
+  const handleSelectAngle = useCallback((angle: ViewerAngle) => commandsRef.current?.showAngle(angle), []);
 
   const reset = () => setResetCount((count) => count + 1);
   const handleFocus = (event: FocusEvent<HTMLDivElement>) => setIsKeyboardFocus(event.currentTarget.matches(":focus-visible"));
@@ -151,9 +197,15 @@ export function LiveView({ stage, isShown, descriptor, colorKey, dimensions, bas
                 isExploded={isExploded}
                 resetCount={resetCount}
                 isStatic={isStatic}
-                playIntro={!hasPlayedIntro}
+                playIntro={!hasPlayedIntro && !isMotionPaused}
+                turnLimit={null}
                 container={surfaceRef}
+                commandsRef={commandsRef}
                 onAngles={handleAngles}
+                onTurn={handleTurn}
+                onHeldAngle={setHeldAngle}
+                onSettle={handleSettle}
+                onTurningChange={setIsTurning}
                 onInteract={handleInteract}
                 onIntroDone={handleIntroDone}
                 onReady={handleReady}
@@ -164,14 +216,18 @@ export function LiveView({ stage, isShown, descriptor, colorKey, dimensions, bas
         </div>
       </div>
       <p id={descriptionId} className="sr-only">
-        Drag or swipe sideways to turn the product. With the view focused, the arrow keys turn and tilt it and Home resets it, as
-        does a double-click.
+        Drag or swipe sideways to turn the product all the way round. With the view focused, the arrow keys turn and tilt it,
+        Shift with an arrow turns it by an eighth, Page Up and Page Down by a quarter, End shows its back, and Home or a
+        double-click resets it.
+      </p>
+      <p aria-live="polite" aria-atomic="true" className="sr-only">
+        {announcement ? <span key={announcement.id}>{announcement.text}</span> : null}
       </p>
 
       <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 z-raised flex items-start justify-between gap-4 p-4 md:p-5">
         <p className={cn("type-label text-fg-muted transition-opacity duration-slow", isLive ? "opacity-100" : "opacity-0")}>
-          AZ <span ref={azimuthRef} className="type-figure text-fg">000°</span>
-          <span className="ml-3">EL</span> <span ref={elevationRef} className="type-figure text-fg">00°</span>
+          AZ <span ref={azimuthRef} className="type-figure text-fg">000°</span>{" "}
+          <span className="ml-1.5">EL</span> <span ref={elevationRef} className="type-figure text-fg">00°</span>
         </p>
         <p
           className={cn(
@@ -190,6 +246,11 @@ export function LiveView({ stage, isShown, descriptor, colorKey, dimensions, bas
             <Spinner />
             Loading 3D view
           </p>
+        ) : isLive ? (
+          <button type="button" onClick={() => commandsRef.current?.setTurning(!isTurning)} className={VIEWER_CONTROL_CLASSES}>
+            {isTurning ? <Square {...ICON_PROPS} fill="currentColor" className="size-2.5" /> : <Rotate3d {...ICON_PROPS} className="size-4" />}
+            {isTurning ? "Stop turning" : "Turn once"}
+          </button>
         ) : (
           // Holds the bar's height, so the bar never resizes as the status and the controls swap.
           <span className="min-h-11" />
@@ -202,20 +263,36 @@ export function LiveView({ stage, isShown, descriptor, colorKey, dimensions, bas
                 aria-pressed={isExploded}
                 aria-label="Exploded view"
                 onClick={() => setIsExploded((value) => !value)}
-                className={CONTROL_CLASSES}
+                className={VIEWER_CONTROL_CLASSES}
               >
                 <UnfoldHorizontal {...ICON_PROPS} className="size-4" />
                 <span className="md:hidden">Explode</span>
                 <span className="hidden md:inline">Exploded view</span>
               </button>
             ) : null}
-            <button type="button" aria-label="Reset view" onClick={reset} className={cn(CONTROL_CLASSES, "max-md:w-11 max-md:justify-center max-md:px-0")}>
+            <button
+              type="button"
+              aria-label="Reset view"
+              onClick={reset}
+              className={cn(VIEWER_CONTROL_CLASSES, "max-md:w-11 max-md:justify-center max-md:px-0")}
+            >
               <RotateCcw {...ICON_PROPS} className="size-4" />
               <span className="hidden md:inline">Reset view</span>
             </button>
           </div>
         ) : null}
       </div>
+
+      {/* The tools take their room as soon as the view opens (no shift when it goes live) and fade in with it. */}
+      {toolsTarget && isShown
+        ? createPortal(
+            <div inert={!isLive} className={cn("transition-opacity duration-slow ease-out", isLive ? "opacity-100" : "opacity-0")}>
+              <ViewRuler needleRef={attachNeedle} onScrub={handleScrub} />
+              <AngleChips held={heldAngle} onSelect={handleSelectAngle} className="mt-3" />
+            </div>,
+            toolsTarget,
+          )
+        : null}
     </>
   );
 }

@@ -13,7 +13,7 @@ import { StudioStage } from "../stage/studio-stage";
 import { useAnimatedExplode } from "../stage/use-animated-explode";
 import { useFitMeasure } from "../stage/use-fit-measure";
 import { useViewerCamera } from "./use-viewer-camera";
-import type { LiveBaseView, LiveViewFailure, LiveViewReady } from "./viewer-support";
+import type { LiveBaseView, LiveViewFailure, LiveViewReady, ViewerAngle, ViewerCommands } from "./viewer-support";
 
 /**
  * Entry of the viewer's lazy chunk (three.js, React Three Fiber, the model library): one managed
@@ -44,10 +44,22 @@ export interface ViewerCanvasProps {
   isStatic: boolean;
   /** Play the idle swing once the first frame is on screen. */
   playIntro: boolean;
+  /** Radians either way from the framed view, or null to turn all the way round (the product page). */
+  turnLimit?: number | null;
   /** Stage surface that takes pointer and key input. */
   container: RefObject<HTMLElement | null>;
+  /** Filled with the camera's commands (named angles, the ruler, Turn once) while the view is live. */
+  commandsRef: RefObject<ViewerCommands | null>;
   /** Whole degrees the camera looks from, whenever they change. */
   onAngles: (azimuth: number, elevation: number) => void;
+  /** Every frame the camera turns: its azimuth in degrees, unwrapped (called per frame: keep it to a DOM write). */
+  onTurn: (azimuth: number) => void;
+  /** The named angle the camera rests on, whenever that changes. */
+  onHeldAngle: (angle: ViewerAngle | null) => void;
+  /** A key, a named angle, a reset or Turn once came to rest, in whole degrees (never after a drag). */
+  onSettle: (azimuth: number, elevation: number) => void;
+  /** Turn once started or ended. */
+  onTurningChange: (isTurning: boolean) => void;
   /** The shopper turned the view (called on every input event: keep it cheap and stable). */
   onInteract: () => void;
   onIntroDone: () => void;
@@ -68,8 +80,14 @@ function ViewerScene({
   resetCount,
   isStatic,
   playIntro,
+  turnLimit,
   container,
+  commandsRef,
   onAngles,
+  onTurn,
+  onHeldAngle,
+  onSettle,
+  onTurningChange,
   onInteract,
   onIntroDone,
   onReady,
@@ -93,7 +111,13 @@ function ViewerScene({
     resetCount,
     isStatic,
     playIntro,
+    turnLimit,
+    commandsRef,
     onAngles,
+    onTurn,
+    onHeldAngle,
+    onSettle,
+    onTurningChange,
     onInteract,
     onIntroDone,
   });
