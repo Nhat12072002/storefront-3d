@@ -8,7 +8,12 @@ import { buildSeedDataset, type SeedDataset } from "../../prisma/seed-data/build
 import { STAFF_TEST_PROFILES } from "../../prisma/seed-data/people/accounts";
 import { assertSafeToSeed, readSeedTarget } from "../../prisma/seed-data/support/client";
 import { seedId } from "../../prisma/seed-data/support/ids";
-import { STAFF_SEED_ROLES, describeSignIns, readSeedLogins } from "../../prisma/seed-data/support/logins";
+import {
+  STAFF_SEED_ROLES,
+  assertNoPublicSeedPasswords,
+  describeSignIns,
+  readSeedLogins,
+} from "../../prisma/seed-data/support/logins";
 import { hashNewPassword, hashSeedPassword, lockedPasswordHash } from "../../prisma/seed-data/support/passwords";
 
 /**
@@ -272,6 +277,30 @@ describe("seed accounts and safety", () => {
     await expect(
       assertSafeToSeed(readSeedTarget(env({ DATABASE_URL: "libsql://demo.example", SEED_FORCE: "1" })), noStaffActions),
     ).resolves.toBeUndefined();
+  });
+
+  // A .env copied from .env.example holds the demo passwords: forced onto a hosted database, the seed
+  // would hand them to an Owner, an Admin and every role below.
+  it("refuses the public demo passwords on a database that is not local, naming the variables only", () => {
+    const remote = readSeedTarget(env({ DATABASE_URL: "postgresql://sotto@db.example.com:5432/sotto", SEED_FORCE: "1" }));
+    const local = readSeedTarget(env({ DATABASE_URL: "file:./dev.db" }));
+    const demo = readSeedLogins(env({ ...LOGIN_ENV, SEED_STAFF_PASSWORD: "sotto-staff-demo" }));
+    expect(() => assertNoPublicSeedPasswords(local, demo)).not.toThrow();
+    expect(() => assertNoPublicSeedPasswords(remote, demo)).toThrow(
+      /^SEED_ADMIN_PASSWORD, SEED_CUSTOMER_PASSWORD, SEED_STAFF_PASSWORD hold a public demo password/,
+    );
+
+    const strong = { SEED_ADMIN_PASSWORD: "a strong admin passphrase", SEED_CUSTOMER_PASSWORD: "a strong customer passphrase" };
+    const oneStaff = readSeedLogins(env({ ...LOGIN_ENV, ...strong, SEED_STAFF_VIEWER_PASSWORD: "sotto-admin-demo" }));
+    let thrown: unknown = null;
+    try {
+      assertNoPublicSeedPasswords(remote, oneStaff);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(String(thrown)).toMatch(/SEED_STAFF_VIEWER_PASSWORD holds a public demo password/);
+    expect(String(thrown)).not.toContain("sotto-admin-demo");
+    expect(() => assertNoPublicSeedPasswords(remote, readSeedLogins(env({ ...LOGIN_ENV, ...strong })))).not.toThrow();
   });
 
   it("refuses a forced remote database where staff have acted, unless SEED_WIPE_STAFF=1", async () => {

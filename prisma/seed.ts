@@ -8,7 +8,8 @@
  * rows. The access audit trail is the exception: it is never wiped, and each run adds a row per staff
  * account. The seed deletes everything else first, which is why it refuses production and remote
  * databases unless SEED_FORCE=1 is set, and a remote one where staff have used the admin unless
- * SEED_WIPE_STAFF=1 is set as well.
+ * SEED_WIPE_STAFF=1 is set as well. On a database that is not local it also refuses the public demo
+ * passwords of .env.example, with no override.
  */
 import "dotenv/config";
 
@@ -16,7 +17,7 @@ import { buildSeedDataset, type SeedDataset } from "./seed-data/build/dataset";
 import { assertSafeToSeed, countStaffActions, createSeedClient, readSeedTarget } from "./seed-data/support/client";
 import { startOfUtcDay } from "./seed-data/support/clock";
 import { SeedConfigError } from "./seed-data/support/errors";
-import { describeSignIns, readSeedLogins, type SeedLogins } from "./seed-data/support/logins";
+import { assertNoPublicSeedPasswords, describeSignIns, readSeedLogins, type SeedLogins } from "./seed-data/support/logins";
 import { hashSeedPassword } from "./seed-data/support/passwords";
 import { replaceDatabase } from "./seed-data/support/write";
 
@@ -62,6 +63,7 @@ async function main(): Promise<void> {
   try {
     await assertSafeToSeed(target, () => countStaffActions(client));
     const logins = readSeedLogins(process.env);
+    assertNoPublicSeedPasswords(target, logins);
     const [adminHash, customerHash, ...staffHashes] = await Promise.all([
       hashSeedPassword(logins.admin.password, logins.admin.email),
       hashSeedPassword(logins.customer.password, logins.customer.email),

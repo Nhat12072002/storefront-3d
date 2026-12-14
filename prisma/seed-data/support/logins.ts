@@ -11,6 +11,7 @@ import { OWNER_ROLE_ID, PRESET_ROLES } from "@/domain/access/presets";
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/lib/validation/account";
 import { emailSchema } from "@/lib/validation/engagement";
 
+import type { SeedTarget } from "./client";
 import { SeedConfigError } from "./errors";
 
 export interface SeedLogin {
@@ -52,8 +53,9 @@ const VARIABLES = {
 export const SHARED_STAFF_PASSWORD_VARIABLE = "SEED_STAFF_PASSWORD";
 
 /**
- * The passwords .env.example and the docs publish. Fine on a laptop; `db:seed:staff --remote` refuses
- * them, with no override, because anyone who read the repository could sign in with them.
+ * The passwords .env.example and the docs publish. Fine on a laptop; `db:seed:staff --remote` and a
+ * seed of a database that is not local refuse them, with no override, because anyone who read the
+ * repository could sign in with them.
  */
 export const PUBLIC_DEMO_PASSWORDS: readonly string[] = ["sotto-admin-demo", "sotto-listener-demo", "sotto-staff-demo"];
 
@@ -198,6 +200,26 @@ export function readSeedLogins(env: NodeJS.ProcessEnv): SeedLogins {
     ...staff,
   ]);
   return { admin, customer, staff: staff.map(withoutSource) };
+}
+
+/**
+ * A seed of a database that is not local (SEED_FORCE=1) refuses a public demo password for any sign-in
+ * it creates: the admin, an Owner, the customer, and the staff test accounts, an Admin among them. A
+ * .env copied from .env.example holds them all. Names the variables, never a value.
+ */
+export function assertNoPublicSeedPasswords(target: Pick<SeedTarget, "isLocal">, logins: SeedLogins): void {
+  if (target.isLocal) return;
+  const used = [
+    { password: logins.admin.password, passwordVariable: VARIABLES.adminPassword },
+    { password: logins.customer.password, passwordVariable: VARIABLES.customerPassword },
+    ...logins.staff,
+  ];
+  const exposed = [...new Set(used.filter((login) => PUBLIC_DEMO_PASSWORDS.includes(login.password)).map((login) => login.passwordVariable))];
+  if (exposed.length === 0) return;
+  throw new SeedConfigError(
+    `${exposed.join(", ")} ${exposed.length === 1 ? "holds" : "hold"} a public demo password, which a seed of a database ` +
+      "that is not local refuses. Set strong passwords for this run.",
+  );
 }
 
 /** One summary line: a role (or "Customer") and an address, or why a staff preset was skipped. */
