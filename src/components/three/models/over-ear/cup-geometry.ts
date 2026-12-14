@@ -1,12 +1,13 @@
 "use client";
 
+import { useMemo } from "react";
 import type { BufferGeometry } from "three";
 
 import { buildLathe, roundedDiscProfile } from "../../geometry/lathe";
 import { buildLoft } from "../../geometry/loft";
 import { buildRing, buildSlab, ringRows } from "../../geometry/rounded-slab";
 import { insetShape } from "../../geometry/superellipse";
-import { useDisposableRecord } from "../shared/use-disposable";
+import { useDisposable } from "../shared/use-disposable";
 import { layoutKey, type OverEarLayout } from "./layout";
 
 /** Ring resolution of cup parts: enough for smooth silhouettes in a 1600 px close-up. */
@@ -20,10 +21,7 @@ const GRILLE_RIM_WIDTH = 0.0046;
 const BADGE_SHARE = 0.2;
 const BADGE_THICKNESS = 0.0011;
 
-export type CupGeometries = Record<
-  "cushion" | "baffle" | "trim" | "housing" | "cap" | "badge" | "grilleRim" | "grille",
-  BufferGeometry
->;
+export type CupGeometries = Record<CupPiece, BufferGeometry>;
 
 /** Local z positions of the stacked cup layers (cup axis, cushion face at 0). */
 export function cupStack(layout: OverEarLayout) {
@@ -81,28 +79,62 @@ function buildCap(layout: OverEarLayout): BufferGeometry {
   );
 }
 
-export function useCupGeometries(layout: OverEarLayout): CupGeometries {
-  return useDisposableRecord(() => {
-    const isOpen = layout.params.back === "open";
-    const rimShape = insetShape(layout.cup, CAP_INSET);
-    return {
-      cushion: buildCushion(layout),
-      baffle: buildBaffle(layout),
-      trim: buildSlab(
+/** The pieces of a cup, each built (and prebuilt, geometry-plan.ts) on its own. */
+export const CUP_PIECES = ["cushion", "baffle", "trim", "housing", "cap", "badge", "grilleRim", "grille"] as const;
+export type CupPiece = (typeof CUP_PIECES)[number];
+
+/** Key of one cup piece, shared by both cups (they are mirror images of one build). */
+export function cupPieceKey(layout: OverEarLayout, piece: CupPiece): string {
+  return `${layoutKey(layout)}:cup-${piece}`;
+}
+
+/** Builds one cup piece; open backs take a real grille rim, closed backs a token one. */
+export function buildCupPiece(layout: OverEarLayout, piece: CupPiece): BufferGeometry {
+  const rimShape = insetShape(layout.cup, CAP_INSET);
+  switch (piece) {
+    case "cushion":
+      return buildCushion(layout);
+    case "baffle":
+      return buildBaffle(layout);
+    case "trim":
+      return buildSlab(
         { shape: insetShape(layout.cup, TRIM_INSET), thickness: layout.trimThickness, backRadius: 0.0007, frontRadius: 0.0007 },
         CUP_SEGMENTS,
-      ),
-      housing: buildHousing(layout),
-      cap: buildCap(layout),
-      badge: buildLathe(roundedDiscProfile(Math.min(layout.cup.a, layout.cup.b) * BADGE_SHARE, BADGE_THICKNESS, 0.0004), 64),
-      grilleRim: isOpen
+      );
+    case "housing":
+      return buildHousing(layout);
+    case "cap":
+      return buildCap(layout);
+    case "badge":
+      return buildLathe(roundedDiscProfile(Math.min(layout.cup.a, layout.cup.b) * BADGE_SHARE, BADGE_THICKNESS, 0.0004), 64);
+    case "grilleRim":
+      return layout.params.back === "open"
         ? buildRing({ shape: rimShape, width: GRILLE_RIM_WIDTH, height: layout.capThickness, sectionExponent: 3.2 }, CUP_SEGMENTS)
-        : buildRing({ shape: rimShape, width: 0.001, height: 0.001, sectionExponent: 2 }, 8),
-      grille: buildSlab(
+        : buildRing({ shape: rimShape, width: 0.001, height: 0.001, sectionExponent: 2 }, 8);
+    case "grille":
+      return buildSlab(
         { shape: insetShape(rimShape, GRILLE_RIM_WIDTH * 0.7), thickness: 0.0012, backRadius: 0.0004, frontRadius: 0.0004 },
         CUP_SEGMENTS,
         "planar",
-      ),
-    };
-  }, layoutKey(layout));
+      );
+  }
+}
+
+/**
+ * The cup pieces, one resource each, so each can be prebuilt in its own task (no single build
+ * comes near a long task) and taken here by its key.
+ */
+export function useCupGeometries(layout: OverEarLayout): CupGeometries {
+  const cushion = useDisposable(() => buildCupPiece(layout, "cushion"), cupPieceKey(layout, "cushion"));
+  const baffle = useDisposable(() => buildCupPiece(layout, "baffle"), cupPieceKey(layout, "baffle"));
+  const trim = useDisposable(() => buildCupPiece(layout, "trim"), cupPieceKey(layout, "trim"));
+  const housing = useDisposable(() => buildCupPiece(layout, "housing"), cupPieceKey(layout, "housing"));
+  const cap = useDisposable(() => buildCupPiece(layout, "cap"), cupPieceKey(layout, "cap"));
+  const badge = useDisposable(() => buildCupPiece(layout, "badge"), cupPieceKey(layout, "badge"));
+  const grilleRim = useDisposable(() => buildCupPiece(layout, "grilleRim"), cupPieceKey(layout, "grilleRim"));
+  const grille = useDisposable(() => buildCupPiece(layout, "grille"), cupPieceKey(layout, "grille"));
+  return useMemo(
+    () => ({ cushion, baffle, trim, housing, cap, badge, grilleRim, grille }),
+    [cushion, baffle, trim, housing, cap, badge, grilleRim, grille],
+  );
 }

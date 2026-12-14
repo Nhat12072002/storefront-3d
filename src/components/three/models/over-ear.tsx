@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
-import { Vector3, type MeshPhysicalMaterial } from "three";
+import { useEffect, useMemo, useRef } from "react";
+import { Vector3, type Group, type MeshPhysicalMaterial } from "three";
 
 import { createGrilleMaterial } from "../materials/studio-materials";
 import { useColorwayMaterials } from "../materials/use-colorway-materials";
@@ -12,8 +12,10 @@ import { cupToWorld, localTheta, wallPlacement } from "./over-ear/cup-frame";
 import { cupStack, useCupGeometries } from "./over-ear/cup-geometry";
 import { Headband } from "./over-ear/headband";
 import { computeOverEarLayout, type OverEarLayout } from "./over-ear/layout";
-import { Yoke } from "./over-ear/yoke";
+import { useExplodeLayers } from "./over-ear/use-explode-layers";
+import { useYokeGeometries, Yoke } from "./over-ear/yoke";
 import { DetailFocus } from "./shared/detail-focus";
+import { useDriverGeometries } from "./shared/driver";
 import { useDisposable } from "./shared/use-disposable";
 import { PART_NAMES, type FamilyModelProps } from "./types";
 
@@ -24,6 +26,9 @@ import { PART_NAMES, type FamilyModelProps } from "./types";
  *
  * Named parts: headband, headband-pad, slider-left/right, yoke-left/right, cup-left/right, and
  * inside each cup cushion-*, baffle-*, driver-*, housing-*, cap-*; cable when wired.
+ *
+ * The cups come apart along their axes with `explode` (stills, React-driven views) or, read every
+ * frame, with `explodeRef` (scroll-scrubbed stages), which never renders the model again.
  */
 const DIAL_ANGLE = 72;
 
@@ -46,23 +51,30 @@ function useGrille(layout: OverEarLayout, accentHex: string): MeshPhysicalMateri
   return isOpen ? material : null;
 }
 
-export function OverEarModel({ params, colorway, dimensions, explode = 0 }: FamilyModelProps<"over-ear">) {
+export function OverEarModel({ params, colorway, dimensions, explode = 0, explodeRef }: FamilyModelProps<"over-ear">) {
+  const root = useRef<Group>(null);
   const layout = useMemo(() => computeOverEarLayout(params, dimensions), [params, dimensions]);
   const materials = useColorwayMaterials(colorway);
   const geometries = useCupGeometries(layout);
+  const yokes = useYokeGeometries(layout);
+  const drivers = useDriverGeometries(layout.driverRadius);
   const grille = useGrille(layout, colorway.accent);
   const { requestShadowUpdate } = useStage();
   const focus = useMemo(() => detailFocus(layout), [layout]);
+  // Driven per frame (explodeRef), the layers render assembled and the frame loop places them.
+  const rendered = explodeRef ? 0 : explode;
 
-  useEffect(() => requestShadowUpdate(), [explode, layout, requestShadowUpdate]);
+  useExplodeLayers(root, layout, explodeRef);
+  useEffect(() => requestShadowUpdate(), [rendered, layout, requestShadowUpdate]);
 
+  const cup = { layout, geometries, driverGeometries: drivers, materials, grilleMaterial: grille, explode: rendered };
   return (
-    <group name={PART_NAMES.root}>
+    <group ref={root} name={PART_NAMES.root}>
       <Headband layout={layout} materials={materials} />
-      <Yoke side="left" layout={layout} materials={materials} />
-      <Yoke side="right" layout={layout} materials={materials} />
-      <Cup side="left" layout={layout} geometries={geometries} materials={materials} grilleMaterial={grille} explode={explode} />
-      <Cup side="right" layout={layout} geometries={geometries} materials={materials} grilleMaterial={grille} explode={explode} />
+      <Yoke side="left" layout={layout} geometries={yokes} materials={materials} />
+      <Yoke side="right" layout={layout} geometries={yokes} materials={materials} />
+      <Cup side="left" {...cup} />
+      <Cup side="right" {...cup} />
       {params.wired && <Cable layout={layout} materials={materials} />}
       <DetailFocus center={focus.center} size={focus.size} />
     </group>

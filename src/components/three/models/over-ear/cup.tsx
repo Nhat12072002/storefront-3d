@@ -4,7 +4,7 @@ import { MathUtils, type MeshPhysicalMaterial } from "three";
 
 import { getStudioMaterials } from "../../materials/studio-materials";
 import type { ColorwayMaterials } from "../../materials/use-colorway-materials";
-import { Driver } from "../shared/driver";
+import { Driver, type DriverGeometries } from "../shared/driver";
 import { CableSocket, WirelessControls } from "./cup-controls";
 import { cupTransform, type CupSide } from "./cup-frame";
 import { cupStack, type CupGeometries } from "./cup-geometry";
@@ -29,22 +29,45 @@ export function layerOffset(layer: CupLayer, explode: number, step: number): num
   return MathUtils.smootherstep(local, 0, 1) * index * step;
 }
 
+/** The layers that move, with the object each one is (named `${layer}-${side}` in the cup). */
+export const MOVING_LAYERS = ["baffle", "driver", "housing", "cap"] as const;
+export type MovingLayer = (typeof MOVING_LAYERS)[number];
+
+/** Explode amount above which the driver shows (it only exists in exploded views). */
+const DRIVER_SHOWN_FROM = 1e-3;
+
+/** Local z of a moving layer's object for an explode amount (its rest place plus its offset). */
+export function layerZ(layout: OverEarLayout, layer: MovingLayer, explode: number): number {
+  const stack = cupStack(layout);
+  const rest = layer === "baffle" ? stack.baffle : layer === "driver" ? stack.driver : 0;
+  return rest + layerOffset(layer, explode, layout.explodeStep);
+}
+
+/** Whether the driver shows at an explode amount. */
+export function isDriverShown(explode: number): boolean {
+  return explode > DRIVER_SHOWN_FROM;
+}
+
 interface CupProps {
   side: CupSide;
   layout: OverEarLayout;
   geometries: CupGeometries;
+  driverGeometries: DriverGeometries;
   materials: ColorwayMaterials;
   grilleMaterial: MeshPhysicalMaterial | null;
+  /**
+   * Explode amount the layers are rendered at. A model driven per frame (explodeRef) renders them
+   * assembled and moves them in its frame loop (use-explode-layers.ts): these props then never
+   * change during a scrub, so React never puts the layers back.
+   */
   explode: number;
 }
 
-export function Cup({ side, layout, geometries, materials, grilleMaterial, explode }: CupProps) {
+export function Cup({ side, layout, geometries, driverGeometries, materials, grilleMaterial, explode }: CupProps) {
   const studio = getStudioMaterials();
   const stack = cupStack(layout);
   const { position, rotationY } = cupTransform(layout, side);
-  const offset = (layer: CupLayer) => layerOffset(layer, explode, layout.explodeStep);
   const isOpen = layout.params.back === "open";
-  const isExploded = explode > 1e-3;
   const wallZ = stack.housing + layout.housingThickness / 2;
 
   return (
@@ -54,17 +77,17 @@ export function Cup({ side, layout, geometries, materials, grilleMaterial, explo
         name={`baffle-${side}`}
         geometry={geometries.baffle}
         material={studio.baffleCloth}
-        position-z={stack.baffle + offset("baffle")}
+        position-z={layerZ(layout, "baffle", explode)}
         receiveShadow
       />
       <Driver
         name={`driver-${side}`}
-        radius={layout.driverRadius}
-        visible={isExploded}
-        position-z={stack.driver + offset("driver")}
+        geometries={driverGeometries}
+        visible={isDriverShown(explode)}
+        position-z={layerZ(layout, "driver", explode)}
         rotation-x={-QUARTER_TURN}
       />
-      <group name={`housing-${side}`} position-z={offset("housing")}>
+      <group name={`housing-${side}`} position-z={layerZ(layout, "housing", explode)}>
         <mesh geometry={geometries.trim} material={materials.accent} position-z={stack.trim} castShadow receiveShadow />
         <mesh geometry={geometries.housing} material={materials.body} position-z={stack.housing} castShadow receiveShadow />
         {layout.params.wired ? (
@@ -73,7 +96,7 @@ export function Cup({ side, layout, geometries, materials, grilleMaterial, explo
           <WirelessControls side={side} layout={layout} materials={materials} wallZ={wallZ} />
         )}
       </group>
-      <group name={`cap-${side}`} position-z={offset("cap")}>
+      <group name={`cap-${side}`} position-z={layerZ(layout, "cap", explode)}>
         {isOpen ? (
           <>
             <mesh geometry={geometries.grilleRim} material={materials.body} position-z={stack.outer - 0.001} castShadow receiveShadow />

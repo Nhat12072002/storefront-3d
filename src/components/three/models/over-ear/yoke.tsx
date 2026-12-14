@@ -36,7 +36,10 @@ function outlineCurve(layout: OverEarLayout, offset: number, from: number, to: n
   return new CatmullRomCurve3(points, closed, "centripetal");
 }
 
-function buildYoke(layout: OverEarLayout): Record<string, BufferGeometry> {
+export type YokeGeometries = Record<"arm" | "hub", BufferGeometry>;
+
+/** The arm and hub of a yoke (both yokes are one build; built ahead by geometry-plan.ts). */
+export function buildYoke(layout: OverEarLayout): YokeGeometries {
   const { yoke } = layout.params;
   const offset = layout.yokeGap + layout.yokeWidth / 2;
   const hub = buildLathe(roundedDiscProfile(HUB_RADIUS, layout.yokeGap + 0.0012, 0.0005), 40);
@@ -62,8 +65,23 @@ function buildYoke(layout: OverEarLayout): Record<string, BufferGeometry> {
   };
 }
 
-export function Yoke({ side, layout, materials }: { side: CupSide; layout: OverEarLayout; materials: ColorwayMaterials }) {
-  const geometries = useDisposableRecord(() => buildYoke(layout), `${layoutKey(layout)}:yoke`);
+export function yokeGeometryKey(layout: OverEarLayout): string {
+  return `${layoutKey(layout)}:yoke`;
+}
+
+/** One build for both yokes; the model hands it to each. */
+export function useYokeGeometries(layout: OverEarLayout): YokeGeometries {
+  return useDisposableRecord(() => buildYoke(layout), yokeGeometryKey(layout));
+}
+
+interface YokeProps {
+  side: CupSide;
+  layout: OverEarLayout;
+  geometries: YokeGeometries;
+  materials: ColorwayMaterials;
+}
+
+export function Yoke({ side, layout, geometries, materials }: YokeProps) {
   const { position, rotationY } = cupTransform(layout, side);
   const stack = cupStack(layout);
   const wallZ = stack.housing + layout.housingThickness / 2;
