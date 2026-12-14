@@ -9,7 +9,8 @@ import { Swatch } from "@/components/ui/swatch";
 import type { AdminModelSummary } from "@/server/admin";
 
 import { isSameModel, ModelFields, type ModelFieldsValue } from "./model-fields";
-import type { SheetSectionProps } from "./sheet-context";
+import { useSectionLock, type SheetSectionProps } from "./sheet-context";
+import { SectionLockNote } from "./sheet-sections";
 
 const CHANGED_MODEL_NOTE = "Its pictures show the saved shape. Save the sheet, then render them again under Pictures.";
 
@@ -29,6 +30,7 @@ export function ModelSection({ index, sheet, options, fieldError }: SheetSection
   const saved = savedValueOf(model);
   const [value, setValue] = useState<ModelFieldsValue>(saved ?? { family: "", params: {} });
   const [lastSaved, setLastSaved] = useState(saved);
+  const lock = useSectionLock(sheet.access.locks.content);
 
   // A save that changed the model (or another tab's) arrives as new props: the fields follow it.
   if (!isSameValue(saved, lastSaved, options.familyParams)) {
@@ -60,6 +62,7 @@ export function ModelSection({ index, sheet, options, fieldError }: SheetSection
       title="3D model"
       description="The shape the 3D viewer and the picture renderer draw. Each colour keeps its palette when the family changes."
     >
+      <SectionLockNote lock={lock} />
       <ModelFields
         families={options.families}
         familyParams={options.familyParams}
@@ -73,6 +76,7 @@ export function ModelSection({ index, sheet, options, fieldError }: SheetSection
             : "Without one, its page shows the pictures alone and none can be rendered."
         }
         fieldError={fieldError}
+        lock={lock}
       />
       {/* Always in the page, so the note is announced when it appears; the visible copy is for the eye. */}
       <p role="status" className="sr-only">

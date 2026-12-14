@@ -29,7 +29,7 @@ import { cacheCalls, resetCacheCalls } from "../stubs/next-cache";
 import { jpeg, publicFile, RENDERED, webpExtended } from "../support/picture-files";
 import { createCommerceFixture, type CommerceFixture } from "./support/commerce-fixtures";
 import { CookieJar, runInRequest } from "./support/request-context";
-import { grantOwner } from "./support/staff";
+import { asAccount, createStaff, destroyStaff, everythingBut, exactly, grantOwner } from "./support/staff";
 
 /**
  * Pictures rendered in the admin: the upload route, saving a set, the media route that serves it and
@@ -193,6 +193,7 @@ describe.skipIf(!hasSeededDatabase)("admin pictures", () => {
   });
 
   afterAll(async () => {
+    await destroyStaff();
     await db.product.deleteMany({ where: { slug: { startsWith: `itest-${fixture.run}` } } });
     // Removes the users, the orders, the fixture products (their pictures with them), brand and category.
     await fixture.destroy();
@@ -208,7 +209,7 @@ describe.skipIf(!hasSeededDatabase)("admin pictures", () => {
     const post = (run: <T>(work: () => Promise<T>) => Promise<T>, request: NextRequest, id = productId()) =>
       run(() => uploadPictureRoute(request, { params: Promise.resolve({ productId: id }) }));
 
-    it("answers 404 to anyone but an administrator, and stores nothing", async () => {
+    it("answers 404 to a visitor and a customer, and stores nothing", async () => {
       const bytes = publicFile(RENDERED.cutout);
       for (const run of [signedOut, asCustomer]) {
         const response = await post(run, uploadRequest(productId(), bytes));
@@ -262,6 +263,33 @@ describe.skipIf(!hasSeededDatabase)("admin pictures", () => {
       // Kept, but not shown: the product's pictures change only when a set is saved.
       expect(await db.productImage.count({ where: { productId: productId() } })).toBe(0);
     });
+
+    it("answers 404 to staff without the pictures key before any other check, and checks the rest in order", async () => {
+      const params = { params: Promise.resolve({ productId: productId() }) };
+      const oversized = () => new Uint8Array(PICTURE_MAX_BYTES + 1);
+      // Every later check would refuse this request too: another site, another type, past the size limit.
+      const hostile = () => uploadRequest(productId(), oversized(), { origin: "https://elsewhere.example", type: "image/png" });
+      const stored = await db.productMedia.count({ where: { productId: productId() } });
+      const refused = [
+        await createStaff(everythingBut("products.pictures")),
+        await createStaff(exactly("products.pictures"), { disabled: true }),
+        await createStaff(exactly("products.pictures"), { mustChangePassword: true }),
+      ];
+      for (const account of refused) {
+        const response = await asAccount(account, () => uploadPictureRoute(hostile(), params));
+        expect(response.status).toBe(404);
+        expect(response.headers.get("cache-control")).toBe("private, no-store");
+        expect(await response.text()).toBe("Not found");
+      }
+
+      const allowed = await createStaff(exactly("products.pictures"));
+      const post = (request: NextRequest) => asAccount(allowed, () => uploadPictureRoute(request, params));
+      expect((await post(hostile())).status).toBe(403);
+      expect((await post(uploadRequest(productId(), oversized(), { type: "image/png" }))).status).toBe(415);
+      expect((await post(uploadRequest(productId(), oversized()))).status).toBe(413);
+      expect(await db.productMedia.count({ where: { productId: productId() } })).toBe(stored);
+      expect((await post(uploadRequest(productId(), publicFile(RENDERED.cutout)))).status).toBe(201);
+    });
   });
 
   // ───────────────────────────── Saving a set ─────────────────────────────
@@ -301,11 +329,16 @@ describe.skipIf(!hasSeededDatabase)("admin pictures", () => {
       expect(tagUpdates()).toEqual([]);
     });
 
-    it("refuses anyone but an administrator", async () => {
+    it("refuses a customer, and staff without the pictures key", async () => {
       const sheet = await readSheet();
       const input = { fingerprint: sheet.pictures.fingerprint, pictures: [] };
       await expect(asCustomer(() => savePicturesAction(productId(), input))).rejects.toMatchObject({
         digest: "NEXT_HTTP_ERROR_FALLBACK;404",
+      });
+      const editor = await createStaff(everythingBut("products.pictures"));
+      expect(await asAccount(editor, () => savePicturesAction(productId(), input))).toMatchObject({
+        ok: false,
+        error: { code: "FORBIDDEN" },
       });
     });
 

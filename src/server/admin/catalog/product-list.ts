@@ -1,14 +1,12 @@
 import "server-only";
 
-import { io } from "next/cache";
-
 import { pageWindow, type AdminListResult } from "@/components/admin/kit/list-query";
 import { Prisma } from "@/generated/prisma/client";
-import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { productImageView } from "@/lib/product-images";
 import type { ProductListQuery } from "@/lib/validation/admin/catalog";
 
+import { beginRead } from "./shared";
 import type { AdminOption, AdminProductRow, AdminStockLevel } from "./types";
 
 /*
@@ -139,11 +137,10 @@ async function countMatches(where: Prisma.Sql, having: Prisma.Sql): Promise<numb
 /**
  * One page of the product list, any status: searched by name, slug or SKU, filtered by status,
  * category, brand and stock, sorted by the last change, the name, the cheapest price or the stock.
- * Request-time data: render it under <Suspense>.
+ * Needs products.view. Request-time data: render it under <Suspense>.
  */
 export async function listAdminProducts(query: ProductListQuery): Promise<AdminListResult<AdminProductRow>> {
-  await requireAdmin();
-  await io();
+  await beginRead("products.view");
   const where = whereClause(query);
   const having = query.filters.stock ? STOCK_HAVING[query.filters.stock] : Prisma.empty;
   const total = await countMatches(where, having);
@@ -180,8 +177,7 @@ export interface ProductListFilterOptions {
 
 /** The categories and brands the list filters by, in menu order and by name. */
 export async function getProductListFilterOptions(): Promise<ProductListFilterOptions> {
-  await requireAdmin();
-  await io();
+  await beginRead("products.view");
   const [categories, brands] = await Promise.all([
     db.productCategory.findMany({ orderBy: [{ position: "asc" }, { name: "asc" }], select: { slug: true, name: true } }),
     db.brand.findMany({ orderBy: { name: "asc" }, select: { slug: true, name: true } }),

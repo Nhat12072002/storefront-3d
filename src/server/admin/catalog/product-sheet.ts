@@ -1,10 +1,7 @@
 import "server-only";
 
-import { io } from "next/cache";
-
 import { getEffectivePrice } from "@/domain/catalog/pricing";
 import type { Prisma } from "@/generated/prisma/client";
-import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { productImageAlt, productImageView, productSocialImagePath } from "@/lib/product-images";
 import { publicFileExists } from "@/lib/public-files";
@@ -19,7 +16,8 @@ import { isValidEntityId } from "@/lib/validation/review";
 import { parseFaqs, parseHighlights, parseSpecs, splitTags } from "@/server/catalog/json-columns";
 
 import { buildPicturePlan, type PicturePlan } from "./picture-plan";
-import { FAMILY_LABELS, isStoreVisible, productStockLevel, variantStockLevel } from "./shared";
+import { beginRead, FAMILY_LABELS, isStoreVisible, productStockLevel, variantStockLevel } from "./shared";
+import { productSheetAccess } from "./sheet-access";
 import type {
   AdminModelSummary,
   AdminPictures,
@@ -27,6 +25,7 @@ import type {
   AdminProductFormOptions,
   AdminProductImage,
   AdminProductSheet,
+  AdminProductSheetAccess,
   AdminStockLevel,
   AdminVariantRow,
 } from "./types";
@@ -168,7 +167,7 @@ function describePictures(row: SheetRow): AdminPictures {
   return { state, fingerprint: plan.fingerprint, slots, missingColorNames };
 }
 
-function toSheet(row: SheetRow): AdminProductSheet {
+function toSheet(row: SheetRow, access: AdminProductSheetAccess): AdminProductSheet {
   const variants = row.variants.map((variant) => toVariantRow(variant, row));
   return {
     id: row.id,
@@ -206,19 +205,20 @@ function toSheet(row: SheetRow): AdminProductSheet {
     salesCount: row.salesCount,
     ratingAverage: row.ratingAverage,
     ratingCount: row.ratingCount,
+    access,
   };
 }
 
 /**
- * Everything the product sheet shows and edits, or null when no product has this id (any status:
- * the admin sees drafts and archived products too). Request-time data: render it under <Suspense>.
+ * Everything the product sheet shows and edits, with what the signed-in staff member may change on
+ * it, or null when no product has this id (any status: the admin sees drafts and archived products
+ * too). Needs products.view. Request-time data: render it under <Suspense>.
  */
 export async function getAdminProductSheet(productId: string): Promise<AdminProductSheet | null> {
-  await requireAdmin();
+  const staff = await beginRead("products.view");
   if (!isValidEntityId(productId)) return null;
-  await io();
   const row = await db.product.findUnique({ where: { id: productId }, select: sheetSelect });
-  return row ? toSheet(row) : null;
+  return row ? toSheet(row, productSheetAccess(staff.access, row.status)) : null;
 }
 
 /** Stock across a sheet's variants, as the list reads it. */
@@ -246,11 +246,11 @@ function familiesByCategory(rows: ReadonlyArray<{ categoryId: string; model3d: P
 
 /**
  * What the product forms choose from: categories, brands and collections, the catalogue's colours
- * (each key once, with the name and swatch the store already uses for it) and the 3D families.
+ * (each key once, with the name and swatch the store already uses for it) and the 3D families. Needs
+ * products.view, which both forms' pages hold (products.create brings it along).
  */
 export async function getAdminProductFormOptions(): Promise<AdminProductFormOptions> {
-  await requireAdmin();
-  await io();
+  await beginRead("products.view");
   const [categories, brands, collections, colors, models] = await Promise.all([
     db.productCategory.findMany({ orderBy: [{ position: "asc" }, { name: "asc" }], select: { id: true, name: true } }),
     db.brand.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),

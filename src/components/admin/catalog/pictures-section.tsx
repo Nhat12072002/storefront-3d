@@ -16,6 +16,7 @@ import { cn, padFigure } from "@/lib/utils";
 import type { AdminPictures, AdminPictureSlot, AdminProductSheet } from "@/server/admin";
 
 import { PICTURE_VIEW_LABELS, PICTURES_STATE_LABELS, PICTURES_STATE_TONES } from "./labels";
+import { LockedNote } from "./locked-note";
 import { uploadPicture } from "./picture-upload";
 
 /** A cut-out tile is a quarter of the fields' column from sm, half of it on a phone. */
@@ -244,6 +245,7 @@ export interface PicturesSectionProps {
  * in this browser, the new ones replacing the old on the sheet as they arrive, then Save sends them
  * one by one and swaps the set in one go. Nothing changes in the store before that, and Stop or
  * Discard leaves it as it was. Progress is a ruler for the eye and a live line for screen readers.
+ * A role without products.pictures sees the contact sheet and a LockedNote in place of the buttons.
  */
 export function PicturesSection({ index, sheet, isSheetDirty }: PicturesSectionProps) {
   const { pictures } = sheet;
@@ -256,6 +258,8 @@ export function PicturesSection({ index, sheet, isSheetDirty }: PicturesSectionP
   const stopButtonRef = useRef<HTMLButtonElement>(null);
   const saveButtonRef = useRef<HTMLButtonElement>(null);
   const hintId = useId();
+  const lockId = useId();
+  const { picturesLock } = sheet.access;
 
   const total = slots.length;
   const drawingIndex = run.phase === "rendering" ? run.pictures.length : null;
@@ -454,76 +458,80 @@ export function PicturesSection({ index, sheet, isSheetDirty }: PicturesSectionP
         </div>
       ) : null}
 
-      <div className="flex flex-col gap-4 border border-line p-4 md:p-5">
-        {isRunning ? (
-          <ProgressRuler
-            total={total}
-            done={run.phase === "saving" ? run.sentCount : run.pictures.length}
-            activeIndex={drawingIndex}
-            label={run.phase === "saving" ? "Saving" : run.phase === "review" ? "Drawn, not saved" : "Drawing"}
-          />
-        ) : null}
-        {/* Always in the page, so each step is announced; the visible copy is for the eye. */}
-        <p role="status" className="sr-only">
-          {liveText}
-        </p>
-        {liveText ? (
-          <p aria-hidden="true" className="text-small text-fg">
+      {picturesLock ? (
+        <LockedNote id={lockId}>{picturesLock}</LockedNote>
+      ) : (
+        <div className="flex flex-col gap-4 border border-line p-4 md:p-5">
+          {isRunning ? (
+            <ProgressRuler
+              total={total}
+              done={run.phase === "saving" ? run.sentCount : run.pictures.length}
+              activeIndex={drawingIndex}
+              label={run.phase === "saving" ? "Saving" : run.phase === "review" ? "Drawn, not saved" : "Drawing"}
+            />
+          ) : null}
+          {/* Always in the page, so each step is announced; the visible copy is for the eye. */}
+          <p role="status" className="sr-only">
             {liveText}
           </p>
-        ) : null}
-        {run.problem ? (
-          <p role="alert" className="flex items-start gap-2 text-small text-error">
-            <AlertCircle {...ICON_PROPS} className="mt-0.5 size-4 shrink-0" />
-            <span>{run.problem}</span>
-          </p>
-        ) : null}
-        <div ref={toolbarRef} className="flex flex-wrap items-center gap-3">
-          {run.phase === "idle" ? (
-            <Button
-              ref={renderButtonRef}
-              size="sm"
-              isMagnetic={false}
-              disabled={isUnavailable || isSheetDirty || total === 0}
-              aria-describedby={hint ? hintId : undefined}
-              onClick={start}
-            >
-              {pictures.state === "none" ? "Render pictures" : "Render again"}
-            </Button>
+          {liveText ? (
+            <p aria-hidden="true" className="text-small text-fg">
+              {liveText}
+            </p>
           ) : null}
-          {run.phase === "rendering" ? (
-            <Button ref={stopButtonRef} variant="secondary" size="sm" onClick={() => endRun({ problem: null, note: "Stopped. Nothing changed in the store." })}>
-              Stop rendering
-            </Button>
+          {run.problem ? (
+            <p role="alert" className="flex items-start gap-2 text-small text-error">
+              <AlertCircle {...ICON_PROPS} className="mt-0.5 size-4 shrink-0" />
+              <span>{run.problem}</span>
+            </p>
           ) : null}
-          {run.phase === "review" || run.phase === "saving" ? (
-            <>
+          <div ref={toolbarRef} className="flex flex-wrap items-center gap-3">
+            {run.phase === "idle" ? (
               <Button
-                ref={saveButtonRef}
+                ref={renderButtonRef}
                 size="sm"
                 isMagnetic={false}
-                isLoading={run.phase === "saving"}
-                onClick={() => void save()}
+                disabled={isUnavailable || isSheetDirty || total === 0}
+                aria-describedby={hint ? hintId : undefined}
+                onClick={start}
               >
-                Save pictures
+                {pictures.state === "none" ? "Render pictures" : "Render again"}
               </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={run.phase === "saving"}
-                onClick={() => endRun({ problem: null, note: "Discarded. The store keeps its pictures." })}
-              >
-                Discard
+            ) : null}
+            {run.phase === "rendering" ? (
+              <Button ref={stopButtonRef} variant="secondary" size="sm" onClick={() => endRun({ problem: null, note: "Stopped. Nothing changed in the store." })}>
+                Stop rendering
               </Button>
-            </>
+            ) : null}
+            {run.phase === "review" || run.phase === "saving" ? (
+              <>
+                <Button
+                  ref={saveButtonRef}
+                  size="sm"
+                  isMagnetic={false}
+                  isLoading={run.phase === "saving"}
+                  onClick={() => void save()}
+                >
+                  Save pictures
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={run.phase === "saving"}
+                  onClick={() => endRun({ problem: null, note: "Discarded. The store keeps its pictures." })}
+                >
+                  Discard
+                </Button>
+              </>
+            ) : null}
+          </div>
+          {hint && run.phase === "idle" ? (
+            <p id={hintId} className="text-caption text-fg-muted">
+              {hint}
+            </p>
           ) : null}
         </div>
-        {hint && run.phase === "idle" ? (
-          <p id={hintId} className="text-caption text-fg-muted">
-            {hint}
-          </p>
-        ) : null}
-      </div>
+      )}
 
       {drawingSlot ? (
         <StillRenderer

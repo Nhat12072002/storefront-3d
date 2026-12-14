@@ -1,8 +1,11 @@
 import "server-only";
 
+import { io } from "next/cache";
+
 import { getAvailableUnits, type InventoryLevel } from "@/domain/catalog/stock";
 import { Prisma } from "@/generated/prisma/client";
 import { ProductStatus } from "@/generated/prisma/enums";
+import { requirePermission } from "@/lib/auth";
 import type { ProceduralFamily } from "@/lib/three/model-descriptor";
 import {
   DUPLICATE_CATEGORY_SLUG_MESSAGE,
@@ -11,14 +14,26 @@ import {
 } from "@/lib/validation/admin/catalog";
 import { CHECK_FIELDS_MESSAGE } from "@/lib/validation/messages";
 import { CacheTags } from "@/server/cache-tags";
+import type { AccessRequirement, StaffSession } from "@/types/access";
 import { fail, type ActionError } from "@/types/action";
 
 import type { AdminStockLevel } from "./types";
 
 /**
- * Pieces the admin catalogue services share: the stock rule the admin reads, the store's cache tags
- * a catalogue write makes stale, and how a unique column refusal is recognised.
+ * Pieces the admin catalogue services share: the read guard, the stock rule the admin reads, the
+ * store's cache tags a catalogue write makes stale, and how a unique column refusal is recognised.
  */
+
+/**
+ * A read's first lines: the staff member, refused as not found without `requirement` (the answer the
+ * page gives), then request time (the SQLite driver is synchronous, so the read stays out of the
+ * prerender).
+ */
+export async function beginRead(requirement: AccessRequirement): Promise<StaffSession> {
+  const staff = await requirePermission(requirement);
+  await io();
+  return staff;
+}
 
 /** Writers queue for SQLite's single write lock; give them time instead of failing. */
 export const TRANSACTION_OPTIONS = { maxWait: 10_000, timeout: 20_000 } as const;

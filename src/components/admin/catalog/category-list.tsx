@@ -43,7 +43,7 @@ interface CategoryRowModel extends AdminCategoryRow {
 }
 
 /** Phones keep the order, the category, its products, where the store shows it and the actions. */
-const COLUMNS: ReadonlyArray<DataTableColumn<CategoryRowModel>> = [
+const BASE_COLUMNS: ReadonlyArray<DataTableColumn<CategoryRowModel>> = [
   { key: "position", header: "No.", cell: (row) => <span className="type-figure text-fg-muted">{padFigure(row.position)}</span> },
   {
     key: "category",
@@ -81,31 +81,49 @@ const COLUMNS: ReadonlyArray<DataTableColumn<CategoryRowModel>> = [
     hideBelow: "lg",
     cell: (row) => <time dateTime={row.updatedAt}>{formatOrderDate(row.updatedAt)}</time>,
   },
-  {
+];
+
+/**
+ * Edit and Delete on each row, for a role that may change categories. The way to a held category's
+ * products shows only to a role that may open the product list.
+ */
+function actionsColumn(canViewProducts: boolean): DataTableColumn<CategoryRowModel> {
+  return {
     key: "actions",
     header: "Actions",
     isInteractive: true,
     cell: ({ parentOptions, ...row }) => {
       const isHeld = row.productCount > 0 || row.childCount > 0;
+      const productsHref =
+        canViewProducts && row.productCount > 0
+          ? PRODUCT_LIST.href(PRODUCT_LIST.parse({}), { filters: { category: row.slug } })
+          : null;
       return (
         <CategoryRowActions
           category={row}
           parentOptions={parentOptions}
           limits={CATALOG_LIMITS}
           holdMessage={isHeld ? categoryHoldMessage(row.name, row) : null}
-          productsHref={
-            row.productCount > 0 ? PRODUCT_LIST.href(PRODUCT_LIST.parse({}), { filters: { category: row.slug } }) : null
-          }
+          productsHref={productsHref}
           deleteAction={deleteCategoryAction.bind(null, row.id)}
         />
       );
     },
-  },
-];
+  };
+}
+
+export interface CategoryListViewProps {
+  rows: readonly AdminCategoryRow[];
+  /** The role may change categories (categories.manage): each row gets Edit and Delete. */
+  canManage: boolean;
+  /** The role may open the product list (products.view): a held category links to its products. */
+  canViewProducts: boolean;
+}
 
 /** The categories in menu order, with what each holds and where the store shows it. */
-export function CategoryListView({ rows }: { rows: readonly AdminCategoryRow[] }) {
-  const models = rows.map((row) => ({ ...row, parentOptions: parentChoices(rows, row.id) }));
+export function CategoryListView({ rows, canManage, canViewProducts }: CategoryListViewProps) {
+  const models = rows.map((row) => ({ ...row, parentOptions: canManage ? parentChoices(rows, row.id) : [] }));
+  const columns = canManage ? [...BASE_COLUMNS, actionsColumn(canViewProducts)] : BASE_COLUMNS;
   return (
     <>
       <p className="mb-6 type-label text-fg-muted">
@@ -114,13 +132,17 @@ export function CategoryListView({ rows }: { rows: readonly AdminCategoryRow[] }
       </p>
       <DataTable
         caption="Categories"
-        columns={COLUMNS}
+        columns={columns}
         rows={models}
         rowKey={(row) => row.id}
         empty={
           <EmptyState
             title="No categories yet"
-            description="Every product is filed under a category: add the first one with New category."
+            description={
+              canManage
+                ? "Every product is filed under a category: add the first one with New category."
+                : "Every product is filed under a category, and the shop has none yet."
+            }
           />
         }
       />
@@ -128,12 +150,12 @@ export function CategoryListView({ rows }: { rows: readonly AdminCategoryRow[] }
   );
 }
 
-/** The list's shape while it streams in. */
+/** The list's shape while it streams in: the columns a manager sees, so the list does not shift for them. */
 export function CategoryListSkeleton() {
   return (
     <div>
       <Skeleton aria-hidden="true" className="mb-6 h-3.5 w-40" />
-      <DataTableSkeleton columns={COLUMNS} label="Loading categories" rows={5} />
+      <DataTableSkeleton columns={[...BASE_COLUMNS, actionsColumn(false)]} label="Loading categories" rows={5} />
     </div>
   );
 }

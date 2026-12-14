@@ -9,7 +9,8 @@ import type { FamilyParamField, ParamValue } from "@/lib/three/model-params";
 import type { AdminOption } from "@/server/admin";
 
 import { formatParamValue, humanizeToken } from "./labels";
-import type { FieldErrorOf } from "./sheet-context";
+import { LockedValues } from "./locked-note";
+import { lockedChoiceProps, type FieldErrorOf, type SectionLock } from "./sheet-context";
 
 /** A family and its shape as the model fields hold them; a param left out takes its default. */
 export interface ModelFieldsValue {
@@ -29,6 +30,8 @@ export interface ModelFieldsProps {
   placeholder?: string;
   familyHint?: ReactNode;
   fieldError: FieldErrorOf;
+  /** The role may not change the model: every choice is disabled and posts its value from a hidden field. */
+  lock?: SectionLock | null;
 }
 
 /** The value a param has in `params`, or its default. */
@@ -63,8 +66,10 @@ export function ModelFields({
   placeholder,
   familyHint,
   fieldError,
+  lock = null,
 }: ModelFieldsProps) {
   const fields = familyParams[value.family] ?? [];
+  const locked = lockedChoiceProps(lock);
 
   const chooseFamily = (family: string) => {
     onChange({ family, params: saved?.family === family ? saved.params : {} });
@@ -76,7 +81,7 @@ export function ModelFields({
   return (
     <>
       <Field label="Family" hint={familyHint} error={fieldError("family")} isRequired>
-        <Select name="family" value={value.family} onChange={(event) => chooseFamily(event.target.value)}>
+        <Select name="family" value={value.family} onChange={(event) => chooseFamily(event.target.value)} {...locked}>
           {placeholder ? <option value="">{placeholder}</option> : null}
           {families.map((family) => (
             <option key={family.value} value={family.value}>
@@ -85,6 +90,16 @@ export function ModelFields({
           ))}
         </Select>
       </Field>
+      {lock && value.family !== "" ? <LockedValues name="family" values={[value.family]} /> : null}
+      {lock
+        ? fields.map((field) => {
+            const paramValue = paramValueOf(field, value.params);
+            // A switch that is off posts nothing, as it would unlocked.
+            if (paramValue === false) return null;
+            const posted = paramValue === true ? "on" : String(paramValue);
+            return <LockedValues key={field.name} name={`params.${field.name}`} values={[posted]} />;
+          })
+        : null}
       {fields.length > 0 ? (
         <fieldset className="flex min-w-0 flex-col gap-5">
           <legend className="mb-4 type-label text-fg-muted">Shape</legend>
@@ -101,6 +116,7 @@ export function ModelFields({
                       if (option !== undefined) setParam(field.name, option);
                     }}
                     className={field.options.every((option) => typeof option === "number") ? "type-figure" : undefined}
+                    {...locked}
                   >
                     {field.options.map((option) => (
                       <option key={String(option)} value={String(option)}>
@@ -122,6 +138,7 @@ export function ModelFields({
                     label={humanizeToken(field.name)}
                     checked={paramValueOf(field, value.params) === true}
                     onChange={(event) => setParam(field.name, event.target.checked)}
+                    {...locked}
                   />
                 ))}
             </div>

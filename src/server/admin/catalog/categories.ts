@@ -6,7 +6,7 @@ import { formatCountNoun } from "@/components/admin/kit/format";
 import { categoryPictureId, relatedCollectionSlug } from "@/components/shop/listing-pictures";
 import { rollUpCategoryCounts } from "@/domain/catalog/categories";
 import type { Prisma } from "@/generated/prisma/client";
-import { requireAdmin } from "@/lib/auth";
+import { authorize } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { DUPLICATE_CATEGORY_SLUG_MESSAGE, type CategoryInput } from "@/lib/validation/admin/catalog";
 import { isValidEntityId } from "@/lib/validation/review";
@@ -15,6 +15,7 @@ import { lockRowsForUpdate } from "@/server/db/dialect";
 import { fail, ok, type ActionResult } from "@/types/action";
 
 import {
+  beginRead,
   categoryWriteTags,
   isUniqueConstraintViolation,
   refuseFields,
@@ -30,11 +31,11 @@ const SUB_CATEGORY_NOUN = { one: "sub-category", other: "sub-categories" };
 /**
  * Every category in the store's order (position, then name), with what it holds: the products filed
  * under it in any status, which decide whether it can be deleted, and the products on sale the store
- * counts for it, its sub-categories' included, which decide whether the menu lists it.
+ * counts for it, its sub-categories' included, which decide whether the menu lists it. Needs
+ * categories.view.
  */
 export async function listAdminCategories(): Promise<AdminCategoryRow[]> {
-  await requireAdmin();
-  await io();
+  await beginRead("categories.view");
   const [categories, onSale] = await Promise.all([
     db.productCategory.findMany({
       orderBy: [{ position: "asc" }, { name: "asc" }],
@@ -133,7 +134,8 @@ async function lockCategoryTree(tx: Prisma.TransactionClient): Promise<void> {
  * and the write share a transaction, and one that sets a parent holds the tree (lockCategoryTree).
  */
 export async function saveCategory(input: CategoryInput): Promise<ActionResult<CatalogWrite<{ categoryId: string }>>> {
-  await requireAdmin();
+  const auth = await authorize("categories.manage");
+  if (!auth.ok) return auth;
   await io();
   const { categoryId, ...fields } = input;
   try {
@@ -173,7 +175,8 @@ export function categoryHoldMessage(name: string, held: { productCount: number; 
  * Emptiness is part of the delete itself, so a product filed under it meanwhile keeps it.
  */
 export async function deleteCategory(categoryId: string): Promise<ActionResult<CatalogWrite>> {
-  await requireAdmin();
+  const auth = await authorize("categories.manage");
+  if (!auth.ok) return auth;
   if (!isValidEntityId(categoryId)) return fail("NOT_FOUND", CATEGORY_MISSING_MESSAGE);
   await io();
   const category = await db.productCategory.findUnique({
