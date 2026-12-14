@@ -124,7 +124,9 @@ export async function resetPassword(input: { token: string; password: string }):
       data: { usedAt: new Date() },
     });
     if (claim.count !== 1) return false;
-    await storeOwnPassword(tx, { userId: link.userId, passwordHash, via: "reset_link", ipAddress });
+    // The claimed link is the proof, so any password the account has now is replaced.
+    const change = { userId: link.userId, passwordHash, replaces: null, via: "reset_link", ipAddress } as const;
+    if (!(await storeOwnPassword(tx, change))) return false;
     await tx.passwordResetToken.deleteMany({ where: { userId: link.userId, id: { not: link.id } } });
     return true;
   });

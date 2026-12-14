@@ -17,6 +17,8 @@ import { storeOwnPassword } from "./own-password";
 import { checkRateLimits } from "./rate-limits";
 
 const WRONG_PASSWORD_MESSAGE = "That is not your current password.";
+/** An admin's password reset or disable, or a change from another device, landed while this one ran. */
+export const PASSWORD_CHANGED_ELSEWHERE_MESSAGE = "Your password was changed elsewhere. Sign in again.";
 
 /**
  * The signed-in customer's profile. Signed out: redirects to sign-in, back to `returnTo` afterwards.
@@ -69,7 +71,12 @@ export async function updateProfile(user: SessionUser, input: ProfileInput): Pro
  * Replace the password after checking the current one (rate limited per account). The new hash, the
  * cleared `passwordChangeRequired` flag, the removal of every reset link of the account (a link asked
  * for before the change must not undo it) and, for staff, the audit row commit together. Every other
- * device is signed out; this browser gets a fresh session so it stays signed in. Server Actions only.
+ * device is signed out; this browser signs in again with the new password, so it stays signed in.
+ *
+ * The change is stored only if the account still has the password that was checked, and is enabled
+ * (storeOwnPassword), and this browser's new session only if it still has the new one (createSession's
+ * sign-in guard): an admin's password reset or disable that lands while bcrypt runs, or just after,
+ * stands. Then the answer is a conflict, and this browser keeps no session. Server Actions only.
  */
 export async function changePassword(user: SessionUser, input: ChangePasswordInput): Promise<ActionResult> {
   const limited = await checkRateLimits([{ limit: "passwordChangePerUser", subject: user.id }]);
@@ -77,17 +84,21 @@ export async function changePassword(user: SessionUser, input: ChangePasswordInp
 
   const row = await db.user.findUnique({ where: { id: user.id }, select: { passwordHash: true } });
   const isMatch = await verifyPassword(input.currentPassword, row?.passwordHash ?? null);
-  if (!isMatch) return fail("VALIDATION", WRONG_PASSWORD_MESSAGE, { currentPassword: [WRONG_PASSWORD_MESSAGE] });
+  if (!row || !isMatch) return fail("VALIDATION", WRONG_PASSWORD_MESSAGE, { currentPassword: [WRONG_PASSWORD_MESSAGE] });
 
   // Hashing and the address come first: the transaction holds its write lock for the writes only.
   const passwordHash = await hashPassword(input.newPassword);
   const ipAddress = await clientAddressForAudit();
-  await db.$transaction(async (tx) => {
-    await storeOwnPassword(tx, { userId: user.id, passwordHash, via: "settings", ipAddress });
+  const isStored = await db.$transaction(async (tx) => {
+    const change = { userId: user.id, passwordHash, replaces: row.passwordHash, via: "settings", ipAddress } as const;
+    if (!(await storeOwnPassword(tx, change))) return false;
     await tx.passwordResetToken.deleteMany({ where: { userId: user.id } });
+    return true;
   });
+  if (!isStored) return fail("CONFLICT", PASSWORD_CHANGED_ELSEWHERE_MESSAGE);
+
   await destroyAllSessions(user.id);
-  await createSession(user.id);
+  if (!(await createSession(user.id, { passwordHash }))) return fail("CONFLICT", PASSWORD_CHANGED_ELSEWHERE_MESSAGE);
   return ok(undefined, "Password changed. Any other device you used is now signed out.");
 }
 

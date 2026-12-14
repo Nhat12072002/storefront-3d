@@ -29,10 +29,16 @@ vi.mock("@/lib/auth/password", async (importOriginal) => {
 import { randomBytes } from "node:crypto";
 
 import { OWNER_ROLE_ID } from "@/domain/access";
-import { hashPassword } from "@/lib/auth/password";
+import { hashPassword, verifyPassword } from "@/lib/auth/password";
+import { SESSION_USER_SELECT } from "@/lib/auth/session-user";
 import { COOKIE_NAMES } from "@/lib/cookies";
 import { db } from "@/lib/db";
-import { INVALID_CREDENTIALS_MESSAGE, signInWithPassword } from "@/server/account";
+import {
+  INVALID_CREDENTIALS_MESSAGE,
+  PASSWORD_CHANGED_ELSEWHERE_MESSAGE,
+  changePassword,
+  signInWithPassword,
+} from "@/server/account";
 import { resetUserPassword, setUserDisabled } from "@/server/admin/access/users-write";
 import { fail } from "@/types/action";
 
@@ -128,6 +134,52 @@ describe.skipIf(!hasSeededDatabase)("account writes against an admin's at the sa
       expect(hasCookie).toBe(true);
       expect(await liveSessions(account.id)).toBe(1);
       expect((await db.user.findUniqueOrThrow({ where: { id: account.id }, select: { lastLoginAt: true } })).lastLoginAt).not.toBeNull();
+    });
+  });
+
+  describe("choosing a password in the settings", () => {
+    const ADMIN_SET = `admin-set-${run}-password`;
+    const CHOSEN = `chosen-${run}-password`;
+
+    async function createSupport(): Promise<StaffFixture> {
+      const staff = await createStaff("role-support");
+      await db.user.update({ where: { id: staff.id }, data: { passwordHash } });
+      return staff;
+    }
+
+    const stateOf = (userId: string) =>
+      db.user.findUniqueOrThrow({ where: { id: userId }, select: { passwordHash: true, passwordChangeRequired: true } });
+
+    it("leaves an admin's reset standing when it lands after the current password was checked", async () => {
+      const staff = await createSupport();
+      hooks.afterVerify = async () => {
+        const reset = await asAccount(owner, () =>
+          resetUserPassword({ userId: staff.id, passwordMode: "type", password: ADMIN_SET, currentPassword: ACTOR_PASSWORD }),
+        );
+        expect(reset.ok).toBe(true);
+      };
+      const changed = await asAccount(staff, () => changePassword(staff, { currentPassword: PASSWORD, newPassword: CHOSEN }));
+      expect(changed).toEqual(fail("CONFLICT", PASSWORD_CHANGED_ELSEWHERE_MESSAGE));
+
+      const after = await stateOf(staff.id);
+      expect(await verifyPassword(ADMIN_SET, after.passwordHash)).toBe(true);
+      expect(await verifyPassword(CHOSEN, after.passwordHash)).toBe(false);
+      expect(after.passwordChangeRequired).toBe(true);
+      expect(await db.session.count({ where: { userId: staff.id } })).toBe(0);
+      expect(await db.accessEvent.count({ where: { targetId: staff.id, action: "account.password_changed" } })).toBe(0);
+    });
+
+    it("changes nothing for an account disabled after the current password was checked", async () => {
+      const account = await createCustomer("settings-disable");
+      hooks.afterVerify = async () => {
+        const disabled = await asAccount(owner, () => setUserDisabled({ userId: account.id, currentPassword: ACTOR_PASSWORD }, true));
+        expect(disabled.ok).toBe(true);
+      };
+      const holder = await db.user.findUniqueOrThrow({ where: { id: account.id }, select: SESSION_USER_SELECT });
+      const changed = await asAccount(account, () => changePassword(holder, { currentPassword: PASSWORD, newPassword: CHOSEN }));
+      expect(changed).toEqual(fail("CONFLICT", PASSWORD_CHANGED_ELSEWHERE_MESSAGE));
+      expect((await stateOf(account.id)).passwordHash).toBe(passwordHash);
+      expect(await db.session.count({ where: { userId: account.id } })).toBe(0);
     });
   });
 });
