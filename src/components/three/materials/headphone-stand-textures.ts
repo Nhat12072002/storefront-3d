@@ -1,5 +1,6 @@
 import { smoothstep, valueNoise, worley } from "./noise";
-import { heightToNormalData, sampleField, type TextureRecipe } from "./texture-cache";
+import { heightToNormalData, sampleField } from "./texture-fields";
+import type { TextureRecipe } from "./texture-recipe";
 
 /**
  * Texture recipes of the headphone stands: the veneer plies on the edge of a bent lamination and

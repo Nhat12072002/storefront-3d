@@ -1,5 +1,6 @@
 import { hash2, smoothstep, valueNoise } from "./noise";
-import { heightToNormalData, sampleField, type TextureRecipe } from "./texture-cache";
+import { heightToNormalData, sampleField } from "./texture-fields";
+import type { TextureRecipe } from "./texture-recipe";
 
 /**
  * Vinyl record surface, generated in code (no image downloads).

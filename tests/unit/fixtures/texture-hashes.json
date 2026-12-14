@@ -1,0 +1,82 @@
+{
+  "brushed-normal": {
+    "width": 512,
+    "height": 512,
+    "sha256": "8a926cccc5386921f529ac55143470497a4f0679e296f74b19d086b46199f62d"
+  },
+  "brushed-orm": {
+    "width": 512,
+    "height": 512,
+    "sha256": "4e593d8c51327cb3c93f8551f2258fbfeaf5bfb3fb50a9905d361a67e5cf4648"
+  },
+  "fabric-normal": {
+    "width": 256,
+    "height": 256,
+    "sha256": "6ffcf9a22167d135a8a8db2262a1cc3a55922933ef757843f3fc9df7d366aac5"
+  },
+  "grille-color": {
+    "width": 512,
+    "height": 512,
+    "sha256": "876ffdfa566584df35292ba448cc8690fc87f462236fb2bd4195354ae8a59bdb"
+  },
+  "grille-normal": {
+    "width": 512,
+    "height": 512,
+    "sha256": "e3a78aa9586316ebfac712e6bf0fe0991ec48df32b15c0163142af6c383e9e54"
+  },
+  "grille-orm": {
+    "width": 512,
+    "height": 512,
+    "sha256": "91fc358d67c9e10eb59ecb9684a66b54d876cc66fad8b042e85bda5fcc1d31ef"
+  },
+  "headphone-stand-cork-color": {
+    "width": 256,
+    "height": 256,
+    "sha256": "7c30663d759286d1572333299280147ad272e8ff0c8b3d00714632edc706389b"
+  },
+  "headphone-stand-cork-normal": {
+    "width": 256,
+    "height": 256,
+    "sha256": "fcb36723a219fdbfea2063fcf2a7127a220d110c7e438acb7cec9baadcade728"
+  },
+  "headphone-stand-laminate-edge": {
+    "width": 256,
+    "height": 256,
+    "sha256": "a317ad600def4b060bd2d669574e6abffdaffe97cc762103a6e289f6c977ed80"
+  },
+  "knurl-normal": {
+    "width": 128,
+    "height": 128,
+    "sha256": "c8135abb6ee8e41b3450f51977684380a7f54108c57fb0282fc3be56a7b5f53d"
+  },
+  "leather-normal": {
+    "width": 512,
+    "height": 512,
+    "sha256": "883b49288f57bbad3498f2215e037fde522d34c55eadc75fd3fe6d50523d4ea4"
+  },
+  "turntable-label-print": {
+    "width": 2048,
+    "height": 512,
+    "sha256": "d1a333eb218245b26a7bf702c9cce4bb91401b586562da0e7fdd553168d3c7a7"
+  },
+  "turntable-record-normal": {
+    "width": 4,
+    "height": 1024,
+    "sha256": "b45c39806bf4fc1d8a14cb88a62864493832cda5be709aa44a6e01b2849a57dc"
+  },
+  "turntable-record-orm": {
+    "width": 4,
+    "height": 1024,
+    "sha256": "3424be0e61489994eedc0b31fed049595446cac48de9ecf1da8188d61c1e65ee"
+  },
+  "wood-color": {
+    "width": 1024,
+    "height": 1024,
+    "sha256": "c73aaa38901fb3396d4d1dd3026622d2f08f5e5becc64aab403166ce1fd1b521"
+  },
+  "wood-orm": {
+    "width": 512,
+    "height": 512,
+    "sha256": "d59f4475bc34cb2f2b62fdf31b8538dffab2d23d2cdde36f1e32396676e0d8a9"
+  }
+}
