@@ -37,12 +37,11 @@ import "server-only";
  * The staff checks follow the same two paths, with their own render read (a "seconds" snapshot that
  * carries the staff access; ./access.ts says why).
  */
-import { notFound, redirect } from "next/navigation";
+import { redirect } from "next/navigation";
 
 import { routes } from "@/config/routes";
 import type { SessionUser } from "@/types/account";
 
-import { requireStaff } from "./access";
 import { isRenderPass } from "./render-pass";
 import { readSessionUserForRender, readSessionUserForRequest } from "./session";
 
@@ -74,18 +73,4 @@ export async function requireUser(nextPath?: string): Promise<SessionUser> {
   const user = await getCurrentUser();
   if (!user) redirect(routes.signIn(nextPath ?? routes.account()));
   return user;
-}
-
-/**
- * The 0.3 admin check, narrowed to Owners while the admin moves to permissions area by area: a call
- * site not yet moved keeps at most its old audience and fails closed for every other staff role.
- * Signed out: sign in. Customer, or staff below Owner: not found. Password change due: the settings.
- *
- * @deprecated 0.4.0 migration aid: Owner only. Use `requireStaff`, `requirePermission` or `authorize`;
- * the last gating commit removes it.
- */
-export async function requireAdmin(): Promise<SessionUser> {
-  const staff = await requireStaff();
-  if (!staff.access.isOwner) notFound();
-  return staff.user;
 }

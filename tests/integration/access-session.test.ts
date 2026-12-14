@@ -12,7 +12,6 @@ import {
   getCurrentStaff,
   getCurrentUser,
   isCurrentUserStaff,
-  requireAdmin,
   requirePermission,
   requireStaff,
 } from "@/lib/auth";
@@ -257,14 +256,6 @@ describe.skipIf(!hasSeededDatabase)("staff access with the session", () => {
         expect(await asAccount(account, () => authorizeRequest("newsletter.export"))).toBeNull();
       }
       expect((await asAccount(owner, () => authorizeRequest("newsletter.export")))?.user.id).toBe(owner.id);
-    });
-
-    // The 0.3 check, narrowed while the admin moves to permissions: a call site not yet moved stays Owner-only.
-    it("keep the interim requireAdmin for Owners", async () => {
-      expect((await asAccount(owner, requireAdmin)).id).toBe(owner.id);
-      await expectNotFoundDigest(asAccount(admin, requireAdmin));
-      await expectNotFoundDigest(asAccount(customer, requireAdmin));
-      await expect(asAccount(null, requireAdmin)).rejects.toMatchObject(SIGN_IN_TO_ADMIN);
     });
   });
 });
