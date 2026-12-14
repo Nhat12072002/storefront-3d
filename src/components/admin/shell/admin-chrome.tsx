@@ -10,13 +10,18 @@ import { IconButton } from "@/components/ui/icon-button";
 
 import { AdminBrand, AdminShellFoot, type AdminIdentity } from "./admin-brand";
 import { AdminNavList, type AdminNavBadges } from "./admin-nav";
-import { findAdminSection } from "./admin-sections";
+import { findAdminSection, type AdminSectionKey } from "./admin-sections";
 
 /** Name of the navigation landmark. The column and the drawer never show at once, so one name serves both. */
 const NAV_LABEL = "Admin";
 
+/**
+ * What the shell hands the browser: who is signed in, the section keys the role opens and the counts
+ * it may see. Never the role's permissions: those stay on the server.
+ */
 export interface AdminChromeProps {
   identity: AdminIdentity;
+  sections: readonly AdminSectionKey[];
   badges: AdminNavBadges;
 }
 
@@ -27,7 +32,7 @@ export interface AdminChromeProps {
  * left for the store (its layout stays mounted in a hidden Activity) is closed on hide, so it
  * never keeps the store inert.
  */
-function AdminTopBar({ identity, badges }: AdminChromeProps) {
+function AdminTopBar({ identity, sections, badges }: AdminChromeProps) {
   const pathname = usePathname();
   const hostRef = useRef<HTMLElement>(null);
   const [openOnPath, setOpenOnPath] = useState<string | null>(null);
@@ -73,7 +78,7 @@ function AdminTopBar({ identity, badges }: AdminChromeProps) {
         footer={<AdminShellFoot identity={identity} onNavigate={close} />}
       >
         <nav aria-label={NAV_LABEL} className="-mx-6 -my-6 py-3">
-          <AdminNavList pathname={pathname} badges={badges} onNavigate={close} />
+          <AdminNavList pathname={pathname} sections={sections} badges={badges} onNavigate={close} />
         </nav>
       </Drawer>
     </header>
@@ -84,7 +89,7 @@ function AdminTopBar({ identity, badges }: AdminChromeProps) {
  * From lg: the navigation column on the surface ground, ruled off from the page on its right. The
  * wordmark sits in a 68 px band whose rule lines up with the sheet rule at the top of every page.
  */
-function AdminSidebar({ identity, badges }: AdminChromeProps) {
+function AdminSidebar({ identity, sections, badges }: AdminChromeProps) {
   const pathname = usePathname();
   return (
     <header className="sticky top-0 hidden h-dvh flex-col border-r border-line ground-surface lg:flex">
@@ -92,7 +97,7 @@ function AdminSidebar({ identity, badges }: AdminChromeProps) {
         <AdminBrand />
       </div>
       <nav aria-label={NAV_LABEL} data-lenis-prevent="" className="min-h-0 flex-1 overflow-y-auto py-4">
-        <AdminNavList pathname={pathname} badges={badges} />
+        <AdminNavList pathname={pathname} sections={sections} badges={badges} />
       </nav>
       <AdminShellFoot identity={identity} className="shrink-0 border-t border-line px-5 pt-5 pb-3" />
     </header>

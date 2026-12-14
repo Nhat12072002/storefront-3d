@@ -1,5 +1,4 @@
 import { formatCount, StatGrid, StatGridSkeleton, StatTile } from "@/components/admin/kit";
-import { requireAdmin } from "@/lib/auth";
 import { formatMoney } from "@/lib/money";
 import { getDashboardSales } from "@/server/admin";
 
@@ -13,10 +12,10 @@ export interface SalesFiguresProps {
 
 /**
  * The period's four key figures, each with its change against the previous period of the same
- * length. Reads the session, the URL and the orders, so it streams in under its own <Suspense>.
+ * length. Needs reports.view: the overview renders it only for roles that hold it, and the read
+ * checks again. Reads the session, the URL and the orders, so it streams in under its own <Suspense>.
  */
 export async function SalesFigures({ searchParams }: SalesFiguresProps) {
-  await requireAdmin();
   const period = parseDashboardPeriod(await searchParams);
   const { current, previous } = await getDashboardSales(period);
   const label = comparisonLabel(period);

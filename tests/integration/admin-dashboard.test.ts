@@ -6,9 +6,32 @@ vi.mock("next/cache", async (importOriginal) => ({
 }));
 vi.mock("next/headers", () => import("./support/request-context"));
 
+import { isValidElement, type ReactElement } from "react";
+
+import { YourAccessPanel } from "@/components/admin/access/your-access-panel";
+import {
+  BestSellers,
+  DailyRevenue,
+  DashboardBody,
+  DashboardSection,
+  RecentOrders,
+  WorkWaiting,
+  type DashboardPanelKey,
+} from "@/components/admin/dashboard";
 import { periodDelta } from "@/components/admin/dashboard/format";
 import { dashboardHref, parseDashboardPeriod } from "@/components/admin/dashboard/period";
+import { EmptyState } from "@/components/admin/kit";
 import { formatCount } from "@/components/admin/kit/format";
+import {
+  ALL_PERMISSIONS,
+  closePermissions,
+  describeAccess,
+  effectivePermissions,
+  isStrictlyBelow,
+  OWNER_ROLE_ID,
+  PRESET_ROLES,
+  type Permission,
+} from "@/domain/access";
 import { ContactStatus, OrderStatus, ReviewStatus } from "@/generated/prisma/enums";
 import { createSession } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -23,11 +46,26 @@ import {
   type AdminNavCounts,
   type DashboardWorkWaiting,
 } from "@/server/admin";
+import {
+  getAccessContacts,
+  getYourAccess,
+  rankAccessContacts,
+  type AccessContactCandidate,
+} from "@/server/admin/access/contacts";
 
 import { hasSeededDatabase } from "../setup/test-db";
 import { createCommerceFixture, danishAddress, type CommerceFixture, type FixtureProduct } from "./support/commerce-fixtures";
 import { CookieJar, runInRequest } from "./support/request-context";
-import { grantOwner } from "./support/staff";
+import {
+  asAccount,
+  createStaff,
+  destroyStaff,
+  everythingBut,
+  exactly,
+  expectNotFoundDigest,
+  grantOwner,
+  type StaffFixture,
+} from "./support/staff";
 
 /*
  * The dashboard reads the whole store, and the test database is a copy of the seeded one. The sales
@@ -54,6 +92,50 @@ interface OrderSpec {
   placedAt?: Date;
   grandTotal: number;
   items?: ItemSpec[];
+}
+
+/** A reading taken as an Owner, who sees every count: each one is a number. */
+type Counts<T> = { [K in keyof T]: number };
+
+function everyCount<T extends object>(reading: T): Counts<T> {
+  for (const [key, value] of Object.entries(reading)) {
+    if (value === null) throw new Error(`An Owner's reading left out ${key}`);
+  }
+  return reading as Counts<T>;
+}
+
+/** The overview's parts by the component that renders each, as DashboardBody lays them out. */
+const PANEL_COMPONENTS = new Map<unknown, DashboardPanelKey>([
+  [DashboardSection, "sales"],
+  [DailyRevenue, "daily-revenue"],
+  [BestSellers, "best-sellers"],
+  [WorkWaiting, "work-waiting"],
+  [RecentOrders, "recent-orders"],
+  [YourAccessPanel, "your-access"],
+]);
+
+/** Every element of a rendered Server Component's tree, props (fallbacks, actions) included, in order. */
+function elementsOf(tree: unknown): ReactElement<Record<string, unknown>>[] {
+  const found: ReactElement<Record<string, unknown>>[] = [];
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      node.forEach(visit);
+      return;
+    }
+    if (!isValidElement<Record<string, unknown>>(node)) return;
+    found.push(node);
+    Object.values(node.props).forEach(visit);
+  };
+  visit(tree);
+  return found;
+}
+
+/** The panels a body renders, as "key:index", skeletons left out. */
+function panelsOf(tree: unknown): string[] {
+  return elementsOf(tree).flatMap((element) => {
+    const key = PANEL_COMPONENTS.get(element.type);
+    return key ? [`${key}:${String(element.props.index)}`] : [];
+  });
 }
 
 describe("dashboard period and changes", () => {
@@ -86,12 +168,50 @@ describe("dashboard period and changes", () => {
   });
 });
 
+describe("who the Your access panel names", () => {
+  const support = PRESET_ROLES.find((role) => role.id === "role-support")?.permissions ?? [];
+
+  function candidate(userId: string, name: string, roleId: string, keys: readonly Permission[]): AccessContactCandidate {
+    return { userId, name, roleId, isOwner: roleId === OWNER_ROLE_ID, permissions: effectivePermissions(roleId, keys) };
+  }
+
+  const CANDIDATES: AccessContactCandidate[] = [
+    candidate("owner-z", "Zora Lind", OWNER_ROLE_ID, []),
+    candidate("admin-b", "Bo Berg", "role-admin", ALL_PERMISSIONS),
+    candidate("owner-a", "Astrid Lund", OWNER_ROLE_ID, []),
+    // Holds the key and every Support key, and more: strictly above Support.
+    candidate("custom-c", "Cai Holm", "role-c", [...support, "users.assign_role"]),
+    // Holds the key but not Support's keys: not above Support, so the admin would refuse them.
+    candidate("custom-d", "Dag Ek", "role-d", ["users.assign_role"]),
+    // Above Support, without the key.
+    candidate("manager-e", "Eir Dahl", "role-manager", PRESET_ROLES.find((role) => role.id === "role-manager")?.permissions ?? []),
+  ];
+
+  it("names the Owners first, then by name, only those the admin would let change the role, three at most", () => {
+    const viewer = { userId: "viewer", roleId: "role-support", isOwner: false, permissions: closePermissions(support) };
+    expect(rankAccessContacts(viewer, CANDIDATES).map((contact) => contact.name)).toEqual(["Astrid Lund", "Zora Lind", "Bo Berg"]);
+    expect(rankAccessContacts(viewer, CANDIDATES, 10).map((contact) => contact.name)).toEqual([
+      "Astrid Lund",
+      "Zora Lind",
+      "Bo Berg",
+      "Cai Holm",
+    ]);
+  });
+
+  it("names only Owners to an Admin, and only the other Owners to an Owner", () => {
+    const admin = { userId: "viewer", roleId: "role-admin", isOwner: false, permissions: ALL_PERMISSIONS };
+    expect(rankAccessContacts(admin, CANDIDATES).map((contact) => contact.id)).toEqual(["owner-a", "owner-z"]);
+    const owner = { userId: "owner-a", roleId: OWNER_ROLE_ID, isOwner: true, permissions: ALL_PERMISSIONS };
+    expect(rankAccessContacts(owner, CANDIDATES).map((contact) => contact.id)).toEqual(["owner-z"]);
+  });
+});
+
 describe.skipIf(!hasSeededDatabase)("admin dashboard", () => {
   let fixture: CommerceFixture;
   const adminJar = new CookieJar();
   const customerJar = new CookieJar();
-  let waitingBefore: DashboardWorkWaiting;
-  let navBefore: AdminNavCounts;
+  let waitingBefore: Counts<DashboardWorkWaiting>;
+  let navBefore: Counts<AdminNavCounts>;
   const orderNumbers = new Map<string, string>();
   /** Accounts made by this file, beside the fixture's own: removed after the run. */
   const userIds: string[] = [];
@@ -157,13 +277,16 @@ describe.skipIf(!hasSeededDatabase)("admin dashboard", () => {
     await runInRequest(adminJar, () => createSession(adminId));
     await runInRequest(customerJar, () => createSession(customerId));
     // The fixture's catalog is already in; take the readings before the orders, messages and reviews.
-    [waitingBefore, navBefore] = await asAdmin(() => Promise.all([getDashboardWorkWaiting(), getAdminNavCounts()]));
+    const [waiting, nav] = await asAdmin(() => Promise.all([getDashboardWorkWaiting(), getAdminNavCounts()]));
+    waitingBefore = everyCount(waiting);
+    navBefore = everyCount(nav);
   });
 
   afterAll(async () => {
     await db.contactMessage.deleteMany({ where: { id: { in: messageIds } } });
     await fixture.destroy();
     await db.user.deleteMany({ where: { id: { in: userIds } } });
+    await destroyStaff();
   });
 
   describe("access", () => {
@@ -174,7 +297,125 @@ describe.skipIf(!hasSeededDatabase)("admin dashboard", () => {
       await expect(runInRequest(customerJar, () => getAdminNavCounts())).rejects.toThrow(
         "NEXT_HTTP_ERROR_FALLBACK;404",
       );
+      await expect(runInRequest(customerJar, () => getAccessContacts())).rejects.toThrow(
+        "NEXT_HTTP_ERROR_FALLBACK;404",
+      );
       await expect(runInRequest(new CookieJar(), () => getDashboardWorkWaiting())).rejects.toThrow("NEXT_REDIRECT");
+      await expect(runInRequest(new CookieJar(), () => getYourAccess())).rejects.toThrow("NEXT_REDIRECT");
+    });
+
+    const READS: { name: string; needs: Permission; run: () => Promise<unknown> }[] = [
+      { name: "getDashboardSales", needs: "reports.view", run: () => getDashboardSales(7, EMPTY_NOW) },
+      { name: "getDailyRevenue", needs: "reports.view", run: () => getDailyRevenue(7, EMPTY_NOW) },
+      { name: "getBestSellers", needs: "reports.view", run: () => getBestSellers(7, EMPTY_NOW) },
+      { name: "getRecentOrders", needs: "orders.view", run: () => getRecentOrders(1) },
+    ];
+
+    it.each(READS)("$name is not found for staff with everything but $needs, and reads with exactly it", async (read) => {
+      const refused = await createStaff(everythingBut(read.needs));
+      const allowed = await createStaff(exactly(read.needs));
+      await expectNotFoundDigest(asAccount(refused, read.run));
+      await expect(asAccount(allowed, read.run)).resolves.toBeDefined();
+    });
+  });
+
+  describe("what each role is counted", () => {
+    const NO_COUNTS: DashboardWorkWaiting = {
+      ordersToPack: null,
+      ordersBeingPacked: null,
+      newMessages: null,
+      reviewsPending: null,
+      productsLowOnStock: null,
+      productsSoldOut: null,
+    };
+
+    interface Spy {
+      mock: { calls: readonly unknown[] };
+      mockClear: () => unknown;
+      mockRestore: () => void;
+    }
+
+    /** The count reads behind the work waiting and the navigation, spied on so a skipped one shows. */
+    function spyOnCounts(): Record<"orders" | "messages" | "reviews" | "products", Spy[]> {
+      return {
+        orders: [vi.spyOn(db.order, "groupBy"), vi.spyOn(db.order, "count")],
+        messages: [vi.spyOn(db.contactMessage, "count")],
+        reviews: [vi.spyOn(db.review, "count")],
+        products: [vi.spyOn(db, "$queryRaw")],
+      };
+    }
+
+    function calls(spies: readonly Spy[]): number {
+      return spies.reduce((sum, spy) => sum + spy.mock.calls.length, 0);
+    }
+
+    function restore(spies: ReturnType<typeof spyOnCounts>): void {
+      Object.values(spies).flat().forEach((spy) => spy.mockRestore());
+    }
+
+    it("counts nothing, and reads nothing, for a role without a list to count", async () => {
+      const bare = await createStaff(["categories.view", "coupons.view", "customers.view"]);
+      const spies = spyOnCounts();
+      try {
+        expect(await asAccount(bare, () => getDashboardWorkWaiting())).toEqual(NO_COUNTS);
+        expect(await asAccount(bare, () => getAdminNavCounts())).toEqual({
+          ordersToFulfil: null,
+          newMessages: null,
+          reviewsPending: null,
+        });
+        for (const area of Object.values(spies)) expect(calls(area)).toBe(0);
+      } finally {
+        restore(spies);
+      }
+    });
+
+    it("reads only the counts of the lists a preset opens", async () => {
+      const catalog = await createStaff("role-catalog");
+      const support = await createStaff("role-support");
+      const spies = spyOnCounts();
+      try {
+        const products = await asAccount(catalog, () => getDashboardWorkWaiting());
+        expect(products).toEqual({
+          ...NO_COUNTS,
+          productsLowOnStock: waitingBefore.productsLowOnStock,
+          productsSoldOut: waitingBefore.productsSoldOut,
+        });
+        expect(await asAccount(catalog, () => getAdminNavCounts())).toEqual({
+          ordersToFulfil: null,
+          newMessages: null,
+          reviewsPending: null,
+        });
+        expect([calls(spies.orders), calls(spies.messages), calls(spies.reviews)]).toEqual([0, 0, 0]);
+        expect(calls(spies.products)).toBeGreaterThan(0);
+
+        spies.products.forEach((spy) => spy.mockClear());
+        const answers = await asAccount(support, () => getDashboardWorkWaiting());
+        expect(answers).toEqual({
+          ordersToPack: waitingBefore.ordersToPack,
+          ordersBeingPacked: waitingBefore.ordersBeingPacked,
+          newMessages: waitingBefore.newMessages,
+          reviewsPending: waitingBefore.reviewsPending,
+          productsLowOnStock: null,
+          productsSoldOut: null,
+        });
+        expect(calls(spies.products)).toBe(0);
+        expect(await asAccount(support, () => getAdminNavCounts())).toEqual(navBefore);
+      } finally {
+        restore(spies);
+      }
+    });
+
+    it("gives each navigation count its own key", async () => {
+      const cases: [Permission, keyof AdminNavCounts][] = [
+        ["orders.view", "ordersToFulfil"],
+        ["messages.view", "newMessages"],
+        ["reviews.view", "reviewsPending"],
+      ];
+      for (const [key, count] of cases) {
+        const staff = await createStaff([key]);
+        const reading = await asAccount(staff, () => getAdminNavCounts());
+        expect(reading).toEqual({ ordersToFulfil: null, newMessages: null, reviewsPending: null, [count]: navBefore[count] });
+      }
     });
   });
 
@@ -276,6 +517,9 @@ describe.skipIf(!hasSeededDatabase)("admin dashboard", () => {
       await createUser("new-this-week", at("2031-03-10T09:00:00.000Z"));
       await createUser("new-this-morning", at("2031-03-15T10:00:00.000Z"));
       await grantOwner(await createUser("new-staff", at("2031-03-11T09:00:00.000Z")));
+      // Staff below Owner keep CUSTOMER in the legacy role column: only the membership tells them apart.
+      const support = await createStaff("role-support");
+      await db.user.update({ where: { id: support.id }, data: { createdAt: at("2031-03-13T09:00:00.000Z") } });
       await createUser("new-last-week", at("2031-03-05T09:00:00.000Z"));
 
       const messages = await db.contactMessage.createManyAndReturn({
@@ -303,7 +547,7 @@ describe.skipIf(!hasSeededDatabase)("admin dashboard", () => {
       });
     });
 
-    it("counts paid sales from the first moment of the period up to now, and sets them against the previous period", async () => {
+    it("counts paid sales from the first moment of the period up to now, and only customers as new customers", async () => {
       const sales = await asAdmin(() => getDashboardSales(7, NOW));
       expect(sales.current).toEqual({ revenue: 60_000, orders: 3, averageOrderValue: 20_000, newCustomers: 2 });
       expect(sales.previous).toEqual({ revenue: 20_000, orders: 2, averageOrderValue: 10_000, newCustomers: 1 });
@@ -374,20 +618,129 @@ describe.skipIf(!hasSeededDatabase)("admin dashboard", () => {
     });
   });
 
+  describe("the overview's panels", () => {
+    const body = (account: { id: string }) =>
+      asAccount(account, () => DashboardBody({ searchParams: Promise.resolve({}) }));
+
+    it.each([
+      [OWNER_ROLE_ID, ["sales:1", "daily-revenue:2", "best-sellers:3", "work-waiting:4", "recent-orders:5", "your-access:6"]],
+      ["role-viewer", ["sales:1", "daily-revenue:2", "best-sellers:3", "work-waiting:4", "recent-orders:5", "your-access:6"]],
+      ["role-catalog", ["work-waiting:1", "your-access:2"]],
+      ["role-warehouse", ["work-waiting:1", "recent-orders:2", "your-access:3"]],
+      ["role-support", ["work-waiting:1", "recent-orders:2", "your-access:3"]],
+    ])("renders what %s may see, numbered without gaps", async (roleId, panels) => {
+      const tree = await body(await createStaff(roleId));
+      expect(panelsOf(tree)).toEqual(panels);
+      expect(elementsOf(tree).some((element) => element.type === EmptyState)).toBe(false);
+    });
+
+    it("says so when the role opens no figure, and still shows its access", async () => {
+      const tree = await body(await createStaff(["categories.view", "users.view"]));
+      expect(panelsOf(tree)).toEqual(["your-access:1"]);
+      const empty = elementsOf(tree).find((element) => element.type === EmptyState);
+      expect(empty?.props).toMatchObject({
+        title: "Your role opens no figures here.",
+        description: "Use the navigation to reach your areas.",
+      });
+    });
+
+    it("links the best sellers into Products only for a role that may open it", async () => {
+      const bestSellers = (tree: unknown) => elementsOf(tree).find((element) => element.type === BestSellers);
+      expect(bestSellers(await body(await createStaff("role-viewer")))?.props.canOpenProducts).toBe(true);
+      expect(bestSellers(await body(await createStaff(["reports.view"])))?.props.canOpenProducts).toBe(false);
+    });
+
+    it("is not found for a customer and sends a visitor to sign in", async () => {
+      await expect(runInRequest(customerJar, () => DashboardBody({ searchParams: Promise.resolve({}) }))).rejects.toThrow(
+        "NEXT_HTTP_ERROR_FALLBACK;404",
+      );
+      await expect(asAccount(null, () => DashboardBody({ searchParams: Promise.resolve({}) }))).rejects.toThrow(
+        "NEXT_REDIRECT",
+      );
+    });
+  });
+
+  describe("your access", () => {
+    let viewer: StaffFixture;
+    let owner: StaffFixture;
+    let admin: StaffFixture;
+    /** Who must never be named: disabled, without the key, peers, below the viewer. */
+    const neverNamed: string[] = [];
+
+    /** Whether the account behind a contact may change a Support member's role, from its row. */
+    async function roleOf(userId: string): Promise<{ isOwner: boolean; permissions: Permission[] }> {
+      const member = await db.staffMember.findUniqueOrThrow({
+        where: { userId },
+        select: { roleId: true, staffRole: { select: { permissions: true } }, user: { select: { disabledAt: true } } },
+      });
+      expect(member.user.disabledAt).toBeNull();
+      return { isOwner: member.roleId === OWNER_ROLE_ID, permissions: effectivePermissions(member.roleId, member.staffRole.permissions) };
+    }
+
+    beforeAll(async () => {
+      viewer = await createStaff("role-support");
+      owner = await createStaff(OWNER_ROLE_ID);
+      admin = await createStaff("role-admin");
+      const disabledOwner = await createStaff(OWNER_ROLE_ID, { disabled: true });
+      const manager = await createStaff("role-manager");
+      const peer = await createStaff("role-support");
+      const below = await createStaff(["users.assign_role", "users.view"]);
+      neverNamed.push(viewer.id, disabledOwner.id, manager.id, peer.id, below.id);
+    });
+
+    /** Active Owners other than `exceptId`: the panel fills its places with them first. */
+    async function activeOwners(exceptId: string): Promise<number> {
+      return db.staffMember.count({ where: { roleId: OWNER_ROLE_ID, userId: { not: exceptId }, user: { disabledAt: null } } });
+    }
+
+    it("describes the role and names who can change it, Owners first", async () => {
+      const mine = await asAccount(viewer, () => getYourAccess());
+      const support = PRESET_ROLES.find((role) => role.id === "role-support");
+      expect(mine).toMatchObject({
+        roleName: "Support",
+        description: "Answers customers.",
+        access: describeAccess(support?.permissions ?? []),
+      });
+      expect(mine.contacts).toEqual(await asAccount(viewer, () => getAccessContacts()));
+
+      const contacts = mine.contacts;
+      expect(contacts.length).toBeGreaterThan(0);
+      expect(contacts.length).toBeLessThanOrEqual(3);
+      for (const id of neverNamed) expect(contacts.map((contact) => contact.id)).not.toContain(id);
+      const roles = await Promise.all(contacts.map((contact) => roleOf(contact.id)));
+      for (const role of roles) {
+        expect(role.permissions).toContain("users.assign_role");
+        expect(role.isOwner || isStrictlyBelow(support?.permissions ?? [], role.permissions)).toBe(true);
+      }
+      const owners = Math.min(3, await activeOwners(viewer.id));
+      expect(roles.map((role) => role.isOwner)).toEqual(contacts.map((_, position) => position < owners));
+    });
+
+    it("names only Owners to an Admin, and never the Owner themselves", async () => {
+      for (const account of [admin, owner]) {
+        const contacts = await asAccount(account, () => getAccessContacts());
+        expect(contacts.map((contact) => contact.id)).not.toContain(account.id);
+        expect(contacts).toHaveLength(Math.min(3, await activeOwners(account.id)));
+        for (const contact of contacts) expect((await roleOf(contact.id)).isOwner).toBe(true);
+        for (const id of neverNamed) expect(contacts.map((contact) => contact.id)).not.toContain(id);
+      }
+    });
+  });
+
   describe("stock levels", () => {
     it("counts a published product as low while it still sells, and sold out once nothing is left", async () => {
       const { plenty } = fixture.products;
       const [first, second] = plenty.variantIds;
       try {
         await db.inventory.update({ where: { variantId: first }, data: { quantity: 3 } });
-        const low = await asAdmin(() => getDashboardWorkWaiting());
+        const low = everyCount(await asAdmin(() => getDashboardWorkWaiting()));
         expect(low.productsLowOnStock - waitingBefore.productsLowOnStock).toBe(1);
         expect(low.productsSoldOut).toBe(waitingBefore.productsSoldOut);
 
         // Units held for carts do not count as stock.
         await db.inventory.update({ where: { variantId: first }, data: { quantity: 2, reserved: 2 } });
         await db.inventory.update({ where: { variantId: second }, data: { quantity: 0 } });
-        const out = await asAdmin(() => getDashboardWorkWaiting());
+        const out = everyCount(await asAdmin(() => getDashboardWorkWaiting()));
         expect(out.productsLowOnStock).toBe(waitingBefore.productsLowOnStock);
         expect(out.productsSoldOut - waitingBefore.productsSoldOut).toBe(1);
       } finally {
