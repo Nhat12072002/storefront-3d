@@ -5,6 +5,8 @@ import { expect, openPage, openProduct, pickSwatch, PRODUCTS, test, type Product
 const { sottoOne } = PRODUCTS;
 /** A turntable: its front still stands at azimuth -28° (332°), 21° up; its side still at 90°, 9° up. */
 const okuriTt1: ProductRef = { slug: "okuri-tt1", name: "Okuri TT-1" };
+/** Over-ear headphones whose cups come apart: the driver inside is only seen with them open. */
+const calderDrift: ProductRef = { slug: "calder-drift", name: "Calder Drift" };
 
 /** The live view may download three.js and compile shaders first. */
 const LIVE_VIEW_TIMEOUT_MS = 45_000;
@@ -212,6 +214,36 @@ test.describe("3d", () => {
     await page.waitForTimeout(1_000);
     await expect(readout(gallery)).toHaveText(stopped ?? "");
     await expect(announcement).toHaveText(/^Turned to /);
+  });
+
+  test("the parts turn the live view to face each part, opening the cups for one inside", async ({ page }) => {
+    test.setTimeout(120_000);
+    await openProduct(page, calderDrift);
+    test.skip(!(await hasHardwareWebGL(page)), "Live 3D needs hardware WebGL");
+    const gallery = await openLiveView(page, calderDrift);
+    const parts = gallery.getByRole("group", { name: "Parts" });
+    const exploded = gallery.getByRole("button", { name: "Exploded view" });
+    const driver = parts.getByRole("button", { name: "3 Driver, 35 mm dynamic" });
+    const headband = parts.getByRole("button", { name: "7 Headband" });
+
+    await expect(parts.getByRole("button")).toHaveCount(7);
+    await expect(parts.getByRole("button", { pressed: true })).toHaveCount(0);
+    await expect(exploded).toHaveAttribute("aria-pressed", "false");
+
+    // The driver sits inside the cup: the cups open first, then the view turns to face it.
+    await driver.click();
+    await expect(driver).toHaveAttribute("aria-pressed", "true");
+    await expect(exploded).toHaveAttribute("aria-pressed", "true");
+    await expect(readout(gallery)).toHaveText(/^AZ 054° /);
+    await expect(parts).toContainText("35 mm dynamic");
+
+    // Another part takes the mark over; pressed again, it lets go.
+    await headband.click();
+    await expect(readout(gallery)).toHaveText(/^AZ 012° /);
+    await expect(headband).toHaveAttribute("aria-pressed", "true");
+    await expect(driver).toHaveAttribute("aria-pressed", "false");
+    await headband.click();
+    await expect(parts.getByRole("button", { pressed: true })).toHaveCount(0);
   });
 
   test("@mobile a swipe on the still scrolls the page and does not open the 3D view", async ({ page }) => {
