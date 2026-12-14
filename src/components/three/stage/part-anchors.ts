@@ -22,12 +22,13 @@ export type AnchorOffset = readonly [number, number, number];
 /**
  * Offsets for the parts whose box centre is not on the part: rings and arches would put their
  * dot in the empty middle. In the cup's frame (over-ear/cup-frame.ts) local y is up and, on the
- * right cup, local −x points to the front, so [−0.7, 0.7, 0] lies on a round yoke ring at its
- * upper front, and [−0.56, 0.56, 0] on the middle of a round cushion.
+ * right cup, local −x points to the front, so [−0.56, 0.56, 0] lies on the middle of a round
+ * cushion at its upper front, and [−0.7, −0.7, 0] on a round yoke ring at its lower front (apart
+ * from the cushion's dot).
  */
 export const PART_ANCHOR_OFFSETS: Readonly<Record<string, AnchorOffset>> = {
   "cushion-right": [-0.56, 0.56, 0],
-  "yoke-right": [-0.7, 0.7, 0],
+  "yoke-right": [-0.7, -0.7, 0],
   headband: [0, 1, 0],
 };
 
@@ -96,7 +97,7 @@ export function anchorParts(
 }
 
 /** The anchor's world position now (its part may have moved since it was taken). */
-export function anchorWorldPosition(anchor: PartAnchor, out: Vector3): Vector3 {
+export function anchorWorldPosition(anchor: Pick<PartAnchor, "object" | "local">, out: Vector3): Vector3 {
   anchor.object.updateWorldMatrix(true, false);
   return anchor.object.localToWorld(out.copy(anchor.local));
 }
