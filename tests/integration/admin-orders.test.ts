@@ -48,7 +48,7 @@ vi.mock("@/lib/email", async (importOriginal) => ({
 import { addOrderNoteAction, changeOrderAction, shipOrderAction } from "@/actions/admin/orders";
 import { orderSteps, type ConfirmOrderStep } from "@/components/admin/orders/order-steps";
 import type { OrderState } from "@/domain/orders";
-import { FulfillmentStatus, OrderStatus, PaymentStatus, Role } from "@/generated/prisma/enums";
+import { FulfillmentStatus, OrderStatus, PaymentStatus } from "@/generated/prisma/enums";
 import { createSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import {
@@ -70,6 +70,7 @@ import { hasSeededDatabase } from "../setup/test-db";
 import { cacheCalls, resetCacheCalls } from "../stubs/next-cache";
 import { checkoutInput, createCommerceFixture, danishAddress, type CommerceFixture } from "./support/commerce-fixtures";
 import { CookieJar, runInRequest } from "./support/request-context";
+import { grantOwner } from "./support/staff";
 
 /**
  * The admin's orders: the list (search, filters, sorts and pages in the database), the order sheet,
@@ -220,7 +221,7 @@ describe.skipIf(!hasSeededDatabase)("admin orders", () => {
     vi.stubEnv("STRIPE_SECRET_KEY", "");
     fixture = await createCommerceFixture();
     admin = await fixture.createCustomer("orders-admin");
-    await db.user.update({ where: { id: admin.id }, data: { role: Role.ADMIN } });
+    await grantOwner(admin.id);
     const customer = await fixture.createCustomer("orders-customer");
     await runInRequest(adminJar, () => createSession(admin.id));
     await runInRequest(customerJar, () => createSession(customer.id));

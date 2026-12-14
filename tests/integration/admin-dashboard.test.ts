@@ -9,7 +9,7 @@ vi.mock("next/headers", () => import("./support/request-context"));
 import { periodDelta } from "@/components/admin/dashboard/format";
 import { dashboardHref, parseDashboardPeriod } from "@/components/admin/dashboard/period";
 import { formatCount } from "@/components/admin/kit/format";
-import { ContactStatus, OrderStatus, ReviewStatus, Role } from "@/generated/prisma/enums";
+import { ContactStatus, OrderStatus, ReviewStatus } from "@/generated/prisma/enums";
 import { createSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import {
@@ -27,6 +27,7 @@ import {
 import { hasSeededDatabase } from "../setup/test-db";
 import { createCommerceFixture, danishAddress, type CommerceFixture, type FixtureProduct } from "./support/commerce-fixtures";
 import { CookieJar, runInRequest } from "./support/request-context";
+import { grantOwner } from "./support/staff";
 
 /*
  * The dashboard reads the whole store, and the test database is a copy of the seeded one. The sales
@@ -98,14 +99,13 @@ describe.skipIf(!hasSeededDatabase)("admin dashboard", () => {
 
   const asAdmin = <T>(work: () => Promise<T>): Promise<T> => runInRequest(adminJar, work);
 
-  async function createUser(label: string, role: Role, createdAt?: Date): Promise<string> {
+  async function createUser(label: string, createdAt?: Date): Promise<string> {
     const user = await db.user.create({
       data: {
         email: fixture.email(label),
         passwordHash: "not-a-real-hash",
         firstName: "Test",
         lastName: label,
-        role,
         ...(createdAt ? { createdAt } : {}),
       },
       select: { id: true },
@@ -151,8 +151,9 @@ describe.skipIf(!hasSeededDatabase)("admin dashboard", () => {
 
   beforeAll(async () => {
     fixture = await createCommerceFixture();
-    const adminId = await createUser("dashboard-admin", Role.ADMIN);
-    const customerId = await createUser("dashboard-customer", Role.CUSTOMER);
+    const adminId = await createUser("dashboard-admin");
+    await grantOwner(adminId);
+    const customerId = await createUser("dashboard-customer");
     await runInRequest(adminJar, () => createSession(adminId));
     await runInRequest(customerJar, () => createSession(customerId));
     // The fixture's catalog is already in; take the readings before the orders, messages and reviews.
@@ -272,10 +273,10 @@ describe.skipIf(!hasSeededDatabase)("admin dashboard", () => {
       ];
       for (const order of orders) await createOrder(order);
 
-      await createUser("new-this-week", Role.CUSTOMER, at("2031-03-10T09:00:00.000Z"));
-      await createUser("new-this-morning", Role.CUSTOMER, at("2031-03-15T10:00:00.000Z"));
-      await createUser("new-staff", Role.ADMIN, at("2031-03-11T09:00:00.000Z"));
-      await createUser("new-last-week", Role.CUSTOMER, at("2031-03-05T09:00:00.000Z"));
+      await createUser("new-this-week", at("2031-03-10T09:00:00.000Z"));
+      await createUser("new-this-morning", at("2031-03-15T10:00:00.000Z"));
+      await grantOwner(await createUser("new-staff", at("2031-03-11T09:00:00.000Z")));
+      await createUser("new-last-week", at("2031-03-05T09:00:00.000Z"));
 
       const messages = await db.contactMessage.createManyAndReturn({
         data: [ContactStatus.NEW, ContactStatus.NEW, ContactStatus.READ].map((status, index) => ({

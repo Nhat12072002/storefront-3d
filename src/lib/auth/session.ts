@@ -5,8 +5,10 @@ import { cookies, headers } from "next/headers";
 
 import { COOKIE_MAX_AGE, COOKIE_NAMES, baseCookieOptions } from "@/lib/cookies";
 import { db } from "@/lib/db";
+import type { StaffAccess } from "@/types/access";
 import type { SessionUser } from "@/types/account";
 
+import { SESSION_USER_SELECT, STAFF_ACCESS_SELECT, isSessionUsable, toSessionUser, toStaffAccess } from "./session-user";
 import { generateToken, hashToken, isWellFormedToken } from "./tokens";
 
 /**
@@ -14,16 +16,21 @@ import { generateToken, hashToken, isWellFormedToken } from "./tokens";
  *
  * The cookie holds 32 random bytes (base64url); the Session row holds only their SHA-256 hash, so a copy of
  * the database cannot be replayed as cookies. A session lives 30 days and slides forward while it is used.
+ * Nothing about the account's role or access is ever put in the cookie: every read below looks the
+ * account up, so revoking access is a database write that the next read sees.
+ *
+ * One select and one validity rule (./session-user.ts) serve every read, the proxy's included: a session
+ * counts while it is unexpired and its account is not disabled.
  *
  * Sliding renewal. Next.js only lets Server Actions and Route Handlers write cookies, so that is the only
  * place where a session can be extended: extending the row during a render would not help, because the
- * browser would still drop the cookie on its original date. `readSessionUserForRequest` therefore renews
- * the row and re-issues the cookie together, at most once per day per session, whenever an action or a
- * handler checks the session (every one of them does). Rendering never writes. A visitor who only reads
- * pages for 30 days without triggering a single action is asked to sign in again.
+ * browser would still drop the cookie on its original date. The request reads therefore renew the row and
+ * re-issue the cookie together, at most once per day per session, whenever an action or a handler checks
+ * the session (every one of them does). Rendering never writes. A visitor who only reads pages for 30 days
+ * without triggering a single action is asked to sign in again.
  *
- * Expired rows are deleted opportunistically: every sign-in prunes all of them, and an action or handler
- * that meets one deletes it together with its cookie.
+ * Dead rows are deleted opportunistically: every sign-in prunes the expired ones, and an action or handler
+ * that meets an expired or disabled one deletes it together with its cookie.
  */
 
 type CookieStore = Awaited<ReturnType<typeof cookies>>;
@@ -40,22 +47,54 @@ const SESSION_RENEWAL_INTERVAL_MS = MILLISECONDS_PER_DAY;
 /** User agents are attacker-controlled and unbounded; only a prefix is kept as a hint about the device. */
 const USER_AGENT_MAX_LENGTH = 255;
 
-const SESSION_USER_SELECT = { id: true, email: true, firstName: true, lastName: true, role: true } as const;
-
 /**
- * Cache tag carried by the render-time session read of one user. Expire it (`updateTag` in a Server Action)
- * after changing that user's name, email, role or sessions so every screen shows the new state at once.
- * The tag holds only the opaque user id: tags are stored in plain text.
+ * Cache tag carried by the render-time session reads of one user. Expire it (`updateTag` in a Server Action)
+ * after changing that user's name, email, role, status or sessions so every screen shows the new state at
+ * once. The tag holds only the opaque user id: tags are stored in plain text.
  */
 export function sessionUserTag(userId: string): string {
   return `session-user:${userId}`;
 }
 
+/**
+ * Cache tag carried by the staff snapshot of every member of one role. Expire it after saving or deleting
+ * the role, so its members' screens drop what it no longer grants. Like `sessionUserTag`, ids only: a role
+ * name or a permission never goes into a tag.
+ */
+export function staffRoleTag(roleId: string): string {
+  return `staff-role:${roleId}`;
+}
+
+/** A signed-in account as the render and the admin see it. */
+export interface RenderSession {
+  user: SessionUser;
+  /** Holds a staff role. Enough for the store's Admin link; the admin itself reads `StaffAccess`. */
+  isStaff: boolean;
+}
+
+/** A signed-in account with its staff access: null for a customer. */
+export interface SessionSnapshot {
+  user: SessionUser;
+  access: StaffAccess | null;
+}
+
 function findSession(token: string) {
   return db.session.findUnique({
     where: { tokenHash: hashToken(token) },
-    select: { id: true, expiresAt: true, lastSeenAt: true, user: { select: SESSION_USER_SELECT } },
+    select: {
+      id: true,
+      expiresAt: true,
+      lastSeenAt: true,
+      user: { select: { ...SESSION_USER_SELECT, ...STAFF_ACCESS_SELECT } },
+    },
   });
+}
+
+type SessionRow = NonNullable<Awaited<ReturnType<typeof findSession>>>;
+type SessionAccount = SessionRow["user"];
+
+function toSnapshot(account: SessionAccount): SessionSnapshot {
+  return { user: toSessionUser(account), access: toStaffAccess(account) };
 }
 
 /** The token in this browser's session cookie, or `null` when there is none or it has the wrong shape. */
@@ -87,16 +126,20 @@ function clearSessionCookie(cookieStore: CookieStore): void {
   cookieStore.set(COOKIE_NAMES.session, "", { ...baseCookieOptions(0), expires: new Date(0) });
 }
 
-/**
- * Session read for Server Components.
+/*
+ * The render reads. Both are `"use cache: private"`: the lookup may read the cookie itself, one result is
+ * shared by every component of a request, and production never stores it on the server between requests.
+ * They must stay free of side effects, because their body does not run on a cache hit.
  *
- * `"use cache: private"` lets the lookup read the cookie itself, shares one result between all components of
- * a request, lets the result join per-session prefetches and never stores it on the server between
- * production requests. The "minutes" profile keeps it in the browser for five minutes, the minimum for the
- * signed-in shell to be prefetched. This function must stay free of side effects: its body does not run on
- * a cache hit.
+ * Each read tags itself with the user before it checks the session, so a read that answers "signed out"
+ * for a disabled account is still expired by the action that changes that account.
  */
-export async function readSessionUserForRender(): Promise<SessionUser | null> {
+
+/**
+ * The store's session read: who is signed in, and whether they hold a staff role. The "minutes" profile
+ * keeps it in the browser for five minutes, the minimum for the signed-in shell to be prefetched.
+ */
+export async function readSessionForRender(): Promise<RenderSession | null> {
   "use cache: private";
   cacheLife("minutes");
 
@@ -104,18 +147,47 @@ export async function readSessionUserForRender(): Promise<SessionUser | null> {
   if (!token) return null;
 
   const session = await findSession(token);
-  if (!session || session.expiresAt.getTime() <= Date.now()) return null;
+  if (!session) return null;
 
   cacheTag(sessionUserTag(session.user.id));
-  return session.user;
+  if (!isSessionUsable(session, Date.now())) return null;
+  return { user: toSessionUser(session.user), isStaff: session.user.staffMembership !== null };
+}
+
+/** The signed-in user for a Server Component render (`getCurrentUser`). */
+export async function readSessionUserForRender(): Promise<SessionUser | null> {
+  return (await readSessionForRender())?.user ?? null;
 }
 
 /**
- * Authoritative session read for Server Actions and Route Handlers: one database lookup per call, never
- * cached, so a revoked or expired session is rejected immediately. It also does the housekeeping that needs
- * a writable cookie: sliding renewal, and removal of a dead session together with its cookie.
+ * The admin's session read: the account with its staff access. The "seconds" profile keeps it out of
+ * prerenders and out of the per-session App Shell, so UI that depends on a permission is never served as
+ * a cached loading state, and a browser reuses it for 30 seconds at most. It also carries the role's tag,
+ * which a role save expires.
  */
-export async function readSessionUserForRequest(): Promise<SessionUser | null> {
+export async function readStaffSnapshotForRender(): Promise<SessionSnapshot | null> {
+  "use cache: private";
+  cacheLife("seconds");
+
+  const token = readSessionToken(await cookies());
+  if (!token) return null;
+
+  const session = await findSession(token);
+  if (!session) return null;
+
+  const roleId = session.user.staffMembership?.staffRole.id;
+  cacheTag(sessionUserTag(session.user.id), ...(roleId ? [staffRoleTag(roleId)] : []));
+  if (!isSessionUsable(session, Date.now())) return null;
+  return toSnapshot(session.user);
+}
+
+/**
+ * The authoritative read behind both request reads, for Server Actions and Route Handlers: one database
+ * lookup per call, never cached, so a revoked, expired or disabled session is rejected immediately. It also
+ * does the housekeeping that needs a writable cookie: sliding renewal, and removal of a dead session
+ * together with its cookie.
+ */
+async function readSessionForRequest(): Promise<SessionAccount | null> {
   const cookieStore = await cookies();
   if (cookieStore.get(COOKIE_NAMES.session) === undefined) return null;
 
@@ -123,7 +195,7 @@ export async function readSessionUserForRequest(): Promise<SessionUser | null> {
   const session = token ? await findSession(token) : null;
   const now = Date.now();
 
-  if (!token || !session || session.expiresAt.getTime() <= now) {
+  if (!token || !session || !isSessionUsable(session, now)) {
     if (session) await db.session.deleteMany({ where: { id: session.id } });
     tryWriteCookie(() => clearSessionCookie(cookieStore));
     return null;
@@ -133,6 +205,18 @@ export async function readSessionUserForRequest(): Promise<SessionUser | null> {
     await renewSession(cookieStore, { sessionId: session.id, token, now });
   }
   return session.user;
+}
+
+/** The signed-in user for a Server Action or Route Handler (`getCurrentUser`). */
+export async function readSessionUserForRequest(): Promise<SessionUser | null> {
+  const account = await readSessionForRequest();
+  return account ? toSessionUser(account) : null;
+}
+
+/** The signed-in account with its staff access, for the access checks of actions and handlers. */
+export async function readStaffSnapshotForRequest(): Promise<SessionSnapshot | null> {
+  const account = await readSessionForRequest();
+  return account ? toSnapshot(account) : null;
 }
 
 interface SessionRenewal {

@@ -15,7 +15,7 @@ import { POST as uploadPictureRoute } from "@/app/api/admin/products/[productId]
 import { GET as mediaRoute } from "@/app/media/products/[productId]/[file]/route";
 import { moneyInputValue } from "@/components/admin/catalog/labels";
 import type { Prisma } from "@/generated/prisma/client";
-import { ProductStatus, Role } from "@/generated/prisma/enums";
+import { ProductStatus } from "@/generated/prisma/enums";
 import { createSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { PICTURE_MAX_BYTES } from "@/lib/product-pictures";
@@ -29,6 +29,7 @@ import { cacheCalls, resetCacheCalls } from "../stubs/next-cache";
 import { jpeg, publicFile, RENDERED, webpExtended } from "../support/picture-files";
 import { createCommerceFixture, type CommerceFixture } from "./support/commerce-fixtures";
 import { CookieJar, runInRequest } from "./support/request-context";
+import { grantOwner } from "./support/staff";
 
 /**
  * Pictures rendered in the admin: the upload route, saving a set, the media route that serves it and
@@ -185,7 +186,7 @@ describe.skipIf(!hasSeededDatabase)("admin pictures", () => {
       data: { model3d: { kind: "procedural", family: "over-ear", params: {}, colorways: { graphite: COLORWAY, sand: COLORWAY } } },
     });
     const admin = await fixture.createCustomer("pictures-admin");
-    await db.user.update({ where: { id: admin.id }, data: { role: Role.ADMIN } });
+    await grantOwner(admin.id);
     const customer = await fixture.createCustomer("pictures-customer");
     await runInRequest(adminJar, () => createSession(admin.id));
     await runInRequest(customerJar, () => createSession(customer.id));

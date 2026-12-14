@@ -15,7 +15,7 @@ import {
   setReviewStatusAction,
 } from "@/actions/admin/engagement";
 import { GET as exportSubscribers } from "@/app/(admin)/admin/newsletter/export/route";
-import { ContactStatus, OrderStatus, ProductStatus, ReviewStatus, Role } from "@/generated/prisma/enums";
+import { ContactStatus, OrderStatus, ProductStatus, ReviewStatus } from "@/generated/prisma/enums";
 import { createSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import {
@@ -43,6 +43,7 @@ import { hasSeededDatabase } from "../setup/test-db";
 import { cacheCalls, resetCacheCalls } from "../stubs/next-cache";
 import { createCommerceFixture, type CommerceFixture } from "./support/commerce-fixtures";
 import { CookieJar, runInRequest } from "./support/request-context";
+import { grantOwner } from "./support/staff";
 
 /**
  * The admin's engagement area: review moderation, the contact inbox and the newsletter list. Every
@@ -90,7 +91,7 @@ describe.skipIf(!hasSeededDatabase)("admin engagement", () => {
   beforeAll(async () => {
     fixture = await createCommerceFixture();
     const admin = await fixture.createCustomer("engagement-admin");
-    await db.user.update({ where: { id: admin.id }, data: { role: Role.ADMIN } });
+    await grantOwner(admin.id);
     const customer = await fixture.createCustomer("engagement-customer");
     await runInRequest(adminJar, () => createSession(admin.id));
     await runInRequest(customerJar, () => createSession(customer.id));

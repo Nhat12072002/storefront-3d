@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { decideAdminRequest } from "@/components/admin/shell/admin-sections";
 import { PUBLIC_ACCOUNT_PATHS, routes } from "@/config/routes";
-import { Role } from "@/generated/prisma/enums";
 import { readProxySession } from "@/lib/auth/proxy-session";
 import { COOKIE_NAMES } from "@/lib/cookies";
 
@@ -10,19 +10,23 @@ import { COOKIE_NAMES } from "@/lib/cookies";
  * that hold a signed-in customer's data.
  *
  * - A visitor without a session cookie is sent to sign in (and back afterwards).
- * - On admin pages the session behind the cookie is looked up once: a dead session is sent to sign in,
- *   and a signed-in customer gets the store's not-found page with a real 404 status. The pages cannot
- *   do that themselves: their session check streams inside `<Suspense>`, after the shell has already
- *   gone out with a 200 (see "Status codes" in node_modules/next/dist/docs/app/api-reference/
- *   file-conventions/loading.md, which recommends this check in Proxy).
+ * - On admin pages the session behind the cookie is looked up once, with the account's staff access: a
+ *   dead session or a disabled account is sent to sign in; a customer, or staff whose role does not open
+ *   the path, gets the store's not-found page with a real 404 status, so a lower role cannot map what
+ *   exists; staff whose password was set by someone else are sent to choose a new one first. The path
+ *   rules are the navigation's (admin-sections.ts), and a path outside every rule is for Owners only.
+ *   The pages cannot do that themselves: their session check streams inside `<Suspense>`, after the
+ *   shell has already gone out with a 200 (see "Status codes" in node_modules/next/dist/docs/app/
+ *   api-reference/file-conventions/loading.md, which recommends this check in Proxy).
  * - The lookup is one read on a unique index, and only admin pages pay for it. Proxy cannot tell a
  *   prefetch or a client navigation from a page load (Next.js strips the Flight headers before Proxy
- *   runs), so an administrator's prefetched admin links each cost one such read too.
+ *   runs), so a staff member's prefetched admin links each cost one such read too.
  *
- * This is not the protection. Every page, action and route handler still checks the session itself
- * (`requireUser`, `requireAdmin`), so when the database cannot be asked here the request goes through
- * and the page answers for itself. Account pages only check the cookie's presence: they have no status
- * to fix and a dead cookie is redirected by the page.
+ * This is not the protection. Every page, action and route handler still checks the session and the
+ * access itself (`requireUser`, `requireStaff`, `requirePermission`, `authorize`), so when the database
+ * cannot be asked here the request goes through and the page answers for itself. Account pages only
+ * check the cookie's presence: they have no status to fix and a dead cookie is redirected by the page.
+ * /api/admin is outside the matcher: its handlers answer their own 404 (`authorizeRequest`).
  *
  * Only page loads are gated. Server Actions are POST requests to the page's URL; redirecting one would
  * replay the POST against the sign-in page, so they go through and answer for themselves.
@@ -109,9 +113,14 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 
   const session = await readProxySession(token);
   if (session.kind === "signed-out") return redirectToSignIn(request);
-  if (session.kind === "signed-in" && session.role !== Role.ADMIN) {
-    return NextResponse.rewrite(new URL(NOT_FOUND_PATH, request.url), { status: 404 });
+  if (session.kind === "signed-in") {
+    const decision = decideAdminRequest(pathname, session.access);
+    if (decision === "not-found") return NextResponse.rewrite(new URL(NOT_FOUND_PATH, request.url), { status: 404 });
+    if (decision === "change-password") {
+      return NextResponse.redirect(new URL(routes.accountPasswordRequired(), request.url));
+    }
   }
+  // Allowed, or "unknown" (the database could not be asked): the page and its guards decide.
   return throughPrivately();
 }
 

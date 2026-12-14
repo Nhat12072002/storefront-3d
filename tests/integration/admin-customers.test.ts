@@ -19,6 +19,7 @@ import { getAdminCustomer, listAdminCustomers, SIGN_OUT_SELF_MESSAGE } from "@/s
 import { hasSeededDatabase } from "../setup/test-db";
 import { cacheCalls, resetCacheCalls } from "../stubs/next-cache";
 import { CookieJar, runInRequest } from "./support/request-context";
+import { grantOwner } from "./support/staff";
 
 /**
  * The admin's customers: the list (search, filters and sorts over figures aggregated in the database),
@@ -62,14 +63,13 @@ describe.skipIf(!hasSeededDatabase)("admin customers", () => {
     asAdmin(() => listAdminCustomers(CUSTOMER_LIST.parse({ q: run, ...params })));
   const names = async (params: Record<string, string> = {}) => (await list(params)).items.map((row) => row.lastName);
 
-  async function createUser(label: string, firstName: string, createdAt: Date, extra: { role?: Role; optIn?: boolean } = {}) {
+  async function createUser(label: string, firstName: string, createdAt: Date, extra: { optIn?: boolean } = {}) {
     const user = await db.user.create({
       data: {
         email: `${label}@${domain}`,
         passwordHash: "not-a-real-hash",
         firstName,
         lastName: `${label}-${run}`,
-        role: extra.role ?? Role.CUSTOMER,
         marketingOptIn: extra.optIn ?? false,
         createdAt,
       },
@@ -101,7 +101,8 @@ describe.skipIf(!hasSeededDatabase)("admin customers", () => {
     users.none = await createUser("none", "Nell", daysAgo(30), { optIn: true });
     users.small = await createUser("small", "Sam", daysAgo(20));
     users.big = await createUser("big", "Bea", daysAgo(10));
-    users.admin = await createUser("admin", "Ada", daysAgo(5), { role: Role.ADMIN });
+    users.admin = await createUser("admin", "Ada", daysAgo(5));
+    await grantOwner(users.admin);
     users.gate = await createUser("gate", "Gus", daysAgo(4));
 
     // Bea: delivered and paid count as spend; the cancelled one is her latest order but adds nothing.

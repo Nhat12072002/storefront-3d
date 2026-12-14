@@ -129,7 +129,7 @@ function invalid(error: z.ZodError): FormState {
   return { status: "error", message: CHECK_FIELDS_MESSAGE, fieldErrors: toFieldErrors(error) };
 }
 
-function refused(error: ActionError): FormState {
+function toErrorState(error: ActionError): FormState {
   return { status: "error", message: error.message, fieldErrors: error.fieldErrors };
 }
 
@@ -142,7 +142,7 @@ function settle<TData>(result: ActionResult<CatalogWrite<TData>>): ActionResult<
 }
 
 function toFormState<TData>(result: ActionResult<TData>): FormState {
-  return result.ok ? { status: "success", message: result.message } : refused(result.error);
+  return result.ok ? { status: "success", message: result.message } : toErrorState(result.error);
 }
 
 /** Create a draft product with one variant and a 3D model, then open its sheet. A draft is in no store read: nothing expires. */
@@ -152,7 +152,7 @@ export async function createProductAction(_previous: FormState, formData: FormDa
   if (!parsed.success) return invalid(parsed.error);
 
   const result = await createProduct(parsed.data);
-  if (!result.ok) return refused(result.error);
+  if (!result.ok) return toErrorState(result.error);
   redirect(routes.adminProduct(result.data.productId));
 }
 

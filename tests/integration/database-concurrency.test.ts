@@ -10,7 +10,7 @@ vi.mock("@/lib/email", async (importOriginal) => ({
   sendEmail: vi.fn(async () => {}),
 }));
 
-import { OrderStatus, ReviewStatus, Role } from "@/generated/prisma/enums";
+import { OrderStatus, ReviewStatus } from "@/generated/prisma/enums";
 import { createSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { addressBookEntrySchema } from "@/lib/validation/account";
@@ -28,6 +28,7 @@ import type { ActionResult } from "@/types/action";
 import { hasSeededDatabase } from "../setup/test-db";
 import { checkoutInput, createCommerceFixture, danishAddress, type CommerceFixture } from "./support/commerce-fixtures";
 import { CookieJar, runInRequest } from "./support/request-context";
+import { grantOwner } from "./support/staff";
 
 /**
  * The same requests, sent at the same moment. On SQLite these always took turns (one writer, and one
@@ -83,7 +84,7 @@ describe.skipIf(!hasSeededDatabase)("database concurrency", () => {
 
   async function signedInAdmin(): Promise<CookieJar> {
     const admin = await fixture.createCustomer("concurrency-admin");
-    await db.user.update({ where: { id: admin.id }, data: { role: Role.ADMIN } });
+    await grantOwner(admin.id);
     const jar = new CookieJar();
     await runInRequest(jar, () => createSession(admin.id));
     return jar;

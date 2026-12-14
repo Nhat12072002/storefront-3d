@@ -14,7 +14,7 @@ import {
   disableCouponAction,
   updateCouponAction,
 } from "@/actions/admin/coupons";
-import { DiscountType, OrderStatus, Role } from "@/generated/prisma/enums";
+import { DiscountType, OrderStatus } from "@/generated/prisma/enums";
 import { createSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import {
@@ -30,6 +30,7 @@ import { IDLE_FORM_STATE, type FormState } from "@/types/action";
 import { hasSeededDatabase } from "../setup/test-db";
 import { cacheCalls, resetCacheCalls } from "../stubs/next-cache";
 import { CookieJar, runInRequest } from "./support/request-context";
+import { grantOwner } from "./support/staff";
 
 /**
  * The admin's coupons: the list (states judged against a fixed clock, kinds, search, sorts), one
@@ -122,19 +123,19 @@ describe.skipIf(!hasSeededDatabase)("admin coupons", () => {
 
   beforeAll(async () => {
     const [admin, customer] = await Promise.all(
-      [Role.ADMIN, Role.CUSTOMER].map((role) =>
+      ["Owner", "Customer"].map((label) =>
         db.user.create({
           data: {
-            email: `${role.toLowerCase()}@${domain}`,
+            email: `${label.toLowerCase()}@${domain}`,
             passwordHash: "not-a-real-hash",
             firstName: "Test",
-            lastName: role,
-            role,
+            lastName: label,
           },
           select: { id: true },
         }),
       ),
     );
+    await grantOwner(admin.id);
     await runInRequest(adminJar, () => createSession(admin.id));
     await runInRequest(customerJar, () => createSession(customer.id));
   });

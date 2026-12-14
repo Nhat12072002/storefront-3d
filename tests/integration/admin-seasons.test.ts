@@ -11,7 +11,6 @@ import { randomBytes } from "node:crypto";
 import { saveSeasonsAction } from "@/actions/admin/seasons";
 import { contrastRatio } from "@/domain/appearance";
 import { DEFAULT_SEASONS, sameSeasonSettings, SEASON_IDS, type SeasonSettings } from "@/domain/seasons";
-import { Role } from "@/generated/prisma/enums";
 import { createSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getAdminSeasons } from "@/server/admin";
@@ -22,6 +21,7 @@ import { getSeasonSettings, getStoreSeason, SEASONS_SETTING_KEY } from "@/server
 import { hasSeededDatabase } from "../setup/test-db";
 import { cacheCalls, resetCacheCalls } from "../stubs/next-cache";
 import { CookieJar, runInRequest } from "./support/request-context";
+import { grantOwner } from "./support/staff";
 
 /**
  * The seasonal effects below the browser: only administrators reach them; a save replaces the
@@ -60,13 +60,14 @@ describe.skipIf(!hasSeededDatabase)("admin seasons", () => {
   beforeAll(async () => {
     previousSetting = await db.storeSetting.findUnique({ where: { key: SEASONS_SETTING_KEY }, select: { value: true } });
     const [admin, customer] = await Promise.all(
-      [Role.ADMIN, Role.CUSTOMER].map((role) =>
+      ["Owner", "Customer"].map((label) =>
         db.user.create({
-          data: { email: `${role.toLowerCase()}@${domain}`, passwordHash: "not-a-real-hash", firstName: "Test", lastName: role, role },
+          data: { email: `${label.toLowerCase()}@${domain}`, passwordHash: "not-a-real-hash", firstName: "Test", lastName: label },
           select: { id: true },
         }),
       ),
     );
+    await grantOwner(admin.id);
     await runInRequest(adminJar, () => createSession(admin.id));
     await runInRequest(customerJar, () => createSession(customer.id));
   });
@@ -104,7 +105,7 @@ describe.skipIf(!hasSeededDatabase)("admin seasons", () => {
       expect(sameSeasonSettings(await getSeasonSettings(), settings)).toBe(true);
       const admin = await asAdmin(() => getAdminSeasons());
       expect(sameSeasonSettings(admin.settings, settings)).toBe(true);
-      expect(admin.updatedBy).toBe("Test ADMIN");
+      expect(admin.updatedBy).toBe("Test Owner");
       expect(admin.updatedAt).not.toBeNull();
 
       const season = await getStoreSeason();

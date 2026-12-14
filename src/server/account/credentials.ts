@@ -3,6 +3,7 @@ import "server-only";
 import type { z } from "zod";
 
 import { destroySession, hashPassword, verifyPassword } from "@/lib/auth";
+import { SESSION_USER_SELECT, toSessionUser } from "@/lib/auth/session-user";
 import { db } from "@/lib/db";
 import type { SignUpInput, signInSchema } from "@/lib/validation/account";
 import { clearQuoteSelection, clearVisitorToken, isUniqueConstraintViolation } from "@/server/cart";
@@ -10,7 +11,6 @@ import { forgetPlacedOrder } from "@/server/checkout";
 import type { SessionUser } from "@/types/account";
 import { fail, ok, type ActionResult } from "@/types/action";
 
-import { sessionUserSelect } from "./mappers";
 import { checkRateLimits } from "./rate-limits";
 import { startCustomerSession } from "./session-start";
 
@@ -33,20 +33,15 @@ export async function signInWithPassword(input: SignInInput): Promise<ActionResu
 
   const account = await db.user.findUnique({
     where: { email: input.email },
-    select: { ...sessionUserSelect, passwordHash: true },
+    select: { ...SESSION_USER_SELECT, passwordHash: true },
   });
   // verifyPassword runs a dummy comparison for a missing account, so both failures take as long.
   const isMatch = await verifyPassword(input.password, account?.passwordHash ?? null);
   if (!account || !isMatch) return fail("UNAUTHENTICATED", INVALID_CREDENTIALS_MESSAGE);
 
   await startCustomerSession(account.id);
-  return ok({
-    id: account.id,
-    email: account.email,
-    firstName: account.firstName,
-    lastName: account.lastName,
-    role: account.role,
-  });
+  // The hash was selected for the check above; the answer carries the session's fields only.
+  return ok(toSessionUser(account));
 }
 
 /**
@@ -69,7 +64,7 @@ export async function registerCustomer(input: SignUpInput): Promise<ActionResult
         lastName: input.lastName,
         marketingOptIn: input.marketingOptIn,
       },
-      select: sessionUserSelect,
+      select: SESSION_USER_SELECT,
     });
   } catch (error) {
     if (!isUniqueConstraintViolation(error)) throw error;
