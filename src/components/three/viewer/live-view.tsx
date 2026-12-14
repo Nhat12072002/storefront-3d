@@ -115,7 +115,7 @@ export function LiveView({ stage, toolsTarget = null, isShown, descriptor, color
   const { isNear, isVisible } = useStageVisibility(stage);
   // A family withheld from 3D (PLACEHOLDER_FAMILIES) gets no canvas, should the page open it anyway.
   const isWithheld = !hasLiveView(descriptor);
-  const hasSlot = useCanvasSlot(isNear && !isWithheld);
+  const hasSlot = useCanvasSlot(isNear && !isWithheld, isVisible);
   const [ready, setReady] = useState<LiveViewReady | null>(null);
   const [isExploded, setIsExploded] = useState(false);
   const [resetCount, setResetCount] = useState(0);

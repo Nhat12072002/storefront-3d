@@ -143,7 +143,7 @@ function ViewerScene({
 
 export function ViewerCanvas({ isActive, onFailure, ...scene }: ViewerCanvasProps) {
   return (
-    <ManagedCanvas isActive={isActive} quality={scene.quality} fov={DEFAULT_VIEW_PRESETS.hero.fov} onFailure={onFailure}>
+    <ManagedCanvas isActive={isActive} quality={scene.quality} fov={DEFAULT_VIEW_PRESETS.hero.fov} compileKey={scene.colorKey} stage="viewer" onFailure={onFailure}>
       <ViewerScene {...scene} />
     </ManagedCanvas>
   );
