@@ -39,6 +39,7 @@ import {
   PASSWORD_CHANGED_ELSEWHERE_MESSAGE,
   changePassword,
   signInWithPassword,
+  signOutOtherDevices,
 } from "@/server/account";
 import { resetUserPassword, setUserDisabled } from "@/server/admin/access/users-write";
 import { fail } from "@/types/action";
@@ -48,10 +49,11 @@ import { CookieJar, runInRequest } from "./support/request-context";
 import { asAccount, createStaff, destroyStaff, startSession, type StaffFixture } from "./support/staff";
 
 /**
- * Account writes that run outside the access-write lock (signing in, choosing a password) against an
- * admin's password reset, disable or enable landing while bcrypt runs (spec 4.5, 6.3): whatever the
- * admin's write took away stays away. Every account is made for this run (its email domain carries
- * the run id). Audit rows can never be deleted; nothing here reads them.
+ * Account writes that run outside the access-write lock (signing in, choosing a password, signing the
+ * other devices out) against an admin's password reset, disable or enable landing while they run,
+ * mostly while bcrypt does (spec 4.5, 6.3): whatever the admin's write took away stays away. Every
+ * account is made for this run (its email domain carries the run id). Audit rows can never be deleted;
+ * nothing here reads them.
  */
 
 describe.skipIf(!hasSeededDatabase)("account writes against an admin's at the same moment", () => {
@@ -181,6 +183,96 @@ describe.skipIf(!hasSeededDatabase)("account writes against an admin's at the sa
       expect(changed).toEqual(fail("CONFLICT", PASSWORD_CHANGED_ELSEWHERE_MESSAGE));
       expect((await stateOf(account.id)).passwordHash).toBe(passwordHash);
       expect(await db.session.count({ where: { userId: account.id } })).toBe(0);
+    });
+  });
+
+  describe("signing the other devices out", () => {
+    // signOutOtherDevices checks no password, so the bcrypt hook has no window here: the admin's write
+    // lands where the action looks for this browser's session, or before the action runs at all.
+    const holderOf = (userId: string) => db.user.findUniqueOrThrow({ where: { id: userId }, select: SESSION_USER_SELECT });
+
+    /** This browser, signed in to `userId`, and a second device with a session of its own. */
+    async function signedInTwice(userId: string) {
+      const jar = new CookieJar();
+      const token = await startSession(userId);
+      jar.set(COOKIE_NAMES.session, token);
+      await startSession(userId);
+      return { jar, token };
+    }
+
+    /** Run `meanwhile` right after the action found this browser's session (destroyAllSessions). */
+    function onceTheSessionIsFound(meanwhile: () => Promise<void>) {
+      const findSession = db.session.findUnique.bind(db.session) as (...args: unknown[]) => Promise<unknown>;
+      return vi.spyOn(db.session, "findUnique").mockImplementationOnce((async (...args: unknown[]) => {
+        const found = await findSession(...args);
+        await meanwhile();
+        return found;
+      }) as never);
+    }
+
+    it("gives no fresh session when an admin sets a new password once this browser's session is found", async () => {
+      const account = await createCustomer("others-reset");
+      const holder = await holderOf(account.id);
+      const { jar } = await signedInTwice(account.id);
+      const spy = onceTheSessionIsFound(async () => {
+        const reset = await asAccount(owner, () =>
+          resetUserPassword({ userId: account.id, passwordMode: "generate", password: null, currentPassword: ACTOR_PASSWORD }),
+        );
+        expect(reset.ok).toBe(true);
+      });
+      try {
+        const result = await runInRequest(jar, () => signOutOtherDevices(holder));
+        expect(result).toEqual(fail("CONFLICT", PASSWORD_CHANGED_ELSEWHERE_MESSAGE));
+      } finally {
+        spy.mockRestore();
+      }
+      expect(jar.has(COOKIE_NAMES.session)).toBe(false);
+      expect(await db.session.count({ where: { userId: account.id } })).toBe(0);
+      expect((await db.user.findUniqueOrThrow({ where: { id: account.id }, select: { passwordHash: true } })).passwordHash).not.toBe(
+        passwordHash,
+      );
+    });
+
+    // The action read this browser's session, then the admin's write landed before the account is read
+    // here: the password read is already the admin's, and only the ended session tells.
+    it("gives no fresh session when an admin set a new password after the action read the session", async () => {
+      const account = await createCustomer("others-stale");
+      const holder = await holderOf(account.id);
+      const { jar } = await signedInTwice(account.id);
+      const reset = await asAccount(owner, () =>
+        resetUserPassword({ userId: account.id, passwordMode: "generate", password: null, currentPassword: ACTOR_PASSWORD }),
+      );
+      expect(reset.ok).toBe(true);
+
+      const result = await runInRequest(jar, () => signOutOtherDevices(holder));
+      expect(result).toEqual(fail("CONFLICT", PASSWORD_CHANGED_ELSEWHERE_MESSAGE));
+      expect(await db.session.count({ where: { userId: account.id } })).toBe(0);
+    });
+
+    it("gives no fresh session to an account disabled after the action read the session", async () => {
+      const account = await createCustomer("others-disable");
+      const holder = await holderOf(account.id);
+      const { jar } = await signedInTwice(account.id);
+      const disabled = await asAccount(owner, () => setUserDisabled({ userId: account.id, currentPassword: ACTOR_PASSWORD }, true));
+      expect(disabled.ok).toBe(true);
+
+      const result = await runInRequest(jar, () => signOutOtherDevices(holder));
+      expect(result).toEqual(fail("CONFLICT", PASSWORD_CHANGED_ELSEWHERE_MESSAGE));
+      expect(await db.session.count({ where: { userId: account.id } })).toBe(0);
+    });
+
+    it("still ends the other sessions and keeps this browser signed in when nothing changed", async () => {
+      const account = await createCustomer("others-plain");
+      const holder = await holderOf(account.id);
+      const { jar, token } = await signedInTwice(account.id);
+
+      const result = await runInRequest(jar, () => signOutOtherDevices(holder));
+      expect(result.ok).toBe(true);
+      expect(jar.has(COOKIE_NAMES.session)).toBe(true);
+      expect(jar.get(COOKIE_NAMES.session)?.value).not.toBe(token);
+      expect(await liveSessions(account.id)).toBe(1);
+      // Not a sign-in: the last sign-in the account shows stays as it was.
+      expect((await db.user.findUniqueOrThrow({ where: { id: account.id }, select: { lastLoginAt: true } })).lastLoginAt).toBeNull();
     });
   });
 

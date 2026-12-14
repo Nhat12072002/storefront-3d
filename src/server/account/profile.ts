@@ -75,7 +75,7 @@ export async function updateProfile(user: SessionUser, input: ProfileInput): Pro
  *
  * The change is stored only if the account still has the password that was checked, and is enabled
  * (storeOwnPassword), and this browser's new session only if it still has the new one (createSession's
- * sign-in guard): an admin's password reset or disable that lands while bcrypt runs, or just after,
+ * guard): an admin's password reset or disable that lands while bcrypt runs, or just after,
  * stands. Then the answer is a conflict, and this browser keeps no session. Server Actions only.
  */
 export async function changePassword(user: SessionUser, input: ChangePasswordInput): Promise<ActionResult> {
@@ -98,13 +98,28 @@ export async function changePassword(user: SessionUser, input: ChangePasswordInp
   if (!isStored) return fail("CONFLICT", PASSWORD_CHANGED_ELSEWHERE_MESSAGE);
 
   await destroyAllSessions(user.id);
-  if (!(await createSession(user.id, { passwordHash }))) return fail("CONFLICT", PASSWORD_CHANGED_ELSEWHERE_MESSAGE);
+  // Signing in again with the new password: the time is recorded as the account's last sign-in.
+  if (!(await createSession(user.id, { passwordHash, isSignIn: true }))) return fail("CONFLICT", PASSWORD_CHANGED_ELSEWHERE_MESSAGE);
   return ok(undefined, "Password changed. Any other device you used is now signed out.");
 }
 
-/** End every session of the account except a fresh one for this browser. Server Actions only. */
+/**
+ * End every session of the account except a fresh one for this browser. Server Actions only.
+ *
+ * The fresh session replaces this browser's, which must still be there, on an account that must still
+ * be enabled with the password read first (createSession's guard). An admin's password reset or
+ * disable ends this browser's session with the others, so whenever it lands, before this browser's
+ * session is found or after, no fresh session undoes it: the answer is then a conflict, as for a
+ * password change, and this browser keeps no session.
+ */
 export async function signOutOtherDevices(user: SessionUser): Promise<ActionResult> {
-  await destroyAllSessions(user.id);
-  await createSession(user.id);
+  // Read before this browser's session is looked for: a reset in between ends that session, and a
+  // reset after it leaves this hash out of date.
+  const row = await db.user.findUnique({ where: { id: user.id }, select: { passwordHash: true, disabledAt: true } });
+  if (!row || row.disabledAt !== null) return fail("CONFLICT", PASSWORD_CHANGED_ELSEWHERE_MESSAGE);
+  if (!(await destroyAllSessions(user.id))) return fail("CONFLICT", PASSWORD_CHANGED_ELSEWHERE_MESSAGE);
+  if (!(await createSession(user.id, { passwordHash: row.passwordHash, isSignIn: false }))) {
+    return fail("CONFLICT", PASSWORD_CHANGED_ELSEWHERE_MESSAGE);
+  }
   return ok(undefined, "Every other device is signed out.");
 }

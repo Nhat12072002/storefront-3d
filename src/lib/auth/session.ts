@@ -236,10 +236,12 @@ async function renewSession(cookieStore: CookieStore, renewal: SessionRenewal): 
   });
 }
 
-/** What a sign-in checked: the account must still hold it when its session is stored (see createSession). */
-export interface SignInGuard {
-  /** The password hash the typed password was checked against, or the one just stored for it. */
+/** What the caller checked: the account must still be so when its session is stored (see createSession). */
+export interface SessionGuard {
+  /** The password hash the typed password was checked against, the one just stored, or the one read. */
   passwordHash: string;
+  /** A sign-in with that password: the checking write records it as the account's last sign-in. */
+  isSignIn: boolean;
 }
 
 /**
@@ -247,25 +249,25 @@ export interface SignInGuard {
  * Route Handler. The session that the browser already had, if any, is deleted so a sign-in always rotates
  * the token, and every expired session in the table is pruned on the way.
  *
- * With `signIn`, the session is a sign-in with a password, and it is stored only while the account is
- * enabled and still has `signIn.passwordHash`: one write checks that and records the sign-in time, in
- * the transaction that stores the session. Checking a password takes a few hundred milliseconds of
- * bcrypt, and an admin's password reset or disable (src/server/admin/access/users-write.ts) may commit
- * meanwhile: the write then finds the account changed (on PostgreSQL it waits for the admin's
- * transaction first), and nothing is stored and no cookie set: false. A session stored before the
- * admin's write is one that write ends.
+ * With `guard`, the session is stored only while the account is enabled and still has
+ * `guard.passwordHash`: one write checks that, in the transaction that stores the session, and records
+ * the sign-in time for a sign-in (any other guarded session only touches `updatedAt`: the write is what
+ * makes PostgreSQL wait for an access write holding the row). Checking a password takes a few hundred
+ * milliseconds of bcrypt, and an admin's password reset or disable (src/server/admin/access/users-write.ts)
+ * may commit meanwhile: the write then finds the account changed, and nothing is stored and no cookie
+ * set: false. A session stored before the admin's write is one that write ends.
  */
-export async function createSession(userId: string, signIn?: SignInGuard): Promise<boolean> {
+export async function createSession(userId: string, guard?: SessionGuard): Promise<boolean> {
   const [cookieStore, requestHeaders] = await Promise.all([cookies(), headers()]);
   const previousToken = readSessionToken(cookieStore);
   const token = generateToken();
   const now = Date.now();
 
   const isStored = await db.$transaction(async (tx) => {
-    if (signIn) {
+    if (guard) {
       const { count } = await tx.user.updateMany({
-        where: { id: userId, passwordHash: signIn.passwordHash, disabledAt: null },
-        data: { lastLoginAt: new Date(now) },
+        where: { id: userId, passwordHash: guard.passwordHash, disabledAt: null },
+        data: guard.isSignIn ? { lastLoginAt: new Date(now) } : { updatedAt: new Date(now) },
       });
       if (count !== 1) return false;
     }
@@ -309,9 +311,9 @@ export async function destroySession(): Promise<void> {
  * This browser's cookie is cleared as well when it belonged to that user, because src/proxy.ts treats any
  * session cookie as signed in and would otherwise keep sending the visitor to pages that reject the dead
  * token. A cookie of another user (a shared computer) is left alone. Call only from a Server Action or
- * Route Handler.
+ * Route Handler. True when this browser's session was one of them: false when it had already ended.
  */
-export async function destroyAllSessions(userId: string): Promise<void> {
+export async function destroyAllSessions(userId: string): Promise<boolean> {
   const cookieStore = await cookies();
   const token = readSessionToken(cookieStore);
   const browserSession = token
@@ -319,5 +321,7 @@ export async function destroyAllSessions(userId: string): Promise<void> {
     : null;
 
   await db.session.deleteMany({ where: { userId } });
-  if (browserSession?.userId === userId) clearSessionCookie(cookieStore);
+  const wasThisBrowsers = browserSession?.userId === userId;
+  if (wasThisBrowsers) clearSessionCookie(cookieStore);
+  return wasThisBrowsers;
 }

@@ -20,13 +20,13 @@ async function mergeQuietly(what: string, merge: () => Promise<void>): Promise<v
 /**
  * Sign `userId` in on this browser: a new session (cookie included) and the sign-in time, stored only
  * while the account is enabled and still has `passwordHash`, the hash the password was checked against
- * (createSession's sign-in guard), then the guest cart and wishlist of this browser merged into the
+ * (createSession's guard), then the guest cart and wishlist of this browser merged into the
  * account while their cookies still exist (the contract of mergeGuestCartIntoUser /
  * mergeGuestWishlistIntoUser). False when the account changed meanwhile: no session, nothing merged.
  * Server Actions only.
  */
 export async function startCustomerSession(userId: string, passwordHash: string): Promise<boolean> {
-  if (!(await createSession(userId, { passwordHash }))) return false;
+  if (!(await createSession(userId, { passwordHash, isSignIn: true }))) return false;
   await mergeQuietly("cart", () => mergeGuestCartIntoUser(userId));
   await mergeQuietly("wishlist", () => mergeGuestWishlistIntoUser(userId));
   return true;
