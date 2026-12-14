@@ -73,13 +73,17 @@ export function buildDriverGeometries(radius: number): DriverGeometries {
   };
 }
 
-export function driverGeometryKey(radius: number): string {
-  return `driver:${radius}`;
+/**
+ * The driver's prebuild key. `owner` names the model (its layout key), so two models on a page
+ * never share a key: a key a mounted model holds is not prebuilt again for the next one.
+ */
+export function driverGeometryKey(owner: string, radius: number): string {
+  return `${owner}:driver:${radius}`;
 }
 
 /** One build of the driver for every driver of a model (both cups show the same part). */
-export function useDriverGeometries(radius: number): DriverGeometries {
-  return useDisposableRecord(() => buildDriverGeometries(radius), driverGeometryKey(radius));
+export function useDriverGeometries(owner: string, radius: number): DriverGeometries {
+  return useDisposableRecord(() => buildDriverGeometries(radius), driverGeometryKey(owner, radius));
 }
 
 export function Driver({ geometries, ...group }: { geometries: DriverGeometries } & ThreeElements["group"]) {

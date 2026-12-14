@@ -8,10 +8,11 @@ import { useColorwayMaterials } from "../materials/use-colorway-materials";
 import { useStage } from "../stage/stage-context";
 import { Cable } from "./over-ear/cable";
 import { Cup } from "./over-ear/cup";
+import { useControlGeometries } from "./over-ear/cup-controls";
 import { cupToWorld, localTheta, wallPlacement } from "./over-ear/cup-frame";
 import { cupStack, useCupGeometries } from "./over-ear/cup-geometry";
 import { Headband } from "./over-ear/headband";
-import { computeOverEarLayout, type OverEarLayout } from "./over-ear/layout";
+import { computeOverEarLayout, layoutKey, type OverEarLayout } from "./over-ear/layout";
 import { useExplodeLayers } from "./over-ear/use-explode-layers";
 import { useYokeGeometries, Yoke } from "./over-ear/yoke";
 import { DetailFocus } from "./shared/detail-focus";
@@ -57,7 +58,8 @@ export function OverEarModel({ params, colorway, dimensions, explode = 0, explod
   const materials = useColorwayMaterials(colorway);
   const geometries = useCupGeometries(layout);
   const yokes = useYokeGeometries(layout);
-  const drivers = useDriverGeometries(layout.driverRadius);
+  const drivers = useDriverGeometries(layoutKey(layout), layout.driverRadius);
+  const controls = useControlGeometries(layout);
   const grille = useGrille(layout, colorway.accent);
   const { requestShadowUpdate } = useStage();
   const focus = useMemo(() => detailFocus(layout), [layout]);
@@ -67,7 +69,7 @@ export function OverEarModel({ params, colorway, dimensions, explode = 0, explod
   useExplodeLayers(root, layout, explodeRef);
   useEffect(() => requestShadowUpdate(), [rendered, layout, requestShadowUpdate]);
 
-  const cup = { layout, geometries, driverGeometries: drivers, materials, grilleMaterial: grille, explode: rendered };
+  const cup = { layout, geometries, driverGeometries: drivers, controlGeometries: controls, materials, grilleMaterial: grille, explode: rendered };
   return (
     <group ref={root} name={PART_NAMES.root}>
       <Headband layout={layout} materials={materials} />

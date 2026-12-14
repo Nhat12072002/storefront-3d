@@ -5,7 +5,7 @@ import { MathUtils, type MeshPhysicalMaterial } from "three";
 import { getStudioMaterials } from "../../materials/studio-materials";
 import type { ColorwayMaterials } from "../../materials/use-colorway-materials";
 import { Driver, type DriverGeometries } from "../shared/driver";
-import { CableSocket, WirelessControls } from "./cup-controls";
+import { CableSocket, WirelessControls, type ControlGeometries } from "./cup-controls";
 import { cupTransform, type CupSide } from "./cup-frame";
 import { cupStack, type CupGeometries } from "./cup-geometry";
 import type { OverEarLayout } from "./layout";
@@ -53,6 +53,7 @@ interface CupProps {
   layout: OverEarLayout;
   geometries: CupGeometries;
   driverGeometries: DriverGeometries;
+  controlGeometries: ControlGeometries;
   materials: ColorwayMaterials;
   grilleMaterial: MeshPhysicalMaterial | null;
   /**
@@ -63,7 +64,7 @@ interface CupProps {
   explode: number;
 }
 
-export function Cup({ side, layout, geometries, driverGeometries, materials, grilleMaterial, explode }: CupProps) {
+export function Cup({ side, layout, geometries, driverGeometries, controlGeometries, materials, grilleMaterial, explode }: CupProps) {
   const studio = getStudioMaterials();
   const stack = cupStack(layout);
   const { position, rotationY } = cupTransform(layout, side);
@@ -91,9 +92,9 @@ export function Cup({ side, layout, geometries, driverGeometries, materials, gri
         <mesh geometry={geometries.trim} material={materials.accent} position-z={stack.trim} castShadow receiveShadow />
         <mesh geometry={geometries.housing} material={materials.body} position-z={stack.housing} castShadow receiveShadow />
         {layout.params.wired ? (
-          (side === "left" || isOpen) && <CableSocket side={side} layout={layout} wallZ={wallZ} />
+          (side === "left" || isOpen) && <CableSocket side={side} layout={layout} geometries={controlGeometries} wallZ={wallZ} />
         ) : (
-          <WirelessControls side={side} layout={layout} materials={materials} wallZ={wallZ} />
+          <WirelessControls side={side} layout={layout} geometries={controlGeometries} materials={materials} wallZ={wallZ} />
         )}
       </group>
       <group name={`cap-${side}`} position-z={layerZ(layout, "cap", explode)}>
