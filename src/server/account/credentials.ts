@@ -23,13 +23,18 @@ export const EMAIL_TAKEN_MESSAGE = "An account already uses this email. Sign in,
 
 export type SignInInput = z.infer<typeof signInSchema>;
 
+/** The account just signed in, and whether its password was set by someone else. */
+export type SignedInUser = SessionUser & { mustChooseNewPassword: boolean };
+
 /**
  * Check an email and password and, when they match, sign the customer in on this browser (session,
  * guest cart and wishlist merged). Rate limited per client and per email address. A disabled account
  * gets the answer of a wrong password, and only after the password check, so neither the words nor
- * the timing tell it apart: no session, and no sign-in time. Server Actions only.
+ * the timing tell it apart: no session, and no sign-in time. The answer says whether someone else set
+ * the password (`mustChooseNewPassword`), so the caller can send a staff member to choose their own
+ * instead of to an admin page that would only redirect there. Server Actions only.
  */
-export async function signInWithPassword(input: SignInInput): Promise<ActionResult<SessionUser>> {
+export async function signInWithPassword(input: SignInInput): Promise<ActionResult<SignedInUser>> {
   const limited = await checkRateLimits([
     { limit: "signInPerIp", subject: "ip" },
     { limit: "signInPerEmail", subject: input.email },
@@ -38,15 +43,16 @@ export async function signInWithPassword(input: SignInInput): Promise<ActionResu
 
   const account = await db.user.findUnique({
     where: { email: input.email },
-    select: { ...SESSION_USER_SELECT, passwordHash: true, disabledAt: true },
+    select: { ...SESSION_USER_SELECT, passwordHash: true, disabledAt: true, passwordChangeRequired: true },
   });
   // verifyPassword runs a dummy comparison for a missing account, so both failures take as long.
   const isMatch = await verifyPassword(input.password, account?.passwordHash ?? null);
   if (!account || !isMatch || account.disabledAt !== null) return fail("UNAUTHENTICATED", INVALID_CREDENTIALS_MESSAGE);
 
   await startCustomerSession(account.id);
-  // The hash and the status were selected for the checks above; the answer carries the session's fields only.
-  return ok(toSessionUser(account));
+  // The hash and the status were selected for the checks above; the answer carries the session's fields
+  // and the password flag, never the hash.
+  return ok({ ...toSessionUser(account), mustChooseNewPassword: account.passwordChangeRequired });
 }
 
 /**

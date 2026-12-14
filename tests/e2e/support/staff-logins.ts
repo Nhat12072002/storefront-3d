@@ -176,7 +176,9 @@ export async function openAdminOrder(page: Page, orderNumber: string): Promise<L
 /** Opens an account's sheet from the users list, found by its address. Returns the main landmark. */
 export async function openAdminUser(page: Page, email: string): Promise<Locator> {
   const list = await openPage(page, `/admin/users?q=${encodeURIComponent(email)}`);
-  const row = list.getByRole("rowheader").getByRole("link", { name: new RegExp(escapeRegExp(email), "i") });
+  // The whole address, not a part of one: "admin@…" must not also match "staff-admin@…".
+  const name = new RegExp(`(?:^|\\s)${escapeRegExp(email)}(?:\\s|$)`, "i");
+  const row = list.getByRole("rowheader").getByRole("link", { name });
   await row.click();
   await expect(page).toHaveURL(/\/admin\/users\/(?!new\b)[^/?#]+$/, { timeout: FIRST_VISIT_TIMEOUT_MS });
   const sheet = page.getByRole("main");

@@ -24,6 +24,7 @@ vi.mock("@/lib/email", async (importOriginal) => ({
 
 import { randomBytes } from "node:crypto";
 
+import { signInAction } from "@/actions/auth";
 import { getCurrentStaff, requireStaff } from "@/lib/auth";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { SESSION_USER_SELECT } from "@/lib/auth/session-user";
@@ -43,7 +44,7 @@ import {
   signInWithPassword,
 } from "@/server/account";
 import type { SessionUser } from "@/types/account";
-import { fail, ok } from "@/types/action";
+import { IDLE_FORM_STATE, fail, ok } from "@/types/action";
 
 import { hasSeededDatabase } from "../setup/test-db";
 import { CookieJar, runInRequest } from "./support/request-context";
@@ -280,6 +281,38 @@ describe.skipIf(!hasSeededDatabase)("account access", () => {
       expect(events).toHaveLength(1);
       expect(events[0]).toMatchObject({ actorId: staff.id, actorRole: "Support", details: { via: "reset_link" } });
       expect(await db.accessEvent.count({ where: { targetId: customer.id } })).toBe(0);
+    });
+  });
+
+  describe("signing in with a password someone else set", () => {
+    function signInForm(email: string, next: string): FormData {
+      const form = new FormData();
+      form.set("email", email);
+      form.set("password", password);
+      form.set("next", next);
+      return form;
+    }
+
+    // An admin page rendered by the action would redirect again inside the same response, and the
+    // browser would keep /admin in the address bar over the settings page.
+    it("sends a staff member heading for the admin straight to choosing a new password", async () => {
+      const staff = await createStaffWithPasswordDue();
+      await expect(
+        runInRequest(new CookieJar(), () => signInAction(IDLE_FORM_STATE, signInForm(staff.email, "/admin/orders?status=PAID"))),
+      ).rejects.toMatchObject(redirectTo("/account/settings?password=required"));
+    });
+
+    it("keeps any other destination, and the admin for an account whose password is its own", async () => {
+      const staff = await createStaffWithPasswordDue();
+      await expect(
+        runInRequest(new CookieJar(), () => signInAction(IDLE_FORM_STATE, signInForm(staff.email, "/cart"))),
+      ).rejects.toMatchObject(redirectTo("/cart"));
+
+      const ownPassword = await createStaff("role-support");
+      await db.user.update({ where: { id: ownPassword.id }, data: { passwordHash } });
+      await expect(
+        runInRequest(new CookieJar(), () => signInAction(IDLE_FORM_STATE, signInForm(ownPassword.email, "/admin"))),
+      ).rejects.toMatchObject(redirectTo("/admin"));
     });
   });
 

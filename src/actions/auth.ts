@@ -49,7 +49,16 @@ export async function signInAction(_previous: FormState, formData: FormData): Pr
   const result = await signInWithPassword(parsed.data);
   if (!result.ok) return { status: "error", message: result.error.message, values };
   updateTag(sessionUserTag(result.data.id));
-  redirect(nextPath, RedirectType.replace);
+  // The admin sends a staff member whose password someone else set to choose their own first. Going
+  // there straight from here keeps the address bar on the page they land on: an admin page rendered by
+  // this action would redirect again inside the same response, and the browser would show /admin.
+  const destination = result.data.mustChooseNewPassword && isAdminPath(nextPath) ? routes.accountPasswordRequired() : nextPath;
+  redirect(destination, RedirectType.replace);
+}
+
+/** Whether a same-origin path is the admin or a page in it. */
+function isAdminPath(path: string): boolean {
+  return /^\/admin(?:[/?#]|$)/.test(path);
 }
 
 /** Fields: firstName, lastName, email, password, marketingOptIn (checkbox), next (hidden). */
