@@ -146,4 +146,26 @@ describe("db:seed:staff arguments", () => {
     expect(message).toMatch(/^Unknown option or unexpected argument\. Usage: npm run db:seed:staff/);
     expect(message).not.toContain(SECRET);
   });
+
+  // One password for several accounts would open the Admin test account and every role below it at
+  // once. A local database keeps the shared SEED_STAFF_PASSWORD (tests/integration/seed-staff.test.ts).
+  it("refuses with --remote two staff accounts that share a password, naming the variables only", async () => {
+    const remote = { DATABASE_URL: "postgresql://sotto@db.example.com/sotto", SEED_ADMIN_EMAIL: "owner@shop.example" };
+    const shared = await failureOf(runSeedStaff(["--remote"], neverConnects(env({ ...remote, SEED_STAFF_PASSWORD: SECRET }))));
+    expect(shared).toBe(
+      "SEED_STAFF_PASSWORD gives more than one staff test account the same password, which --remote refuses. Set " +
+        "SEED_STAFF_ADMIN_PASSWORD, SEED_STAFF_MANAGER_PASSWORD, SEED_STAFF_CATALOG_PASSWORD, SEED_STAFF_WAREHOUSE_PASSWORD, " +
+        "SEED_STAFF_SUPPORT_PASSWORD, SEED_STAFF_VIEWER_PASSWORD to a different strong password each.",
+    );
+
+    const twice = await failureOf(
+      runSeedStaff(
+        ["--remote"],
+        neverConnects(env({ ...remote, SEED_STAFF_ADMIN_PASSWORD: SECRET, SEED_STAFF_VIEWER_PASSWORD: SECRET, SEED_STAFF_SUPPORT_PASSWORD: `${SECRET}-2` })),
+      ),
+    );
+    expect(twice).toMatch(/^SEED_STAFF_ADMIN_PASSWORD, SEED_STAFF_VIEWER_PASSWORD give more than one staff test account the same password/);
+    expect(twice).toMatch(/Set SEED_STAFF_ADMIN_PASSWORD, SEED_STAFF_VIEWER_PASSWORD to a different/);
+    for (const message of [shared, twice]) expect(message).not.toContain(SECRET);
+  });
 });

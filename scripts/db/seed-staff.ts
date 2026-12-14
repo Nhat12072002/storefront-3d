@@ -7,7 +7,8 @@
  *   them) whose address is free, with its preset, and leaves an existing account as it is.
  * - Records each creation in the access audit trail, with "Command line" as the actor.
  * - Refuses a database that is not local without `--remote`, and with `--remote` refuses the public
- *   demo passwords of .env.example: production accounts get strong passwords, with no override.
+ *   demo passwords of .env.example and one password for two accounts: production accounts get strong
+ *   passwords of their own, with no override.
  *
  * It prints email addresses and role names only, never a password.
  */
@@ -25,6 +26,7 @@ import {
   STAFF_SEED_ROLES,
   readStaffLogins,
   skippedStaffHint,
+  staffVariables,
   type SeedStaffLogin,
 } from "../../prisma/seed-data/support/logins";
 import { hashNewPassword } from "../../prisma/seed-data/support/passwords";
@@ -175,6 +177,29 @@ function assertNoPublicPasswords(logins: readonly SeedStaffLogin[]): void {
   }
 }
 
+/** The variable that gives `login`'s preset a password of its own: SEED_STAFF_<ROLE>_PASSWORD. */
+function ownPasswordVariable(login: SeedStaffLogin): string {
+  const role = STAFF_SEED_ROLES.find((candidate) => candidate.roleId === login.roleId);
+  return role ? staffVariables(role).password : login.passwordVariable;
+}
+
+/**
+ * With --remote, no two accounts share a password: SEED_STAFF_PASSWORD alone gives one password to the
+ * Admin test account and every role below it, so a single leak would open them all. Each account
+ * needs its own SEED_STAFF_<ROLE>_PASSWORD. Names the variables, never a value.
+ */
+function assertOwnPasswords(logins: readonly SeedStaffLogin[]): void {
+  const holders = new Map<string, SeedStaffLogin[]>();
+  for (const login of logins) holders.set(login.password, [...(holders.get(login.password) ?? []), login]);
+  const shared = [...holders.values()].filter((group) => group.length > 1).flat();
+  if (shared.length === 0) return;
+  const sources = [...new Set(shared.map((login) => login.passwordVariable))];
+  throw new ScriptError(
+    `${sources.join(", ")} ${sources.length === 1 ? "gives" : "give"} more than one staff test account the same password, ` +
+      `which --remote refuses. Set ${shared.map(ownPasswordVariable).join(", ")} to a different strong password each.`,
+  );
+}
+
 const OUTCOME_TEXT: Readonly<Record<StaffAccountOutcome, string>> = {
   created: "created",
   exists: "exists, left unchanged",
@@ -203,7 +228,10 @@ export async function runSeedStaff(argv: readonly string[], io: ScriptIo): Promi
   const { remote } = readFlags(argv);
   const target = readScriptTarget(io.env, { remote });
   const logins = readStaffLogins(io.env);
-  if (remote) assertNoPublicPasswords(logins);
+  if (remote) {
+    assertNoPublicPasswords(logins);
+    assertOwnPasswords(logins);
+  }
   const accounts: StaffAccountToSeed[] = [];
   for (const login of logins) accounts.push({ roleId: login.roleId, email: login.email, passwordHash: await hashNewPassword(login.password) });
 
