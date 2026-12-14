@@ -7,6 +7,7 @@ import { SplitReveal } from "@/components/motion/split-reveal";
 import { IconButton } from "@/components/ui/icon-button";
 import { ICON_PROPS } from "@/components/ui/icon";
 import { TextLink } from "@/components/ui/text-link";
+import { cn } from "@/lib/utils";
 
 import { scrollRailTo, type RailState } from "./use-rail";
 
@@ -52,7 +53,7 @@ export function RailControls({ state, total, trackRef, href, hrefLabel }: RailCo
     <div className="flex shrink-0 items-center justify-between gap-6 md:justify-end">
       {state.isScrollable ? (
         <div className="flex items-center gap-4">
-          <p aria-hidden="true" className="type-label type-figure text-fg-muted">
+          <p aria-hidden="true" className={cn("type-label type-figure text-fg-muted", state.lastVisible === 0 && "invisible")}>
             <span className="text-fg">{pad(state.lastVisible)}</span> / {pad(total)}
           </p>
           <div className="flex items-center gap-1">
@@ -84,7 +85,10 @@ export function RailControls({ state, total, trackRef, href, hrefLabel }: RailCo
   );
 }
 
-/** The rail's scroll position as a blueprint segment on a hairline (custom properties from useRailState). */
+/**
+ * The rail's scroll position as a blueprint segment on a hairline (custom properties from
+ * useRailState; the segment has no width until the rail is first measured).
+ */
 export function RailProgress() {
   return (
     <div aria-hidden="true" className="relative h-px w-full bg-line">
