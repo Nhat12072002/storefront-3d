@@ -2,11 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import { expect, openPage, openProduct, pickSwatch, PRODUCTS, test, type ProductRef } from "./fixtures";
 
-const { sottoOne } = PRODUCTS;
-/** A turntable: its front still stands at azimuth -28° (332°), 21° up; its side still at 90°, 9° up. */
-const okuriTt1: ProductRef = { slug: "okuri-tt1", name: "Okuri TT-1" };
-/** Over-ear headphones whose cups come apart: the driver inside is only seen with them open. */
-const calderDrift: ProductRef = { slug: "calder-drift", name: "Calder Drift" };
+const { sottoOne, okuriTt1, calderDrift } = PRODUCTS;
 
 /** The live view may download three.js and compile shaders first. */
 const LIVE_VIEW_TIMEOUT_MS = 45_000;

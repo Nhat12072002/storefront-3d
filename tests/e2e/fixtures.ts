@@ -44,6 +44,10 @@ export const PRODUCTS = {
   sottoOne: { slug: "sotto-one", name: "Sotto One", category: "Headphones", categorySlug: "headphones" },
   /** One option per colour, so it adds to the cart straight away; above the free-shipping line. */
   calderCan: { slug: "calder-can", name: "Calder Can" },
+  /** A turntable: its front still stands at azimuth -28° (332°), 21° up; its side still at 90°, 9° up. */
+  okuriTt1: { slug: "okuri-tt1", name: "Okuri TT-1" },
+  /** Over-ear headphones whose cups come apart: the driver inside is only seen with them open. */
+  calderDrift: { slug: "calder-drift", name: "Calder Drift" },
 } as const;
 
 export interface ProductRef {

@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 
-import { expect, openPage, openProduct, test, type ProductRef } from "./fixtures";
+import { expect, openPage, openProduct, PRODUCTS, test } from "./fixtures";
 
 /**
  * Anatomy: an over-ear product taken apart as its plate passes through the viewport, drawn as a
@@ -10,8 +10,7 @@ import { expect, openPage, openProduct, test, type ProductRef } from "./fixtures
  */
 
 const HOME_TITLE = "Measured first, then lived with.";
-const calderDrift: ProductRef = { slug: "calder-drift", name: "Calder Drift" };
-const okuriTt1: ProductRef = { slug: "okuri-tt1", name: "Okuri TT-1" };
+const { calderDrift, okuriTt1 } = PRODUCTS;
 
 /** The live view may download three.js, prepare the model and compile shaders first. */
 const LIVE_TIMEOUT_MS = 45_000;
