@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   title: "New coupon",
 };
 
-/** A new discount code. The header is static; the form checks the session, so it streams in. */
+/** A new discount code (`coupons.manage`). The header is static; the form checks the session, so it streams in. */
 export default function AdminNewCouponPage() {
   return (
     <>

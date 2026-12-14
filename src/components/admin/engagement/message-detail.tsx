@@ -15,9 +15,10 @@ import { ICON_PROPS } from "@/components/ui/icon";
 import { Skeleton } from "@/components/ui/skeleton";
 import { routes } from "@/config/routes";
 import { STORE } from "@/config/store";
+import { can } from "@/domain/access/can";
 import { ORDER_STATUS_LABELS } from "@/domain/orders";
 import { ContactStatus } from "@/generated/prisma/enums";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { getAdminMessage, type AdminMessageDetail } from "@/server/admin";
 
 import { formatAdminDateTime } from "./format";
@@ -59,11 +60,12 @@ function replyHref(message: AdminMessageDetail): string {
 }
 
 /**
- * The order the sender names: linked when the number matches an order, said plainly when not. The
- * email match is a hint, never proof: the contact form is public and does not verify the address, so
- * the admin confirms with the order's own address before changing the order.
+ * The order the sender names: linked when the number matches an order the role may open
+ * (`orders.view`), said plainly otherwise. The email match is a hint, never proof: the contact form is
+ * public and does not verify the address, so the admin confirms with the order's own address before
+ * changing the order.
  */
-function OrderFact({ message }: { message: AdminMessageDetail }) {
+function OrderFact({ message, canOpenOrder }: { message: AdminMessageDetail; canOpenOrder: boolean }) {
   if (!message.orderNumber) return <span className="text-fg-muted">Not given</span>;
   if (!message.order) {
     return (
@@ -77,9 +79,13 @@ function OrderFact({ message }: { message: AdminMessageDetail }) {
   return (
     <span className="flex flex-col gap-1">
       <span>
-        <Link href={routes.adminOrder(order.id)} className={`${INLINE_LINK_CLASSES} type-figure`}>
-          {order.number}
-        </Link>
+        {canOpenOrder ? (
+          <Link href={routes.adminOrder(order.id)} className={`${INLINE_LINK_CLASSES} type-figure`}>
+            {order.number}
+          </Link>
+        ) : (
+          <span className="type-figure">{order.number}</span>
+        )}
         <span className="text-fg-muted"> · {ORDER_STATUS_LABELS[order.status]}</span>
       </span>
       <span className="text-caption text-fg-muted">
@@ -92,7 +98,7 @@ function OrderFact({ message }: { message: AdminMessageDetail }) {
 }
 
 /** Who wrote and what they wrote about; the topic, the date and the status stand in the header. */
-function senderFacts(message: AdminMessageDetail): DefinitionItem[] {
+function senderFacts(message: AdminMessageDetail, canOpenOrder: boolean): DefinitionItem[] {
   return [
     { term: "Name", value: message.name },
     {
@@ -103,21 +109,26 @@ function senderFacts(message: AdminMessageDetail): DefinitionItem[] {
         </a>
       ),
     },
-    { term: "Order", value: <OrderFact message={message} /> },
+    { term: "Order", value: <OrderFact message={message} canOpenOrder={canOpenOrder} /> },
   ];
 }
 
 /**
  * One message: the header with its status and actions, the text as the sender wrote it (line breaks
  * kept), and the sender's facts beside it. Reads the session, the id and the message, so it renders
- * under the page's <Suspense>; an unknown id is the admin's not-found page.
+ * under the page's <Suspense>; an unknown id is the admin's not-found page. It needs `messages.view`.
+ *
+ * The status controls, and marking a new message read on view, come with `messages.manage` only: a
+ * role that may only read (a Viewer) leaves a new message new, so it still stands out to whoever
+ * answers it. Replying by email needs no permission of the shop's: it opens the reader's mail program.
  */
 export async function MessageDetail({ params }: { params: Promise<{ messageId: string }> }) {
-  await requireAdmin();
+  const staff = await requirePermission("messages.view");
   const { messageId } = await params;
   const message = await getAdminMessage(messageId);
   if (!message) notFound();
 
+  const canManage = can(staff.access, "messages.manage");
   const idPrefix = `message-${message.id}`;
   return (
     <>
@@ -134,7 +145,7 @@ export async function MessageDetail({ params }: { params: Promise<{ messageId: s
         }
         actions={
           <>
-            <MessageStatusActions messageId={message.id} status={message.status} />
+            {canManage ? <MessageStatusActions messageId={message.id} status={message.status} /> : null}
             <a href={replyHref(message)} className={buttonStyles({ variant: "primary", size: "sm" })}>
               <Mail {...ICON_PROPS} className="size-4" />
               Reply by email
@@ -142,13 +153,13 @@ export async function MessageDetail({ params }: { params: Promise<{ messageId: s
           </>
         }
       />
-      <MarkReadOnView messageId={message.id} isNew={message.status === ContactStatus.NEW} />
+      {canManage ? <MarkReadOnView messageId={message.id} isNew={message.status === ContactStatus.NEW} /> : null}
       <div className={DETAIL_GRID_CLASSES}>
         <Panel title="Message" id={`${idPrefix}-text`} index={1}>
           <p className="max-w-[68ch] text-body whitespace-pre-line wrap-break-word text-fg">{message.message}</p>
         </Panel>
         <Panel title="Sender" id={`${idPrefix}-sender`} index={2}>
-          <DefinitionList items={senderFacts(message)} />
+          <DefinitionList items={senderFacts(message, can(staff.access, "orders.view"))} />
         </Panel>
       </div>
     </>

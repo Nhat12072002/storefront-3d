@@ -1,6 +1,7 @@
 /**
- * The people of the demo: the admin, the demo customer, generated customers with accounts, and guests
- * who check out without one. Users and their saved addresses become rows; guests only appear on orders.
+ * The people of the demo: the admin, the demo customer, the staff test accounts, generated customers
+ * with accounts, and guests who check out without one. Users and their saved addresses become rows;
+ * guests only appear on orders.
  */
 import { SHIPPING_COUNTRIES, type ShippingCountryCode } from "@/config/store";
 import { slugify } from "@/lib/utils";
@@ -43,9 +44,16 @@ export interface SeedAccountCredentials {
   passwordHash: string;
 }
 
+/** A staff test account: the preset role it holds (an id from STAFF_TEST_PROFILES) and its sign-in. */
+export interface SeedStaffCredentials extends SeedAccountCredentials {
+  roleId: string;
+}
+
 export interface SeedAccounts {
   admin: SeedAccountCredentials;
   customer: SeedAccountCredentials;
+  /** The configured staff test accounts; empty when no SEED_STAFF_* password is set. */
+  staff: readonly SeedStaffCredentials[];
 }
 
 export interface Person {
@@ -155,7 +163,7 @@ export function createGeneratedCustomers(factory: PersonFactory, rng: Rng, now: 
   );
 }
 
-/** The admin or the demo customer: fixed profile, email from the environment. */
+/** The admin, the demo customer or a staff test account: fixed profile, email from the environment. */
 export function createAccountPerson(profile: SeedAccountProfile, email: string, now: Date): Person {
   for (const address of profile.addresses) assertValidAddress(address);
   return {

@@ -3,9 +3,10 @@ import "server-only";
 /**
  * Authentication entry point (contract: docs/CONVENTIONS.md section 6).
  *
- * Application code uses `getCurrentUser`, `requireUser` and `requireAdmin` and never reads the session
- * cookie itself. `createSession`, `destroySession`, `hashPassword` and `verifyPassword` exist for the auth
- * and account actions and services.
+ * Application code uses `getCurrentUser` and `requireUser` for the store and the account, the staff
+ * checks of ./access.ts for the admin, and never reads the session cookie itself. `createSession`,
+ * `destroySession`, `hashPassword` and `verifyPassword` exist for the auth and account actions and
+ * services.
  *
  * How `getCurrentUser` is memoised
  * --------------------------------
@@ -19,10 +20,10 @@ import "server-only";
  *    change.
  *
  * 2. In Server Actions and Route Handlers every call runs one uncached database lookup. These are the places
- *    where authorization decisions are made, so a revoked or expired session must fail at once, and this is
- *    the only place where sliding renewal can happen, because it needs a writable cookie. The bundled guide
- *    does the same: its actions re-read the session directly instead of going through the private cache
- *    (step 5).
+ *    where authorization decisions are made, so a revoked, expired or disabled session must fail at once, and
+ *    this is the only place where sliding renewal can happen, because it needs a writable cookie. The bundled
+ *    guide does the same: its actions re-read the session directly instead of going through the private
+ *    cache (step 5).
  *
  * `isRenderPass()` picks the path with React `cache()`, which memoises inside a render pass and runs the
  * function on every call in Server Actions and Route Handlers ("Creating a Data Access Layer" in
@@ -32,16 +33,26 @@ import "server-only";
  * (docs/app/api-reference/directives/use-cache-private.md) says development keeps private entries in memory,
  * keyed by the request's cookies and headers, and serves the previous request's entry while a fresh one is
  * generated: a session deleted a moment earlier would still be accepted once.
+ *
+ * The staff checks follow the same two paths, with their own render read (a "seconds" snapshot that
+ * carries the staff access; ./access.ts says why).
  */
-import { notFound, redirect } from "next/navigation";
+import { redirect } from "next/navigation";
 
 import { routes } from "@/config/routes";
-import { Role } from "@/generated/prisma/enums";
 import type { SessionUser } from "@/types/account";
 
 import { isRenderPass } from "./render-pass";
 import { readSessionUserForRender, readSessionUserForRequest } from "./session";
 
+export {
+  authorize,
+  authorizeRequest,
+  getCurrentStaff,
+  isCurrentUserStaff,
+  requirePermission,
+  requireStaff,
+} from "./access";
 export { hashPassword, verifyPassword } from "./password";
 export { createSession, destroySession } from "./session";
 
@@ -61,13 +72,5 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
 export async function requireUser(nextPath?: string): Promise<SessionUser> {
   const user = await getCurrentUser();
   if (!user) redirect(routes.signIn(nextPath ?? routes.account()));
-  return user;
-}
-
-/** The signed-in administrator. Signed out: redirect to sign-in. Signed in without the role: not found. */
-export async function requireAdmin(): Promise<SessionUser> {
-  const user = await getCurrentUser();
-  if (!user) redirect(routes.signIn(routes.admin()));
-  if (user.role !== Role.ADMIN) notFound();
   return user;
 }

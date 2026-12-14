@@ -5,6 +5,11 @@ vi.mock("next/cache", async (importOriginal) => ({
   io: async () => undefined,
 }));
 vi.mock("next/headers", () => import("./support/request-context"));
+// The real audit writer, watched, so one test can make the export's record fail.
+vi.mock("@/server/admin/access/audit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/server/admin/access/audit")>();
+  return { ...actual, recordExport: vi.fn(actual.recordExport) };
+});
 
 import { NextRequest } from "next/server";
 
@@ -15,7 +20,13 @@ import {
   setReviewStatusAction,
 } from "@/actions/admin/engagement";
 import { GET as exportSubscribers } from "@/app/(admin)/admin/newsletter/export/route";
-import { ContactStatus, OrderStatus, ProductStatus, ReviewStatus, Role } from "@/generated/prisma/enums";
+import { MarkReadOnView, MessageStatusActions } from "@/components/admin/engagement/message-actions";
+import { MessageDetail } from "@/components/admin/engagement/message-detail";
+import { MessageList, NewMessagesMeta } from "@/components/admin/engagement/message-list";
+import { PendingReviewsMeta, ReviewList } from "@/components/admin/engagement/review-list";
+import { NewsletterFigures, SubscriberExportLink, SubscriberList } from "@/components/admin/engagement/subscriber-list";
+import { DataTable } from "@/components/admin/kit";
+import { ContactStatus, OrderStatus, ProductStatus, ReviewStatus } from "@/generated/prisma/enums";
 import { createSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import {
@@ -24,6 +35,7 @@ import {
   SUBSCRIBER_LIST,
   subscriberExportHref,
 } from "@/lib/validation/admin/engagement";
+import { ACCOUNT_RATE_LIMITS } from "@/server/account/rate-limits";
 import {
   countNewMessages,
   countPendingReviews,
@@ -34,15 +46,22 @@ import {
   listAdminReviews,
   listNewsletterSubscribers,
   listNewsletterSubscribersForExport,
+  markMessageRead,
+  removeNewsletterSubscriber,
+  setMessageStatus,
+  setReviewStatus,
   toCsvField,
   type AdminSubscriberRow,
 } from "@/server/admin";
+import { recordExport } from "@/server/admin/access/audit";
 import { CacheTags } from "@/server/cache-tags";
 
 import { hasSeededDatabase } from "../setup/test-db";
 import { cacheCalls, resetCacheCalls } from "../stubs/next-cache";
 import { createCommerceFixture, type CommerceFixture } from "./support/commerce-fixtures";
+import { describeGuardRows, findElements, findElementsWhere } from "./support/guard-rows";
 import { CookieJar, runInRequest } from "./support/request-context";
+import { asAccount, createStaff, destroyStaff, exactly, expectForbidden, grantOwner } from "./support/staff";
 
 /**
  * The admin's engagement area: review moderation, the contact inbox and the newsletter list. Every
@@ -52,7 +71,8 @@ import { CookieJar, runInRequest } from "./support/request-context";
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
-const NOT_FOUND_DIGEST = "NEXT_HTTP_ERROR_FALLBACK;404";
+const VIEWER_ROLE_ID = "role-viewer";
+const SUPPORT_ROLE_ID = "role-support";
 /** Well-formed, but no row has it. */
 const UNKNOWN_ID = "cengagementunknown00000000";
 const MALFORMED_ID = "../../etc/passwd";
@@ -75,6 +95,7 @@ function refreshCount(): number {
 
 describe.skipIf(!hasSeededDatabase)("admin engagement", () => {
   let fixture: CommerceFixture;
+  let customerId = "";
   const adminJar = new CookieJar();
   const customerJar = new CookieJar();
 
@@ -82,16 +103,12 @@ describe.skipIf(!hasSeededDatabase)("admin engagement", () => {
   const asCustomer = <T>(work: () => Promise<T>) => runInRequest(customerJar, work);
   const signedOut = <T>(work: () => Promise<T>) => runInRequest(new CookieJar(), work);
 
-  async function expectAdminOnly(work: () => Promise<unknown>): Promise<void> {
-    await expect(asCustomer(work)).rejects.toMatchObject({ digest: NOT_FOUND_DIGEST });
-    await expect(signedOut(work)).rejects.toMatchObject({ digest: expect.stringMatching(/^NEXT_REDIRECT;/) });
-  }
-
   beforeAll(async () => {
     fixture = await createCommerceFixture();
     const admin = await fixture.createCustomer("engagement-admin");
-    await db.user.update({ where: { id: admin.id }, data: { role: Role.ADMIN } });
+    await grantOwner(admin.id);
     const customer = await fixture.createCustomer("engagement-customer");
+    customerId = customer.id;
     await runInRequest(adminJar, () => createSession(admin.id));
     await runInRequest(customerJar, () => createSession(customer.id));
   });
@@ -102,6 +119,7 @@ describe.skipIf(!hasSeededDatabase)("admin engagement", () => {
     await db.newsletterSubscriber.deleteMany({ where: { email: { endsWith: domain } } });
     // Removes the users (and their sessions) and the products (and their reviews).
     await fixture.destroy();
+    await destroyStaff();
   });
 
   beforeEach(() => {
@@ -258,17 +276,6 @@ describe.skipIf(!hasSeededDatabase)("admin engagement", () => {
       const result = await list({ page: "9" });
       expect(result).toMatchObject({ page: 1, pageCount: 1, total: 5 });
       expect(result.items).toHaveLength(5);
-    });
-
-    it("is for admins only, and so is changing a status", async () => {
-      await expectAdminOnly(() => listAdminReviews(REVIEW_LIST.parse({})));
-      await expectAdminOnly(() => countPendingReviews());
-      await expectAdminOnly(() =>
-        setReviewStatusAction({ reviewId: reviews.pendingOld, status: ReviewStatus.PUBLISHED }),
-      );
-      const review = await db.review.findUniqueOrThrow({ where: { id: reviews.pendingOld } });
-      expect(review.status).toBe(ReviewStatus.PENDING);
-      expect(cacheCalls).toEqual([]);
     });
 
     it("publishes a review, recomputes the product's rating and expires what the store reads", async () => {
@@ -558,18 +565,6 @@ describe.skipIf(!hasSeededDatabase)("admin engagement", () => {
       expect(await asAdmin(() => getAdminMessage(MALFORMED_ID))).toBeNull();
     });
 
-    it("is for admins only, and so is every status change", async () => {
-      await expectAdminOnly(() => listAdminMessages(MESSAGE_LIST.parse({})));
-      await expectAdminOnly(() => getAdminMessage(messages.orderNamed));
-      await expectAdminOnly(() => countNewMessages());
-      await expectAdminOnly(() =>
-        setMessageStatusAction({ messageId: messages.orderNamed, status: ContactStatus.ARCHIVED }),
-      );
-      await expectAdminOnly(() => markMessageReadAction(messages.orderNamed));
-      expect(await statusOf(messages.orderNamed)).toBe(ContactStatus.NEW);
-      expect(cacheCalls).toEqual([]);
-    });
-
     it("marks a message read when it is opened, once, and only from new", async () => {
       const newBefore = await asAdmin(() => countNewMessages());
       const first = await asAdmin(() => markMessageReadAction(messages.orderNamed));
@@ -726,13 +721,8 @@ describe.skipIf(!hasSeededDatabase)("admin engagement", () => {
       expect(Date.now() - new Date(after.recentSince).getTime()).toBeLessThan(30 * DAY_MS + 60_000);
     });
 
-    it("removes a subscriber for good, for admins only", async () => {
+    it("removes a subscriber for good", async () => {
       const doomed = await createSubscriber({ label: "fay", source: "home", age: DAY_MS });
-      await expectAdminOnly(() => removeNewsletterSubscriberAction(doomed));
-      await expectAdminOnly(() => listNewsletterSubscribers(SUBSCRIBER_LIST.parse({})));
-      await expectAdminOnly(() => getNewsletterFigures());
-      expect(await db.newsletterSubscriber.count({ where: { id: doomed } })).toBe(1);
-
       const removed = await asAdmin(() => removeNewsletterSubscriberAction(doomed));
       expect(removed).toEqual({
         ok: true,
@@ -876,6 +866,314 @@ describe.skipIf(!hasSeededDatabase)("admin engagement", () => {
           "'+ben@example.com,unsubscribed,,2026-11-02T09:00:00.000Z,2026-12-05T08:30:00.000Z\r\n",
       );
       expect(formatSubscribersCsv([])).toBe("\uFEFFemail,status,source,subscribed_at,unsubscribed_at\r\n");
+    });
+  });
+
+  // \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Who may do what \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+
+  describe("who may see and handle reviews, messages and subscribers", () => {
+    /** One record per row that changes one, so a row's allowed try never moves another row's target. */
+    const targets = {
+      review: "",
+      reviewService: "",
+      message: "",
+      messageService: "",
+      messageRead: "",
+      messageReadService: "",
+      subscriber: "",
+      subscriberService: "",
+    };
+    const reviewStatus = (id: string) => db.review.findUnique({ where: { id }, select: { status: true } });
+    const messageStatus = (id: string) => db.contactMessage.findUnique({ where: { id }, select: { status: true } });
+    const subscriberCount = (id: string) => db.newsletterSubscriber.count({ where: { id } });
+    const exportCount = () => db.accessEvent.count({ where: { action: "data.exported" } });
+    /** This run's subscribers only; the export rows below include one made for them. */
+    const runDomain = () => `itest-${fixture.run}.example`;
+    const exportRequest = (search = "") =>
+      new NextRequest(`http://localhost/admin/newsletter/export?q=${encodeURIComponent(runDomain())}${search}`);
+
+    async function createGuardMessage(label: string): Promise<string> {
+      const message = await db.contactMessage.create({
+        data: {
+          name: `Guard ${label}`,
+          email: fixture.email(`guard-${label}`),
+          topic: "other",
+          status: ContactStatus.NEW,
+          message: `Written by a guard row, ref ${fixture.run}.`,
+        },
+        select: { id: true },
+      });
+      return message.id;
+    }
+
+    beforeAll(async () => {
+      for (const key of ["review", "reviewService"] as const) {
+        const review = await db.review.create({
+          data: {
+            productId: fixture.products.backorder.id,
+            rating: 4,
+            status: ReviewStatus.PENDING,
+            authorName: "Guard",
+            title: `Guard ${key}`,
+            body: "Written by a guard row.",
+          },
+          select: { id: true },
+        });
+        targets[key] = review.id;
+      }
+      for (const key of ["message", "messageService", "messageRead", "messageReadService"] as const) {
+        targets[key] = await createGuardMessage(key);
+      }
+      for (const key of ["subscriber", "subscriberService"] as const) {
+        const subscriber = await db.newsletterSubscriber.create({
+          data: { email: fixture.email(`guard-${key.toLowerCase()}`), source: "footer" },
+          select: { id: true },
+        });
+        targets[key] = subscriber.id;
+      }
+      // Still subscribed when the export tests run, whatever the removal rows took away.
+      await db.newsletterSubscriber.create({ data: { email: fixture.email("guard-export"), source: "home" } });
+    });
+
+    describeGuardRows(
+      [
+        {
+          name: "setReviewStatusAction",
+          kind: "action",
+          needs: "reviews.moderate",
+          run: () => setReviewStatusAction({ reviewId: targets.review, status: ReviewStatus.PUBLISHED }),
+          state: () => reviewStatus(targets.review),
+        },
+        {
+          name: "setReviewStatus",
+          kind: "service",
+          needs: "reviews.moderate",
+          run: () => setReviewStatus({ reviewId: targets.reviewService, status: ReviewStatus.REJECTED }),
+          state: () => reviewStatus(targets.reviewService),
+        },
+        { name: "listAdminReviews", kind: "read", needs: "reviews.view", run: () => listAdminReviews(REVIEW_LIST.parse({})) },
+        { name: "countPendingReviews", kind: "read", needs: "reviews.view", run: () => countPendingReviews() },
+        {
+          name: "ReviewList",
+          kind: "read",
+          needs: "reviews.view",
+          run: () => ReviewList({ searchParams: Promise.resolve({ q: fixture.run }) }),
+        },
+        { name: "PendingReviewsMeta", kind: "read", needs: "reviews.view", run: () => PendingReviewsMeta() },
+        {
+          name: "setMessageStatusAction",
+          kind: "action",
+          needs: "messages.manage",
+          run: () => setMessageStatusAction({ messageId: targets.message, status: ContactStatus.ARCHIVED }),
+          state: () => messageStatus(targets.message),
+        },
+        {
+          name: "setMessageStatus",
+          kind: "service",
+          needs: "messages.manage",
+          run: () => setMessageStatus({ messageId: targets.messageService, status: ContactStatus.ARCHIVED }),
+          state: () => messageStatus(targets.messageService),
+        },
+        {
+          name: "markMessageReadAction",
+          kind: "action",
+          needs: "messages.manage",
+          run: () => markMessageReadAction(targets.messageRead),
+          state: () => messageStatus(targets.messageRead),
+        },
+        {
+          name: "markMessageRead",
+          kind: "service",
+          needs: "messages.manage",
+          run: () => markMessageRead(targets.messageReadService),
+          state: () => messageStatus(targets.messageReadService),
+        },
+        { name: "listAdminMessages", kind: "read", needs: "messages.view", run: () => listAdminMessages(MESSAGE_LIST.parse({})) },
+        { name: "countNewMessages", kind: "read", needs: "messages.view", run: () => countNewMessages() },
+        { name: "getAdminMessage", kind: "read", needs: "messages.view", run: () => getAdminMessage(targets.message) },
+        {
+          name: "MessageList",
+          kind: "read",
+          needs: "messages.view",
+          run: () => MessageList({ searchParams: Promise.resolve({ q: `ref ${fixture.run}` }) }),
+        },
+        {
+          name: "MessageDetail",
+          kind: "read",
+          needs: "messages.view",
+          run: () => MessageDetail({ params: Promise.resolve({ messageId: targets.message }) }),
+        },
+        { name: "NewMessagesMeta", kind: "read", needs: "messages.view", run: () => NewMessagesMeta() },
+        {
+          name: "removeNewsletterSubscriberAction",
+          kind: "action",
+          needs: "newsletter.manage",
+          run: () => removeNewsletterSubscriberAction(targets.subscriber),
+          state: () => subscriberCount(targets.subscriber),
+        },
+        {
+          name: "removeNewsletterSubscriber",
+          kind: "service",
+          needs: "newsletter.manage",
+          run: () => removeNewsletterSubscriber(targets.subscriberService),
+          state: () => subscriberCount(targets.subscriberService),
+        },
+        {
+          name: "listNewsletterSubscribers",
+          kind: "read",
+          needs: "newsletter.view",
+          run: () => listNewsletterSubscribers(SUBSCRIBER_LIST.parse({})),
+        },
+        { name: "getNewsletterFigures", kind: "read", needs: "newsletter.view", run: () => getNewsletterFigures() },
+        {
+          name: "SubscriberList",
+          kind: "read",
+          needs: "newsletter.view",
+          run: () => SubscriberList({ searchParams: Promise.resolve({ q: fixture.run }) }),
+        },
+        { name: "NewsletterFigures", kind: "read", needs: "newsletter.view", run: () => NewsletterFigures() },
+        {
+          name: "listNewsletterSubscribersForExport",
+          kind: "read",
+          needs: "newsletter.export",
+          run: () => listNewsletterSubscribersForExport(SUBSCRIBER_LIST.parse({ q: runDomain() })),
+        },
+        {
+          name: "GET /admin/newsletter/export",
+          kind: "route",
+          needs: "newsletter.export",
+          run: () => exportSubscribers(exportRequest()),
+          state: exportCount,
+        },
+      ],
+      () => ({ id: customerId }),
+    );
+
+    it("leaves a new message new when a role that may only read messages opens it", async () => {
+      const messageId = await createGuardMessage("viewer");
+      const viewer = await createStaff(VIEWER_ROLE_ID);
+      const tree = await asAccount(viewer, () => MessageDetail({ params: Promise.resolve({ messageId }) }));
+
+      // Nothing on the page would mark it read, nor offer to change its status.
+      expect(findElements(tree, MarkReadOnView)).toHaveLength(0);
+      expect(findElements(tree, MessageStatusActions)).toHaveLength(0);
+      // And had the browser called the action anyway, it is refused.
+      expectForbidden(await asAccount(viewer, () => markMessageReadAction(messageId)));
+      expect(await messageStatus(messageId)).toEqual({ status: ContactStatus.NEW });
+    });
+
+    it("marks a new message read on view, and offers its status controls, to a role that handles messages", async () => {
+      const messageId = await createGuardMessage("support");
+      const support = await createStaff(SUPPORT_ROLE_ID);
+      const tree = await asAccount(support, () => MessageDetail({ params: Promise.resolve({ messageId }) }));
+
+      expect(findElements(tree, MarkReadOnView).map((element) => element.props)).toEqual([{ messageId, isNew: true }]);
+      expect(findElements(tree, MessageStatusActions)).toHaveLength(1);
+    });
+
+    it("links the order a message names only for a role that may open orders", async () => {
+      const message = await db.contactMessage.create({
+        data: {
+          name: "Guard order",
+          email: fixture.email("guard-order"),
+          topic: "order",
+          orderNumber: "SOT-00000",
+          status: ContactStatus.READ,
+          message: `Written by a guard row, ref ${fixture.run}.`,
+        },
+        select: { id: true },
+      });
+      const orderFact = (tree: unknown) => findElementsWhere(tree, (props) => "canOpenOrder" in props)[0]?.props.canOpenOrder;
+      const render = (account: { id: string }) =>
+        asAccount(account, () => MessageDetail({ params: Promise.resolve({ messageId: message.id }) }));
+
+      expect(orderFact(await render(await createStaff(VIEWER_ROLE_ID)))).toBe(true);
+      expect(orderFact(await render(await createStaff(exactly("messages.manage"))))).toBe(false);
+    });
+
+    it("shows the moderation buttons only to a role that may moderate", async () => {
+      const columnsFor = async (account: { id: string }) => {
+        const tree = await asAccount(account, () => ReviewList({ searchParams: Promise.resolve({ q: fixture.run }) }));
+        return (findElements(tree, DataTable)[0]?.props.columns as { key: string }[]).map((column) => column.key);
+      };
+      expect(await columnsFor(await createStaff(VIEWER_ROLE_ID))).not.toContain("actions");
+      expect(await columnsFor(await createStaff(SUPPORT_ROLE_ID))).toContain("actions");
+    });
+
+    it("offers removal and the export only to the roles that hold them", async () => {
+      const viewer = await createStaff(VIEWER_ROLE_ID);
+      const support = await createStaff(SUPPORT_ROLE_ID);
+      const exporter = await createStaff(exactly("newsletter.export"));
+      const columnsFor = async (account: { id: string }) => {
+        const tree = await asAccount(account, () => SubscriberList({ searchParams: Promise.resolve({ q: fixture.run }) }));
+        return (findElements(tree, DataTable)[0]?.props.columns as { key: string }[]).map((column) => column.key);
+      };
+      const exportLink = (account: { id: string }) =>
+        asAccount(account, () => SubscriberExportLink({ searchParams: Promise.resolve({}) }));
+
+      expect(await columnsFor(viewer)).not.toContain("actions");
+      expect(await columnsFor(support)).toContain("actions");
+      expect(await exportLink(viewer)).toBeNull();
+      expect(await exportLink(support)).toBeNull();
+      expect(await exportLink(exporter)).not.toBeNull();
+    });
+
+    describe("the export's record and budget", () => {
+      it("records each export before it answers: who, how many rows and which filters, never the search text", async () => {
+        const exporter = await createStaff(exactly("newsletter.export"));
+        const response = await asAccount(exporter, () => exportSubscribers(exportRequest("&status=subscribed")));
+        expect(response.status).toBe(200);
+        const rows = (await response.text()).split("\r\n").slice(1, -1);
+
+        const events = await db.accessEvent.findMany({
+          where: { actorId: exporter.id },
+          select: { action: true, outcome: true, targetType: true, targetId: true, targetName: true, details: true },
+        });
+        expect(events).toEqual([
+          {
+            action: "data.exported",
+            outcome: "done",
+            targetType: "export",
+            targetId: null,
+            targetName: "Newsletter subscribers",
+            details: { kind: "newsletter", rows: rows.length, filters: { search: "yes", status: "subscribed" } },
+          },
+        ]);
+        expect(rows.length).toBeGreaterThan(0);
+        expect(JSON.stringify(events)).not.toContain(fixture.run);
+      });
+
+      it("sends no file when the export cannot be recorded", async () => {
+        const exporter = await createStaff(exactly("newsletter.export"));
+        vi.mocked(recordExport).mockRejectedValueOnce(new Error("The audit table is unreachable."));
+        const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        try {
+          const response = await asAccount(exporter, () => exportSubscribers(exportRequest()));
+          expect(response.status).toBe(503);
+          expect(response.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+          expect(response.headers.get("content-disposition")).toBeNull();
+          expect(response.headers.get("cache-control")).toBe("private, no-store");
+          expect(await response.text()).not.toContain("@");
+        } finally {
+          logged.mockRestore();
+        }
+        expect(await db.accessEvent.count({ where: { actorId: exporter.id } })).toBe(0);
+      });
+
+      it("refuses an export beyond the actor's budget, with no file and no record", async () => {
+        const exporter = await createStaff(exactly("newsletter.export"));
+        const budget = ACCOUNT_RATE_LIMITS.newsletterExportPerActor.limit;
+        for (let attempt = 0; attempt < budget; attempt += 1) {
+          expect((await asAccount(exporter, () => exportSubscribers(exportRequest()))).status).toBe(200);
+        }
+
+        const refused = await asAccount(exporter, () => exportSubscribers(exportRequest()));
+        expect(refused.status).toBe(429);
+        expect(refused.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+        expect(refused.headers.get("content-disposition")).toBeNull();
+        expect(await refused.text()).toBe("Too many exports. Try again later.");
+        expect(await db.accessEvent.count({ where: { actorId: exporter.id, action: "data.exported" } })).toBe(budget);
+      });
     });
   });
 });

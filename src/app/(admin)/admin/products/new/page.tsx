@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { NewProductForm } from "@/components/admin/catalog/new-product-form";
 import { AdminPageHeader } from "@/components/admin/kit";
 import { Skeleton } from "@/components/ui/skeleton";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { CATALOG_LIMITS } from "@/lib/validation/admin/catalog";
 import { getAdminProductFormOptions } from "@/server/admin";
 
@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 
 /** Reads the session and the form's choices (brands, categories, colours, families): request data, under Suspense. */
 async function NewProduct() {
-  await requireAdmin();
+  await requirePermission("products.create");
   const options = await getAdminProductFormOptions();
   return <NewProductForm options={options} limits={CATALOG_LIMITS} />;
 }

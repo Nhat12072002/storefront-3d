@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
+import { SESSION_USER_SELECT } from "@/lib/auth/session-user";
 import type { AccountProfileDTO, AddressDTO } from "@/types/account";
 
 /** Columns of an address book entry; the payload is exactly `AddressDTO`. */
@@ -29,17 +30,12 @@ export const addressOrderBy = [
   { id: "desc" },
 ] satisfies Prisma.AddressOrderByWithRelationInput[];
 
-/** The columns a session exposes (`SessionUser`). Never the password hash. */
-export const sessionUserSelect = {
-  id: true,
-  email: true,
-  firstName: true,
-  lastName: true,
-  role: true,
-} satisfies Prisma.UserSelect;
-
+/**
+ * The profile goes to the browser whole (`AccountProfileDTO`), so it builds on the session's own columns
+ * only: never an access field, a status or the password flag.
+ */
 export const profileSelect = {
-  ...sessionUserSelect,
+  ...SESSION_USER_SELECT,
   phone: true,
   marketingOptIn: true,
   createdAt: true,

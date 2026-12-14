@@ -18,14 +18,23 @@ const LIMITS = {
   passwordMaxLength: PASSWORD_MAX_LENGTH,
 };
 
-/** Reads the profile and the sign-in facts (request data) under the page's Suspense. */
-async function SettingsContent() {
-  const [profile, security] = await Promise.all([getAccountProfile(), getAccountSecurity()]);
-  return <AccountSettings profile={profile} security={security} limits={LIMITS} />;
+/** `?password=required` (routes.accountPasswordRequired): where staff land while a new password is due. */
+const PASSWORD_REQUESTED = { param: "password", value: "required" } as const;
+
+type SettingsPageProps = PageProps<"/account/settings">;
+
+/** Reads the profile, the sign-in facts and the query (request data) under the page's Suspense. */
+async function SettingsContent({ searchParams }: Pick<SettingsPageProps, "searchParams">) {
+  const [profile, security, query] = await Promise.all([getAccountProfile(), getAccountSecurity(), searchParams]);
+  const flag = query[PASSWORD_REQUESTED.param];
+  const isPasswordRequested = (Array.isArray(flag) ? flag[0] : flag) === PASSWORD_REQUESTED.value;
+  return (
+    <AccountSettings profile={profile} security={security} limits={LIMITS} isPasswordRequested={isPasswordRequested} />
+  );
 }
 
 /** Profile, password and the devices signed in. */
-export default function AccountSettingsPage() {
+export default function AccountSettingsPage({ searchParams }: SettingsPageProps) {
   return (
     <PageTransition>
       <AccountHeading title="Settings" />
@@ -34,7 +43,7 @@ export default function AccountSettingsPage() {
       </p>
       <div className="mt-12 md:mt-16">
         <Suspense fallback={<AccountSettingsSkeleton />}>
-          <SettingsContent />
+          <SettingsContent searchParams={searchParams} />
         </Suspense>
       </div>
     </PageTransition>

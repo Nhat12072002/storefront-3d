@@ -14,7 +14,7 @@ import {
 import { TextLink } from "@/components/ui/text-link";
 import { routes } from "@/config/routes";
 import { ContactStatus } from "@/generated/prisma/enums";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { MESSAGE_LIST, type MessageListQuery } from "@/lib/validation/admin/engagement";
 import { countNewMessages, listAdminMessages, type AdminMessageRow } from "@/server/admin";
@@ -128,10 +128,10 @@ function MessagesEmpty({ query }: { query: MessageListQuery }) {
 /**
  * The inbox: search, status and topic filters bound to the URL, newest first. Without a status filter
  * it holds new and read messages; the archive is one filter away. Reads the session and the messages,
- * so it renders under the page's <Suspense>.
+ * so it renders under the page's <Suspense>; it needs `messages.view`.
  */
 export async function MessageList({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
-  await requireAdmin();
+  await requirePermission("messages.view");
   const query = MESSAGE_LIST.parse(await searchParams);
   const result = await listAdminMessages(query);
   return (
@@ -165,7 +165,7 @@ export function MessageListSkeleton() {
 
 /** Beside the title: how many messages nobody has opened. */
 export async function NewMessagesMeta() {
-  await requireAdmin();
+  await requirePermission("messages.view");
   const unread = await countNewMessages();
   if (unread === 0) return <StatusBadge>All read</StatusBadge>;
   return <StatusBadge tone="accent">{`${formatCount(unread)} new`}</StatusBadge>;

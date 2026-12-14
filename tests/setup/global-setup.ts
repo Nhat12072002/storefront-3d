@@ -41,7 +41,9 @@ function assertClientFor(provider: DatabaseProvider): void {
 function run(command: string, args: string[], url: string): void {
   try {
     execFileSync(command, args, {
-      env: { ...process.env, DATABASE_URL: url, DIRECT_DATABASE_URL: "", PRISMA_HIDE_UPDATE_MESSAGE: "1" },
+      // SEED_WIPE_STAFF: TEST_DATABASE_URL names a database used for nothing else, so the seed may
+      // replace the staff the suites created there, even when it is not on this machine.
+      env: { ...process.env, DATABASE_URL: url, DIRECT_DATABASE_URL: "", SEED_WIPE_STAFF: "1", PRISMA_HIDE_UPDATE_MESSAGE: "1" },
       stdio: "pipe",
       shell: process.platform === "win32",
     });

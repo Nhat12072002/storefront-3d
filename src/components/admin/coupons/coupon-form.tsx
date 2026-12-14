@@ -295,6 +295,49 @@ function AvailabilitySection({ source, idPrefix, note }: SectionProps & { note: 
   );
 }
 
+interface CouponSectionsProps extends SectionProps {
+  usageCount: number | null;
+  availabilityNote: ReactNode;
+}
+
+/** The form's five sections, in order: what the editable form and the view-only sheet both show. */
+function CouponSections({ source, idPrefix, usageCount, availabilityNote }: CouponSectionsProps) {
+  return (
+    <>
+      <CodeSection source={source} idPrefix={idPrefix} isNew={usageCount === null} />
+      <DiscountSection source={source} idPrefix={idPrefix} />
+      <ConditionsSection source={source} idPrefix={idPrefix} />
+      <LimitsSection source={source} idPrefix={idPrefix} usageCount={usageCount} />
+      <AvailabilitySection source={source} idPrefix={idPrefix} note={availabilityNote} />
+    </>
+  );
+}
+
+export interface CouponFormViewProps {
+  /** The stored coupon's values (couponFormValues). */
+  defaults: CouponFormValues;
+  /** Prefix of the sections' heading ids: unique per page instance. */
+  idPrefix: string;
+  /** Uses so far, for the limit's hint. */
+  usageCount: number;
+  /** What the availability section says about this coupon. */
+  availabilityNote: ReactNode;
+}
+
+/**
+ * The coupon as the form shows it, for a role that may see coupons but not change them: the same
+ * sections with the stored values, every control disabled by the fieldset, and no save bar. There is
+ * no form and no action behind it, so nothing here can post.
+ */
+export function CouponFormView({ defaults, idPrefix, usageCount, availabilityNote }: CouponFormViewProps) {
+  const source: FieldSource = { value: (name) => defaults[name], error: () => undefined };
+  return (
+    <fieldset disabled className="flex min-w-0 flex-col gap-10 xl:gap-12">
+      <CouponSections source={source} idPrefix={idPrefix} usageCount={usageCount} availabilityNote={availabilityNote} />
+    </fieldset>
+  );
+}
+
 export interface CouponFormProps {
   /** createCouponAction, or updateCouponAction bound to the coupon. */
   action: FormStateAction;
@@ -329,16 +372,11 @@ export function CouponForm({ action, defaults, version, idPrefix, usageCount, av
     value: (name) => values[name] ?? defaults[name],
     error: fieldError,
   };
-  const isNew = usageCount === null;
 
   return (
     <form ref={formRef} action={formAction} onSubmit={handleSubmit} noValidate className="flex flex-col">
       <div key={version} className="flex flex-col gap-10 xl:gap-12">
-        <CodeSection source={source} idPrefix={idPrefix} isNew={isNew} />
-        <DiscountSection source={source} idPrefix={idPrefix} />
-        <ConditionsSection source={source} idPrefix={idPrefix} />
-        <LimitsSection source={source} idPrefix={idPrefix} usageCount={usageCount} />
-        <AvailabilitySection source={source} idPrefix={idPrefix} note={availabilityNote} />
+        <CouponSections source={source} idPrefix={idPrefix} usageCount={usageCount} availabilityNote={availabilityNote} />
       </div>
       {state.status !== "idle" && noticeMessage ? (
         <FormNotice ref={noticeRef} tone={state.status === "success" ? "success" : "error"} className="mt-10">

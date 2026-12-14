@@ -8,6 +8,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomInt } from "node:crypto";
 
+/** The digest of the error `notFound()` throws: what a refused page, read or customer action rejects with. */
+export const NOT_FOUND_DIGEST = "NEXT_HTTP_ERROR_FALLBACK;404";
+
 interface CookieWriteOptions {
   maxAge?: number;
   expires?: Date;

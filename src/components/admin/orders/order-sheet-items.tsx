@@ -15,20 +15,22 @@ export interface OrderSheetItemsProps {
   order: OrderDetailDTO;
   /** Admin product id by order line id, for the lines whose product still exists. */
   productIds: Readonly<Record<string, string>>;
+  /** The role may open products (products.view): without it, names stay plain text. */
+  canOpenProducts: boolean;
 }
 
 /**
  * What the order holds, as it was sold: each line's cut-out, name, variant and SKU, quantity and
  * prices from the order's own snapshot (the catalogue may have changed since). A name opens the
- * product in the admin while the product exists. The order's ledger follows.
+ * product in the admin while the product exists and the role may open it. The order's ledger follows.
  */
-export function OrderSheetItems({ order, productIds }: OrderSheetItemsProps) {
+export function OrderSheetItems({ order, productIds, canOpenProducts }: OrderSheetItemsProps) {
   const money = (cents: number) => formatMoney(cents, { currency: order.currency });
   return (
     <div className="flex flex-col gap-6">
       <ul className="divide-y divide-line border-b border-line">
         {order.items.map((item) => {
-          const productId = productIds[item.id];
+          const productId = canOpenProducts ? productIds[item.id] : undefined;
           return (
             <li
               key={item.id}

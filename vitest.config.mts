@@ -24,7 +24,8 @@ export default defineConfig({
   test: {
     environment: "node",
     globalSetup: ["tests/setup/global-setup.ts"],
-    env: { DATABASE_URL: process.env.TEST_DATABASE_URL || "file:./prisma/test.db" },
+    // TEST_SQLITE_FILE gives a run its own copy (tests/setup/test-db.ts); it must stay under prisma/.
+    env: { DATABASE_URL: process.env.TEST_DATABASE_URL || `file:./${process.env.TEST_SQLITE_FILE || "prisma/test.db"}` },
     include: ["tests/unit/**/*.test.ts", "tests/integration/**/*.test.ts", "src/**/*.test.ts"],
     // Integration tests share one database, so run test files one at a time.
     fileParallelism: false,

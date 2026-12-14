@@ -10,7 +10,6 @@ import {
   type DataTableColumnShape,
 } from "@/components/admin/kit";
 import { routes } from "@/config/routes";
-import { requireAdmin } from "@/lib/auth";
 import { formatMoney } from "@/lib/money";
 import { padFigure } from "@/lib/utils";
 import { BEST_SELLER_LIMIT, getBestSellers, type BestSeller } from "@/server/admin";
@@ -20,12 +19,13 @@ import { parseDashboardPeriod, periodLabel } from "./period";
 
 const PANEL_ID = "overview-best-sellers";
 const PANEL_TITLE = "Best sellers";
-const PANEL_INDEX = 3;
 
 interface RankedSeller extends BestSeller {
   rank: number;
   /** Units as a share of the leader's, for the meter. */
   share: number;
+  /** The product still exists and the role may open products: the name links to its sheet. */
+  isLinked: boolean;
 }
 
 /**
@@ -36,12 +36,12 @@ interface RankedSeller extends BestSeller {
 const PRODUCT_LINK_CLASSES =
   "min-w-0 truncate font-medium text-fg underline decoration-transparent underline-offset-[0.22em] transition-[text-decoration-color] duration-base group-hover/row:decoration-current after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring";
 
-/** The product's name, linked to its admin page while it still exists. */
+/** The product's name, linked to its admin page while it exists and the role may open it. */
 function ProductName({ seller }: { seller: RankedSeller }) {
   return (
     <span className="flex min-w-0 items-center gap-4">
       <span className="type-figure text-fg-muted">{padFigure(seller.rank)}</span>
-      {seller.isListed ? (
+      {seller.isLinked ? (
         <Link href={routes.adminProduct(seller.productId)} className={PRODUCT_LINK_CLASSES}>
           {seller.name}
         </Link>
@@ -87,27 +87,32 @@ const SKELETON_COLUMNS: readonly DataTableColumnShape[] = COLUMNS;
 
 export interface BestSellersProps {
   searchParams: Promise<RawSearchParams>;
+  /** The panel's number on the overview, by what shows. */
+  index: number;
+  /** The role holds products.view: names link to the product sheets; otherwise they are plain text. */
+  canOpenProducts: boolean;
 }
 
 /**
- * The period's best-selling products by units, with what they brought in. Reads the session, the
- * URL and the order lines, so it streams in under its own <Suspense>.
+ * The period's best-selling products by units, with what they brought in. Needs reports.view, which
+ * the read checks; the names link into Products only for a role that may open it. Reads the session,
+ * the URL and the order lines, so it streams in under its own <Suspense>.
  */
-export async function BestSellers({ searchParams }: BestSellersProps) {
-  await requireAdmin();
+export async function BestSellers({ searchParams, index, canOpenProducts }: BestSellersProps) {
   const period = parseDashboardPeriod(await searchParams);
   const sellers = await getBestSellers(period);
   const leaderUnits = sellers[0]?.units ?? 0;
-  const rows: RankedSeller[] = sellers.map((seller, index) => ({
+  const rows: RankedSeller[] = sellers.map((seller, position) => ({
     ...seller,
-    rank: index + 1,
+    rank: position + 1,
     share: leaderUnits > 0 ? seller.units / leaderUnits : 0,
+    isLinked: canOpenProducts && seller.isListed,
   }));
 
   return (
     <Panel
       id={PANEL_ID}
-      index={PANEL_INDEX}
+      index={index}
       title={PANEL_TITLE}
       actions={<p className="mr-2 type-label text-fg-muted">{periodLabel(period)}</p>}
     >
@@ -132,9 +137,9 @@ export async function BestSellers({ searchParams }: BestSellersProps) {
 }
 
 /** The panel and its rows while the best sellers stream in. */
-export function BestSellersSkeleton() {
+export function BestSellersSkeleton({ index }: Pick<BestSellersProps, "index">) {
   return (
-    <Panel index={PANEL_INDEX} title={PANEL_TITLE}>
+    <Panel index={index} title={PANEL_TITLE}>
       <DataTableSkeleton columns={SKELETON_COLUMNS} label="Loading the best sellers" rows={BEST_SELLER_LIMIT} />
     </Panel>
   );

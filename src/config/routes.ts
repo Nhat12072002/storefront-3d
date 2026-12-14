@@ -4,6 +4,12 @@
  */
 import type { ProductListQuery } from "@/types/catalog";
 
+/**
+ * The only `returnTo` the role editor accepts (any other value is ignored): back to the add-account
+ * form, which then preselects the new role.
+ */
+export const ROLE_RETURN_TO_NEW_ACCOUNT = "new-account";
+
 export const routes = {
   home: () => "/",
 
@@ -31,6 +37,8 @@ export const routes = {
   accountOrder: (orderNumber: string) => `/account/orders/${encodeURIComponent(orderNumber)}`,
   accountAddresses: () => "/account/addresses",
   accountSettings: () => "/account/settings",
+  /** The settings with the notice that asks for a new password: where staff land while one is due. */
+  accountPasswordRequired: () => "/account/settings?password=required",
 
   // Content
   about: () => "/about",
@@ -60,6 +68,19 @@ export const routes = {
   adminSettings: () => "/admin/settings",
   adminAppearance: () => "/admin/settings/appearance",
   adminSeasons: () => "/admin/settings/seasons",
+  adminUsers: () => "/admin/users",
+  /** The add-account form; `roleId` preselects a role (the one just made from that form's "New role"). */
+  adminUserNew: (roleId?: string) =>
+    roleId ? `/admin/users/new?roleId=${encodeURIComponent(roleId)}` : "/admin/users/new",
+  adminUser: (userId: string) => `/admin/users/${userId}`,
+  adminRoles: () => "/admin/roles",
+  /** A new role, blank or starting as a copy of `fromRoleId` ("Duplicate"). */
+  adminRoleNew: (fromRoleId?: string) =>
+    fromRoleId ? `/admin/roles/new?from=${encodeURIComponent(fromRoleId)}` : "/admin/roles/new",
+  /** A new role opened from the add-account form: once created, it goes back there with the role chosen. */
+  adminRoleNewForAccount: () => `/admin/roles/new?returnTo=${ROLE_RETURN_TO_NEW_ACCOUNT}`,
+  adminRole: (roleId: string) => `/admin/roles/${roleId}`,
+  adminAudit: () => "/admin/audit",
 
   // API
   api: {

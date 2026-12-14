@@ -7,6 +7,99 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - Unreleased
+
+Staff accounts with roles. The admin opens to staff by permission, each role
+sees only its own areas, and every change to accounts and roles is kept in an
+audit log. The database migration makes every 0.3 administrator an Owner.
+
+### Added
+
+- Admin: Users, at `/admin/users`. Every account, customers and staff, with
+  search and filters by role, status and last sign-in. An account can be
+  created with a role and a password, generated and shown once or typed; and
+  from its sheet its role can change, its sign-in can be disabled and enabled,
+  its password reset, its sessions ended on every device, and an account
+  without a staff role deleted.
+- Admin: Roles, at `/admin/roles`. 42 permissions in 14 areas, and seven preset
+  roles: Owner, Admin, Manager, Catalog editor, Warehouse, Support and Viewer.
+  Roles can be created, duplicated, compared, edited and deleted. The editor
+  sets one level per area (None, View, Edit or Full) in Basic, or each
+  permission on its own in Detailed. A role's sheet lists its members, who can
+  be added and removed there, and "New role" on the new-account form opens the
+  editor and comes back with the new role chosen.
+- Admin: the audit log, at `/admin/audit`. Every change to accounts, roles and
+  passwords, refused attempts and subscriber exports, with who acted, when and
+  from which address, filtered by action, outcome, target and dates.
+- The overview shows the signed-in staff member what their role holds.
+- A staff member whose password someone else set chooses their own before the
+  admin opens. A customer in that case sees a notice in the account settings.
+- `npm run db:seed:staff` adds one test account per preset role to a database
+  that is kept, production included, and puts back a preset role that is
+  missing. `npm run db:grant-owner` makes an account an Owner again, and can set
+  its password, when no Owner can sign in.
+- The seed creates one test account per preset role when `SEED_STAFF_PASSWORD`,
+  or `SEED_STAFF_<ROLE>_PASSWORD` for one role, is set.
+
+### Changed
+
+- The admin is for staff by permission instead of for administrators only. Each
+  role sees only its sections, panels, counts, links and controls, and an admin
+  page it may not open answers 404, as it does for a customer. The not-found
+  page tells staff that their role may not open it.
+- An action the role lost since the page loaded is refused with words that name
+  the role and what it cannot do, and the page drops the control.
+- The customer list leaves staff accounts out. A staff account opens in Users.
+- The Admin link in the store header shows for every staff member.
+- An appearance preview needs the right to edit the appearance, and shows only
+  the draft of the staff member who made it.
+- The seed keeps the audit trail. It refuses a database that is not local where
+  staff have used the admin, unless `SEED_WIPE_STAFF=1` is set as well as
+  `SEED_FORCE=1`.
+- Changing your password in the account settings counts as a sign-in: the last
+  sign-in shown in the account and in the admin moves to it.
+
+### Security
+
+- Every admin page, action, service and route handler checks the permission it
+  needs. A test runs each of them signed out, as a customer, as staff that hold
+  every permission but the one it needs, and as disabled staff.
+- Nobody can give a permission they do not hold, act on their own account from
+  the admin, or act on an account or a role that is not strictly below their
+  own. Only Owners act on Owners and Admins, and the last active Owner cannot be
+  removed.
+- Changes that raise someone's access, set a password, enable or delete an
+  account, or disable an Owner ask for the actor's own password, at most ten
+  times in 15 minutes.
+- A disabled account gets the same sign-in error as a wrong password. Disabling
+  it ends its sessions and withdraws its password reset links at once. Enabling
+  it again does the same, so nothing left from before signs it in.
+- A password reset or a disable from the admin stands when it lands while the
+  account's holder signs in, changes their password or signs out their other
+  devices. The sign-in fails as for a wrong password, and the other two say the
+  password was changed elsewhere and ask to sign in again, with no session.
+- Changing a password also withdraws the account's password reset links.
+- A staff member can make at most 30 access changes in 15 minutes and 10
+  subscriber exports an hour, and every export is recorded.
+- The database refuses to change or delete an audit row.
+- On a database that is not local, the seed refuses the public demo passwords,
+  and `npm run db:seed:staff -- --remote` refuses them and a password shared by
+  two test accounts.
+
+### Upgrading
+
+- The migration `20261211215215_staff_access` adds three tables and two `User`
+  columns, inserts the preset roles and makes every account with
+  `User.role = 'ADMIN'` an Owner. It only adds, so 0.3.2 runs on a migrated
+  database. Run `npm run db:deploy` before deploying 0.4.0, then
+  `npm run db:seed:staff -- --remote` for test accounts, with a password of its
+  own for each role. `docs/DATABASES.md`,
+  "Upgrading to 0.4.0", has the order, the checks and the rollback.
+- `User.role` now only mirrors "active Owner", so a rollback to 0.3.2 gives the
+  admin to nobody else. Nothing authorizes on it: admin code uses
+  `requirePermission`, `authorize` and `authorizeRequest`
+  (`docs/CONVENTIONS.md`, section 6).
+
 ## [0.3.2] - 2026-12-12
 
 Fixes for the first production deployment, on Vercel with PostgreSQL.
@@ -220,6 +313,7 @@ render pipeline. No storefront pages yet.
 - Documentation: the README, code conventions, Next.js 16 notes and the catalogue plan.
 
 [Unreleased]: https://github.com/Nhat12072002/storefront-3d/compare/v0.3.2...HEAD
+[0.4.0]: https://github.com/Nhat12072002/storefront-3d/compare/v0.3.2...HEAD
 [0.3.2]: https://github.com/Nhat12072002/storefront-3d/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/Nhat12072002/storefront-3d/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Nhat12072002/storefront-3d/compare/v0.2.0...v0.3.0

@@ -23,10 +23,11 @@ export const viewport: Viewport = {
 /**
  * The admin's own shell, under the root layout (fonts, skip link, toasts) and without the store's
  * header, footer, cart or overlays. From lg the navigation column sits beside the page; below lg a
- * top bar opens it in a drawer. The navigation is gated: it renders only once `requireAdmin()` has
- * passed (AdminShell, under <Suspense>), so the static shell holds nothing but the wordmark and the
+ * top bar opens it in a drawer. The navigation is gated: it renders only once `requireStaff()` has
+ * passed (AdminShell, under <Suspense>), and then lists only the sections the role opens, with the
+ * role's name in its foot; the static shell holds nothing but the wordmark, unlabeled bars and the
  * page's own static parts. This layout renders the document's one <main>; pages never add another.
- * Every page and action still checks the admin itself. The admin never takes the store's saved
+ * Every page and action still checks its own permission. The admin never takes the store's saved
  * appearance (AdminArea says why), nor a season's accent or ribbon; a season's effect shows here
  * only when the admin opted it in (FocusedSeason). A copy that the browser restores from its
  * back/forward cache is reloaded (ReloadOnRestore): after signing out, Back must not show the admin.

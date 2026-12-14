@@ -4,7 +4,7 @@ import { io } from "next/cache";
 
 import { pageWindow, type AdminListResult } from "@/components/admin/kit/list-query";
 import type { Prisma } from "@/generated/prisma/client";
-import { requireAdmin } from "@/lib/auth";
+import { authorize, requirePermission } from "@/lib/auth";
 import { db } from "@/lib/db";
 import {
   firstIssueMessage,
@@ -65,7 +65,7 @@ function subscriberOrder(query: SubscriberListQuery): Prisma.NewsletterSubscribe
 export async function listNewsletterSubscribers(
   query: SubscriberListQuery,
 ): Promise<AdminListResult<AdminSubscriberRow>> {
-  await requireAdmin();
+  await requirePermission("newsletter.view");
   await io();
   const where = subscriberWhere(query);
   const total = await db.newsletterSubscriber.count({ where });
@@ -89,10 +89,11 @@ export async function listNewsletterSubscribers(
 /**
  * Every subscriber matching the list's search and filters, in its order, for the CSV export. Not
  * paginated on purpose: the file is the whole list. Four short columns per row keep even a large list
- * to a few megabytes.
+ * to a few megabytes. Bulk personal data: `newsletter.export`, and the route that sends the file
+ * records the export (data.exported) before it answers.
  */
 export async function listNewsletterSubscribersForExport(query: SubscriberListQuery): Promise<AdminSubscriberRow[]> {
-  await requireAdmin();
+  await requirePermission("newsletter.export");
   await io();
   const rows = await db.newsletterSubscriber.findMany({
     where: subscriberWhere(query),
@@ -119,7 +120,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The figures above the list. Four counts, read together. */
 export async function getNewsletterFigures(): Promise<NewsletterFigures> {
-  await requireAdmin();
+  await requirePermission("newsletter.view");
   await io();
   const now = Date.now();
   const recentSince = new Date(now - NEWSLETTER_RECENT_DAYS * DAY_MS);
@@ -140,7 +141,8 @@ const SUBSCRIBER_NOT_FOUND_MESSAGE = "This address is no longer on the list.";
  * joins as a new subscriber.
  */
 export async function removeNewsletterSubscriber(subscriberId: string): Promise<ActionResult<{ email: string }>> {
-  await requireAdmin();
+  const auth = await authorize("newsletter.manage");
+  if (!auth.ok) return auth;
   const parsed = subscriberIdSchema.safeParse(subscriberId);
   if (!parsed.success) return fail("VALIDATION", firstIssueMessage(parsed.error));
 

@@ -1,13 +1,20 @@
 import { unstable_rethrow } from "next/navigation";
 
 import { Skeleton } from "@/components/ui/skeleton";
-import { requireAdmin } from "@/lib/auth";
+import { requireStaff } from "@/lib/auth";
 import { getAdminNavCounts, type AdminNavCounts } from "@/server/admin";
 
 import { AdminBrandMark } from "./admin-brand";
 import { AdminChrome } from "./admin-chrome";
-import type { AdminNavBadges } from "./admin-nav";
-import { ADMIN_SECTIONS } from "./admin-sections";
+import type { AdminNavBadge, AdminNavBadges } from "./admin-nav";
+import { visibleAdminSections } from "./admin-sections";
+
+/**
+ * Bars the fallback draws where the index will be. Fixed, and not the number of sections: the
+ * fallback is in the static shell every visitor gets, so it must not tell how many sections a role
+ * opens, or that the admin has more than a refused visitor would see.
+ */
+const FALLBACK_BARS = 6;
 
 /** True for the error a read gets when its render was abandoned before it finished. */
 function isAbortError(error: unknown): boolean {
@@ -31,36 +38,44 @@ async function readNavCounts(): Promise<AdminNavCounts | null> {
   }
 }
 
+/** A count the role may not see is null, and gets no badge at all, not even a zero. */
 function toBadges(counts: AdminNavCounts | null): AdminNavBadges {
   if (!counts) return {};
-  return {
-    orders: { value: counts.ordersToFulfil, spoken: `${counts.ordersToFulfil} to fulfil` },
-    reviews: { value: counts.reviewsPending, spoken: `${counts.reviewsPending} to moderate` },
-    messages: { value: counts.newMessages, spoken: `${counts.newMessages} new` },
+  const badges: AdminNavBadges = {};
+  const add = (key: keyof AdminNavBadges, value: number | null, spoken: (value: number) => string) => {
+    if (value !== null) badges[key] = { value, spoken: spoken(value) } satisfies AdminNavBadge;
   };
+  add("orders", counts.ordersToFulfil, (value) => `${value} to fulfil`);
+  add("reviews", counts.reviewsPending, (value) => `${value} to moderate`);
+  add("messages", counts.newMessages, (value) => `${value} new`);
+  return badges;
 }
 
 /**
- * The gate of the admin shell. It awaits `requireAdmin()` before anything of the admin renders:
- * signed out, the visitor is sent to sign in (and back to /admin); signed in without the role, the
- * not-found screen replaces the whole admin layout, so no navigation reaches the document. Request
- * data: the layout renders it inside <Suspense> with AdminShellFallback. Pages still check the
- * admin themselves: a layout does not re-render on client navigation.
+ * The gate of the admin shell. It awaits `requireStaff()` before anything of the admin renders:
+ * signed out, the visitor is sent to sign in (and back to /admin); signed in without a staff role,
+ * the not-found screen replaces the whole admin layout, so no navigation reaches the document. Staff
+ * get the sections their role opens and the counts it may see, and the foot names the role. Request
+ * data: the layout renders it inside <Suspense> with AdminShellFallback. Pages still check for
+ * themselves: a layout does not re-render on client navigation, so after a role change a stale link
+ * can lead to a 404, never to data.
  */
 export async function AdminShell() {
-  const admin = await requireAdmin();
+  const { user, access } = await requireStaff();
   const counts = await readNavCounts();
   return (
     <AdminChrome
-      identity={{ name: `${admin.firstName} ${admin.lastName}`, email: admin.email }}
+      identity={{ name: `${user.firstName} ${user.lastName}`, email: user.email, roleName: access.roleName }}
+      sections={visibleAdminSections(access)}
       badges={toBadges(counts)}
     />
   );
 }
 
 /**
- * The shell's place while the session is checked: the wordmark, then quiet bars where the
- * sections will be. Nothing in it names a section, so a refused visitor never sees the index.
+ * The shell's place while the session is checked: the wordmark, then a fixed number of quiet bars
+ * where the sections will be. Nothing in it names or counts a section, so a refused visitor never
+ * learns what the index holds.
  */
 export function AdminShellFallback() {
   return (
@@ -70,8 +85,8 @@ export function AdminShellFallback() {
           <AdminBrandMark />
         </div>
         <div className="flex flex-col py-4">
-          {ADMIN_SECTIONS.map((section) => (
-            <div key={section.key} className="grid min-h-11 grid-cols-[2rem_minmax(0,1fr)] items-center gap-x-2 pr-4 pl-5">
+          {Array.from({ length: FALLBACK_BARS }, (_, index) => (
+            <div key={index} className="grid min-h-11 grid-cols-[2rem_minmax(0,1fr)] items-center gap-x-2 pr-4 pl-5">
               <Skeleton className="h-3 w-4" />
               <Skeleton className="h-3.5 w-24" />
             </div>

@@ -8,8 +8,12 @@ import path from "node:path";
 
 import { databaseProviderOf } from "../../src/lib/database-url";
 
-/** The SQLite test database, a copy of the seeded dev database. */
-export const TEST_DATABASE_FILE = "prisma/test.db";
+/**
+ * The SQLite test database, a copy of the seeded dev database. TEST_SQLITE_FILE names another file
+ * under prisma/ (prisma/test-catalog.db, say) so that two runs in one checkout neither replace nor
+ * delete each other's copy.
+ */
+export const TEST_DATABASE_FILE = process.env.TEST_SQLITE_FILE || "prisma/test.db";
 
 const url = process.env.DATABASE_URL;
 

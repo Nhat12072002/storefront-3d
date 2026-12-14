@@ -1,6 +1,6 @@
 import { AlertCircle, Plus } from "lucide-react";
 
-import { AdminFormSection, formatCountNoun } from "@/components/admin/kit";
+import { AdminFormSection, formatCountNoun, LockedValues } from "@/components/admin/kit";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { ICON_PROPS } from "@/components/ui/icon";
@@ -12,15 +12,29 @@ import type { AdminVariantRow } from "@/server/admin";
 
 import { StockLevelBadge } from "./badges";
 import { moneyInputValue } from "./labels";
-import type { FieldErrorOf, SheetSectionProps } from "./sheet-context";
-import { MoneyInput } from "./sheet-sections";
+import {
+  lockedChoiceProps,
+  lockedTextProps,
+  useSectionLock,
+  type FieldErrorOf,
+  type SectionLock,
+  type SheetSectionProps,
+} from "./sheet-context";
+import { MoneyInput, SectionLockNote } from "./sheet-sections";
 
 const UNIT_NOUN = { one: "unit", other: "units" };
 
 /** "Leather · Large": what sets the variant apart besides its colour. */
-function variantDetail(variant: AdminVariantRow): string | null {
+export function variantDetail(variant: AdminVariantRow): string | null {
   const parts = [variant.finish, variant.size].filter((part): part is string => Boolean(part));
   return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+/** The locks of a variant's fields: SKU and the default choice are details, then prices, then stock. */
+interface VariantLocks {
+  content: SectionLock | null;
+  price: SectionLock | null;
+  stock: SectionLock | null;
 }
 
 interface VariantRowProps {
@@ -29,6 +43,7 @@ interface VariantRowProps {
   skuMaxLength: number;
   fieldError: FieldErrorOf;
   defaultError: string | undefined;
+  locks: VariantLocks;
 }
 
 /**
@@ -36,7 +51,7 @@ interface VariantRowProps {
  * The count it was drawn with rides along (stockWas), so the save can tell an order took units
  * meanwhile; it is keyed by the count, so a re-render after a save carries the new one.
  */
-function VariantRow({ variant, row, skuMaxLength, fieldError, defaultError }: VariantRowProps) {
+function VariantRow({ variant, row, skuMaxLength, fieldError, defaultError, locks }: VariantRowProps) {
   const name = (field: string) => `variants.${row}.${field}`;
   const detail = variantDetail(variant);
   return (
@@ -60,14 +75,14 @@ function VariantRow({ variant, row, skuMaxLength, fieldError, defaultError }: Va
               maxLength={skuMaxLength}
               autoComplete="off"
               spellCheck={false}
-              className="type-figure uppercase"
+              {...lockedTextProps(locks.content, "type-figure uppercase")}
             />
           </Field>
           <Field label="Price" error={fieldError(name("price"))}>
-            <MoneyInput name="variants.price" defaultValue={moneyInputValue(variant.price)} />
+            <MoneyInput name="variants.price" defaultValue={moneyInputValue(variant.price)} lock={locks.price} />
           </Field>
           <Field label="Compare-at" error={fieldError(name("compareAtPrice"))}>
-            <MoneyInput name="variants.compareAtPrice" defaultValue={moneyInputValue(variant.compareAtPrice)} />
+            <MoneyInput name="variants.compareAtPrice" defaultValue={moneyInputValue(variant.compareAtPrice)} lock={locks.price} />
           </Field>
           <Field label="On the shelf" error={fieldError(name("stock")) ?? fieldError(name("stockWas"))} isRequired>
             <Input
@@ -75,7 +90,7 @@ function VariantRow({ variant, row, skuMaxLength, fieldError, defaultError }: Va
               defaultValue={String(variant.stock)}
               inputMode="numeric"
               autoComplete="off"
-              className="type-figure"
+              {...lockedTextProps(locks.stock, "type-figure")}
             />
           </Field>
         </div>
@@ -86,6 +101,7 @@ function VariantRow({ variant, row, skuMaxLength, fieldError, defaultError }: Va
             defaultChecked={variant.isDefault}
             label="Shown first"
             aria-invalid={defaultError && row === 0 ? true : undefined}
+            {...lockedChoiceProps(locks.content)}
           />
           <p className="type-figure text-caption text-fg-muted">
             Sells at {formatMoney(variant.effectivePrice)}
@@ -99,12 +115,18 @@ function VariantRow({ variant, row, skuMaxLength, fieldError, defaultError }: Va
 }
 
 export interface VariantsSectionProps extends SheetSectionProps {
-  /** Opens the add-variant dialog, which lives outside this form (a form cannot hold another). */
+  /** Opens the add-variant dialog, which lives outside this form (a form cannot hold another). Shown with products.edit. */
   onAddVariant: () => void;
 }
 
 export function VariantsSection({ index, sheet, limits, fieldError, onAddVariant }: VariantsSectionProps) {
   const defaultError = fieldError("defaultVariantId");
+  const locks: VariantLocks = {
+    content: useSectionLock(sheet.access.locks.content),
+    price: useSectionLock(sheet.access.locks.price),
+    stock: useSectionLock(sheet.access.locks.stock),
+  };
+  const defaultVariantId = sheet.variants.find((variant) => variant.isDefault)?.id;
   return (
     <AdminFormSection
       index={index}
@@ -112,6 +134,13 @@ export function VariantsSection({ index, sheet, limits, fieldError, onAddVariant
       title="Variants"
       description="Each colour, finish and size it comes in, with its own SKU and units on the shelf. A price left empty sells at the product's price."
     >
+      {locks.content || locks.price || locks.stock ? (
+        <div className="flex flex-col gap-2">
+          <SectionLockNote lock={locks.content} />
+          <SectionLockNote lock={locks.price} />
+          <SectionLockNote lock={locks.stock} />
+        </div>
+      ) : null}
       {sheet.variants.length === 0 ? (
         <p className="border-y border-line py-5 text-small text-fg-muted">
           No variant yet. The store sells variants, so add one before publishing.
@@ -126,29 +155,33 @@ export function VariantsSection({ index, sheet, limits, fieldError, onAddVariant
               skuMaxLength={limits.sku}
               fieldError={fieldError}
               defaultError={defaultError}
+              locks={locks}
             />
           ))}
         </ol>
       )}
+      {locks.content && defaultVariantId ? <LockedValues name="defaultVariantId" values={[defaultVariantId]} /> : null}
       {defaultError ? (
         <p className="-mt-2 flex items-start gap-2 text-caption text-error">
           <AlertCircle {...ICON_PROPS} className="mt-px size-4 shrink-0" />
           <span>{defaultError}</span>
         </p>
       ) : null}
-      <div>
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          isMagnetic={false}
-          iconStart={<Plus {...ICON_PROPS} className="size-4" />}
-          aria-haspopup="dialog"
-          onClick={onAddVariant}
-        >
-          Add a variant
-        </Button>
-      </div>
+      {sheet.access.canAddVariant ? (
+        <div>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            isMagnetic={false}
+            iconStart={<Plus {...ICON_PROPS} className="size-4" />}
+            aria-haspopup="dialog"
+            onClick={onAddVariant}
+          >
+            Add a variant
+          </Button>
+        </div>
+      ) : null}
     </AdminFormSection>
   );
 }

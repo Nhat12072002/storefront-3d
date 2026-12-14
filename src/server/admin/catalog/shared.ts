@@ -16,8 +16,8 @@ import { fail, type ActionError } from "@/types/action";
 import type { AdminStockLevel } from "./types";
 
 /**
- * Pieces the admin catalogue services share: the stock rule the admin reads, the store's cache tags
- * a catalogue write makes stale, and how a unique column refusal is recognised.
+ * Pieces the admin catalogue services share: the stock rule the admin reads, the
+ * store's cache tags a catalogue write makes stale, and how a unique column refusal is recognised.
  */
 
 /** Writers queue for SQLite's single write lock; give them time instead of failing. */

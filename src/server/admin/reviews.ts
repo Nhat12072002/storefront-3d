@@ -6,7 +6,7 @@ import { pageWindow, type AdminListResult, type SortDirection } from "@/componen
 import { summarizeRatings } from "@/domain/catalog/rating";
 import type { Prisma } from "@/generated/prisma/client";
 import { ProductStatus, ReviewStatus } from "@/generated/prisma/enums";
-import { requireAdmin } from "@/lib/auth";
+import { authorize, requirePermission } from "@/lib/auth";
 import { db } from "@/lib/db";
 import {
   firstIssueMessage,
@@ -105,7 +105,7 @@ function reviewWhere({ q, filters }: ReviewListQuery): Prisma.ReviewWhereInput {
 
 /** One page of reviews for moderation: request-time data, render it under <Suspense>. */
 export async function listAdminReviews(query: ReviewListQuery): Promise<AdminListResult<AdminReviewRow>> {
-  await requireAdmin();
+  await requirePermission("reviews.view");
   await io();
   const where = reviewWhere(query);
   const total = await db.review.count({ where });
@@ -128,7 +128,7 @@ export async function listAdminReviews(query: ReviewListQuery): Promise<AdminLis
 
 /** Reviews nobody has published or rejected yet. */
 export async function countPendingReviews(): Promise<number> {
-  await requireAdmin();
+  await requirePermission("reviews.view");
   await io();
   return db.review.count({ where: { status: ReviewStatus.PENDING } });
 }
@@ -192,7 +192,8 @@ async function refreshProductRating(tx: Prisma.TransactionClient, productId: str
  * made meanwhile.
  */
 export async function setReviewStatus(input: ReviewStatusChange): Promise<ActionResult<ReviewStatusResult>> {
-  await requireAdmin();
+  const auth = await authorize("reviews.moderate");
+  if (!auth.ok) return auth;
   const parsed = reviewStatusChangeSchema.safeParse(input);
   if (!parsed.success) return fail("VALIDATION", firstIssueMessage(parsed.error));
   const { reviewId, status, from } = parsed.data;

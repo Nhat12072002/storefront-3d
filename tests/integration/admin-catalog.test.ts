@@ -15,7 +15,7 @@ import {
   saveProductAction,
 } from "@/actions/admin/catalog";
 import { moneyInputValue } from "@/components/admin/catalog/labels";
-import { ProductStatus, Role } from "@/generated/prisma/enums";
+import { ProductStatus } from "@/generated/prisma/enums";
 import { createSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import {
@@ -39,6 +39,7 @@ import { hasSeededDatabase } from "../setup/test-db";
 import { cacheCalls, resetCacheCalls } from "../stubs/next-cache";
 import { createCommerceFixture, type CommerceFixture } from "./support/commerce-fixtures";
 import { CookieJar, runInRequest } from "./support/request-context";
+import { grantOwner } from "./support/staff";
 
 /**
  * The admin catalogue: the product list, a new product, the product sheet, archiving, and the
@@ -169,7 +170,7 @@ describe.skipIf(!hasSeededDatabase)("admin catalogue", () => {
     categoryId = plenty.categoryId;
     categorySlug = plenty.category.slug;
     const admin = await fixture.createCustomer("catalog-admin");
-    await db.user.update({ where: { id: admin.id }, data: { role: Role.ADMIN } });
+    await grantOwner(admin.id);
     const customer = await fixture.createCustomer("catalog-customer");
     await runInRequest(adminJar, () => createSession(admin.id));
     await runInRequest(customerJar, () => createSession(customer.id));
