@@ -2,7 +2,16 @@ import { describe, expect, it } from "vitest";
 
 import { SHOWCASE } from "@/config/showcase";
 import { productImagePath } from "@/lib/product-images";
-import { anatomyDotsPath, anatomyStillPath, TURN_STILL_THETAS, turnStillPath } from "@/lib/showcase-stills";
+import { readAnatomyDots } from "@/lib/anatomy-dots";
+import {
+  ANATOMY_STILL_VIEW,
+  anatomyDotsPath,
+  anatomyStillPath,
+  parseAnatomyDots,
+  SHOWCASE_STILL_MAX_BYTES,
+  TURN_STILL_THETAS,
+  turnStillPath,
+} from "@/lib/showcase-stills";
 
 /**
  * Where the showcase stills live. The renderer writes and the sections read through these paths,
@@ -43,5 +52,44 @@ describe("anatomy stills", () => {
   it("pair the exploded picture with the part positions rendered with it", () => {
     expect(anatomyStillPath(slug, colorKey)).toBe("/images/anatomy/calder-drift/moss.webp");
     expect(anatomyDotsPath(slug, colorKey)).toBe("/images/anatomy/calder-drift/moss.json");
+  });
+});
+
+describe("anatomy dots", () => {
+  const dots = {
+    azimuth: 30,
+    elevation: 14,
+    explode: 1,
+    dots: [
+      { part: "cushion-right", x: 41.5, y: 58.25 },
+      { part: "driver-right", x: 52, y: 55.75 },
+    ],
+  };
+
+  it("are rendered fully apart, at the angle view's lens", () => {
+    expect(ANATOMY_STILL_VIEW).toEqual({ view: "angle", azimuth: 30, elevation: 14, explode: 1 });
+  });
+
+  it("read the pose and each part's position in percent of the still", () => {
+    expect(parseAnatomyDots(dots)).toEqual(dots);
+    expect(parseAnatomyDots({ ...dots, dots: [] })?.dots).toEqual([]);
+  });
+
+  it("refuse a file that is not a dots file", () => {
+    expect(parseAnatomyDots(null)).toBeNull();
+    expect(parseAnatomyDots({ ...dots, dots: [{ part: "cap-right", x: 101, y: 50 }] })).toBeNull();
+    expect(parseAnatomyDots({ ...dots, dots: [{ part: "", x: 10, y: 50 }] })).toBeNull();
+    expect(parseAnatomyDots({ ...dots, explode: 2 })).toBeNull();
+    expect(parseAnatomyDots({ dots: dots.dots })).toBeNull();
+  });
+
+  it("are missing, not an error, before a still is rendered", () => {
+    expect(readAnatomyDots("no-such-product", "moss")).toBeNull();
+  });
+});
+
+describe("showcase still budget", () => {
+  it("is 120 KB a file", () => {
+    expect(SHOWCASE_STILL_MAX_BYTES).toBe(120_000);
   });
 });
