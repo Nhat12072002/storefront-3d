@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { parseDimensions } from "@/components/three/models/dimensions";
 import { geometryPlan } from "@/components/three/models/geometry-plans";
+import { buildLantern, lanternGeometryKey, lanternSteps } from "@/components/three/models/portable-speaker/lantern";
+import { portableSize } from "@/components/three/models/portable-speaker/layout";
 import { completeSteps, type GeometryPlanEntry } from "@/components/three/models/shared/geometry-prebuild";
 import { computeSoundbarLayout, soundbarLayoutKey } from "@/components/three/models/soundbar/layout";
 import { computeTurntableLayout, turntableLayoutKey } from "@/components/three/models/turntable/layout";
@@ -435,6 +437,48 @@ describe("the soundbar's geometry plan", () => {
     for (const [name, member] of Object.entries(record)) {
       expect(typeof member.dispose, name).toBe("function");
       member.dispose?.();
+    }
+  });
+});
+
+describe("the Calder Lantern's geometry plan", () => {
+  const product = SPEAKERS.find((candidate) => candidate.slug === "calder-lantern");
+  const can = SPEAKERS.find((candidate) => candidate.slug === "calder-can");
+  if (!product || !can) throw new Error("The seeded portable speakers are missing");
+  const LANTERN = buildModelDescriptor(product);
+  const SIZE = parseDimensions(product.dimensions);
+  if (LANTERN.family !== "portable-speaker") throw new Error("Not a portable speaker");
+  const size = portableSize(LANTERN.params.shape, SIZE);
+
+  it("plans the record lantern.tsx builds, under its key, in steps; other shapes plan nothing", () => {
+    if (LANTERN.family !== "portable-speaker") throw new Error("Not a portable speaker");
+    const plan = geometryPlan(LANTERN, SIZE, null);
+
+    expect(plan.map((planned) => planned.key)).toEqual([lanternGeometryKey(size, LANTERN.params.strap)]);
+    expect("steps" in plan[0]).toBe(true);
+    expect(geometryPlan(buildModelDescriptor(can), parseDimensions(can.dimensions), null)).toEqual([]);
+  });
+
+  it("builds the same geometry in steps as in one go, in short steps", () => {
+    const whole = buildLantern(size) as unknown as Record<string, { getAttribute(name: string): { array: ArrayLike<number> }; getIndex(): { array: ArrayLike<number> } | null; dispose(): void }>;
+    const steps = lanternSteps(size);
+    let count = 1;
+    let result = steps.next();
+    while (!result.done) {
+      count += 1;
+      result = steps.next();
+    }
+    const stepped = result.value as unknown as typeof whole;
+
+    expect(count).toBeGreaterThanOrEqual(8);
+    expect(Object.keys(stepped)).toEqual(Object.keys(whole));
+    for (const [name, geometry] of Object.entries(whole)) {
+      for (const attribute of ["position", "normal", "uv"]) {
+        expect(Array.from(stepped[name].getAttribute(attribute).array), `${name} ${attribute}`).toEqual(Array.from(geometry.getAttribute(attribute).array));
+      }
+      expect(Array.from(stepped[name].getIndex()?.array ?? []), name).toEqual(Array.from(geometry.getIndex()?.array ?? []));
+      geometry.dispose();
+      stepped[name].dispose();
     }
   });
 });
