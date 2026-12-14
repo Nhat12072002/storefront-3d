@@ -4,6 +4,7 @@ import type { Material } from "three";
 
 import { getStudioMaterials } from "../../materials/studio-materials";
 import type { ColorwayMaterials } from "../../materials/use-colorway-materials";
+import type { GeometryGroups } from "../../geometry/parts";
 import { GroupMesh } from "../shared/group-mesh";
 import { useDisposable } from "../shared/use-disposable";
 import { turntableLayoutKey, type TurntableLayout } from "./layout";
@@ -15,12 +16,17 @@ import { buildTonearm } from "./tonearm-geometry";
  * the parked angle. The belt deck carries a straight arm with a fixed headshell; the direct deck
  * an S-shaped arm with a detachable headshell. Named part: tonearm.
  */
-function useArmGeometries(layout: TurntableLayout) {
-  return useDisposable(() => groupPartSet(buildTonearm(layout.arm, layout.params.drive === "direct").parts), `${turntableLayoutKey(layout)}:tonearm`);
+/** One merged geometry per material of the parked arm (built ahead by geometry-plan.ts). */
+export function buildTonearmGroups(layout: TurntableLayout): GeometryGroups<PartMaterial> {
+  return groupPartSet(buildTonearm(layout.arm, layout.params.drive === "direct").parts);
+}
+
+export function tonearmGeometryKey(layout: TurntableLayout): string {
+  return `${turntableLayoutKey(layout)}:tonearm`;
 }
 
 export function Tonearm({ layout, materials }: { layout: TurntableLayout; materials: ColorwayMaterials }) {
-  const geometries = useArmGeometries(layout);
+  const geometries = useDisposable(() => buildTonearmGroups(layout), tonearmGeometryKey(layout));
   const studio = getStudioMaterials();
   const { arm } = layout;
   const slots: ReadonlyArray<readonly [PartMaterial, Material]> = [

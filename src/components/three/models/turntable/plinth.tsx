@@ -60,7 +60,7 @@ function wallGrain(geometry: BufferGeometry): BufferGeometry {
   return geometry;
 }
 
-function buildPlinth(layout: TurntableLayout, grain: boolean) {
+export function buildPlinth(layout: TurntableLayout, grain: boolean) {
   const { plinth } = layout;
   const thickness = layout.plinthTop - layout.plinthBottom;
   const plan: RectOutline = { halfWidth: layout.width / 2, halfHeight: layout.depth / 2, radius: plinth.cornerRadius };
@@ -129,7 +129,7 @@ function footProfiles(layout: TurntableLayout): { metal: LathePoint[]; rubber: L
   return { metal, rubber };
 }
 
-function buildFeet(layout: TurntableLayout) {
+export function buildFeet(layout: TurntableLayout) {
   const profiles = footProfiles(layout);
   const metal = buildLathe(profiles.metal, FOOT_SEGMENTS);
   const rubber = buildLathe(profiles.rubber, FOOT_SEGMENTS);
@@ -147,13 +147,20 @@ interface PlinthProps {
   grain: boolean;
 }
 
+/** The plinth's walls and top and the feet under it (built ahead by geometry-plan.ts). */
+export function buildPlinthSet(layout: TurntableLayout, grain: boolean) {
+  const plinth = buildPlinth(layout, grain);
+  const feet = buildFeet(layout);
+  return { walls: plinth.walls, top: plinth.top, footMetal: feet.metal, footRubber: feet.rubber };
+}
+
+export function plinthGeometryKey(layout: TurntableLayout, grain: boolean): string {
+  return `${turntableLayoutKey(layout)}:plinth:${grain}`;
+}
+
 /** Named parts: plinth, feet. */
 export function Plinth({ layout, materials, grain }: PlinthProps) {
-  const geometries = useDisposableRecord(() => {
-    const plinth = buildPlinth(layout, grain);
-    const feet = buildFeet(layout);
-    return { walls: plinth.walls, top: plinth.top, footMetal: feet.metal, footRubber: feet.rubber };
-  }, `${turntableLayoutKey(layout)}:plinth:${grain}`);
+  const geometries = useDisposableRecord(() => buildPlinthSet(layout, grain), plinthGeometryKey(layout, grain));
   const studio = getStudioMaterials();
 
   return (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, type ComponentType } from "react";
+import { use, useDeferredValue, useEffect, useMemo, type ComponentType } from "react";
 
 import {
   resolveColorway,
@@ -12,6 +12,7 @@ import {
 
 import { parseDimensions } from "./dimensions";
 import { GltfModel } from "./gltf-model";
+import { holdPreparedModel, prepareModel } from "./prepare-model";
 import { FAMILY_COMPONENTS } from "./registry";
 import type { ExplodeSource, FamilyModelProps, ModelDimensions, ModelPose } from "./types";
 
@@ -49,7 +50,16 @@ function ProceduralModel({ descriptor, colorKey, dimensions, explode, explodeRef
   const params = useMemo(() => ({ ...descriptor.params, ...paramsOverride }) as FamilyParams[ProceduralFamily], [paramsKey]);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by content (dimensionsKey)
   const size = useMemo(() => toDimensions(dimensions), [dimensionsKey]);
-  const colorway = resolveColorway(descriptor, colorKey);
+  // A new colour shows once its textures are ready: the deferred render waits for them,
+  // suspended, while the model keeps the colour it has. So a swatch never builds a texture on the
+  // main thread, and never hides the model behind its Suspense boundary.
+  const shownColorKey = useDeferredValue(colorKey);
+  // Planned with the params the model is drawn with, so the prebuilt pieces carry its keys.
+  const planned = paramsOverride ? ({ ...descriptor, params } as ProceduralDescriptor) : descriptor;
+  const preparation = prepareModel(planned, shownColorKey, size);
+  use(preparation);
+  useEffect(() => holdPreparedModel(preparation), [preparation]);
+  const colorway = resolveColorway(descriptor, shownColorKey);
   return (
     <Component params={params} colorway={colorway} dimensions={size} explode={explode} explodeRef={explodeRef} pose={pose} />
   );

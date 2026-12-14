@@ -1,0 +1,331 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { parseDimensions } from "@/components/three/models/dimensions";
+import { geometryPlan } from "@/components/three/models/geometry-plans";
+import type { GeometryPlanEntry } from "@/components/three/models/shared/geometry-prebuild";
+import { computeTurntableLayout, turntableLayoutKey } from "@/components/three/models/turntable/layout";
+import type { TextureRequest } from "@/components/three/materials/texture-protocol";
+
+import { buildModelDescriptor } from "../../prisma/seed-data/build/model-descriptor";
+import { HIFI } from "../../prisma/seed-data/products/hifi";
+
+/**
+ * Geometry built ahead of a model, one piece per idle task, taken by the model's components under
+ * the keys they would build it with; and the preparation that ProductModel waits for.
+ */
+
+class Piece {
+  disposed = 0;
+  dispose() {
+    this.disposed += 1;
+  }
+}
+
+function entry(key: string, built: string[] = [], value: () => unknown = () => new Piece()): GeometryPlanEntry {
+  return {
+    key,
+    build: () => {
+      built.push(key);
+      return value();
+    },
+  };
+}
+
+/** Fresh module state: the prebuilt store and its queue are page-lifetime. */
+async function loadPrebuild() {
+  vi.resetModules();
+  return import("@/components/three/models/shared/geometry-prebuild");
+}
+
+/** A `scheduler.postTask` that keeps the tasks for the test to run one at a time. */
+function stubScheduler() {
+  const tasks: Array<() => void> = [];
+  const postTask = vi.fn((task: () => void, options: { priority: string }) => {
+    void options;
+    tasks.push(task);
+    return Promise.resolve();
+  });
+  vi.stubGlobal("scheduler", { postTask });
+  return {
+    tasks,
+    postTask,
+    runOne: () => tasks.shift()?.(),
+  };
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+  vi.doUnmock("@/components/three/models/geometry-plans");
+});
+
+describe("prebuildGeometry", () => {
+  it("builds one entry per background task, and schedules the next only when one is done", async () => {
+    const { tasks, postTask, runOne } = stubScheduler();
+    const { prebuildGeometry } = await loadPrebuild();
+    const built: string[] = [];
+    let isDone = false;
+    void prebuildGeometry(["a", "b", "c"].map((key) => entry(key, built))).then(() => {
+      isDone = true;
+    });
+
+    expect(tasks).toHaveLength(1);
+    expect(built).toEqual([]);
+    runOne();
+    expect(built).toEqual(["a"]);
+    expect(tasks).toHaveLength(1);
+    runOne();
+    expect(built).toEqual(["a", "b"]);
+    runOne();
+    expect(built).toEqual(["a", "b", "c"]);
+    expect(tasks).toHaveLength(0);
+    await vi.waitFor(() => expect(isDone).toBe(true));
+    expect(postTask).toHaveBeenCalledTimes(3);
+    expect(postTask.mock.calls.every(([, options]) => options.priority === "background")).toBe(true);
+  });
+
+  it("falls back to idle callbacks that run within 500 ms", async () => {
+    const callbacks: Array<() => void> = [];
+    const requestIdleCallback = vi.fn((callback: () => void, options: { timeout: number }) => {
+      void options;
+      callbacks.push(callback);
+      return callbacks.length;
+    });
+    vi.stubGlobal("requestIdleCallback", requestIdleCallback);
+    const { prebuildGeometry, peekPrebuilt } = await loadPrebuild();
+
+    const done = prebuildGeometry([entry("a")]);
+    callbacks.shift()?.();
+    await done;
+
+    expect(requestIdleCallback).toHaveBeenCalledWith(expect.any(Function), { timeout: 500 });
+    expect(peekPrebuilt("a")).toBeInstanceOf(Piece);
+  });
+
+  it("hands a piece over once; reading it leaves it in place", async () => {
+    const { prebuildGeometry, peekPrebuilt, takePrebuilt } = await loadPrebuild();
+    await prebuildGeometry([entry("a")]);
+
+    const piece = peekPrebuilt<Piece>("a");
+    expect(piece).toBeInstanceOf(Piece);
+    expect(peekPrebuilt("a")).toBe(piece);
+    expect(takePrebuilt("a")).toBe(piece);
+    expect(takePrebuilt("a")).toBeUndefined();
+    expect(peekPrebuilt("a")).toBeUndefined();
+  });
+
+  it("disposes a piece nobody takes within 30 seconds, records member by member", async () => {
+    vi.useFakeTimers();
+    const { prebuildGeometry, peekPrebuilt, PREBUILT_TTL_MS } = await loadPrebuild();
+    const single = new Piece();
+    const record = { walls: new Piece(), top: new Piece() };
+    const done = prebuildGeometry([entry("single", [], () => single), entry("record", [], () => record)]);
+    await vi.advanceTimersByTimeAsync(10);
+    await done;
+
+    await vi.advanceTimersByTimeAsync(PREBUILT_TTL_MS - 100);
+    expect(single.disposed).toBe(0);
+    await vi.advanceTimersByTimeAsync(100);
+    expect([single.disposed, record.walls.disposed, record.top.disposed]).toEqual([1, 1, 1]);
+    expect(peekPrebuilt("single")).toBeUndefined();
+    expect(peekPrebuilt("record")).toBeUndefined();
+  });
+
+  it("lets go of a piece a mounted component holds, so it is never disposed under it", async () => {
+    vi.useFakeTimers();
+    const { prebuildGeometry, peekPrebuilt, holdPrebuilt, PREBUILT_TTL_MS } = await loadPrebuild();
+    const done = prebuildGeometry([entry("a")]);
+    await vi.advanceTimersByTimeAsync(1);
+    await done;
+
+    const piece = peekPrebuilt<Piece>("a") as Piece;
+    holdPrebuilt("a", piece);
+    await vi.advanceTimersByTimeAsync(PREBUILT_TTL_MS * 2);
+
+    expect(piece.disposed).toBe(0);
+    expect(peekPrebuilt("a")).toBeUndefined();
+  });
+
+  it("skips keys a mounted component holds, and builds them again once it lets go", async () => {
+    const { prebuildGeometry, holdPrebuilt, isGeometryAvailable } = await loadPrebuild();
+    const built: string[] = [];
+    const release = holdPrebuilt("a", new Piece());
+
+    await prebuildGeometry([entry("a", built)]);
+    expect(built).toEqual([]);
+    expect(isGeometryAvailable("a")).toBe(true);
+
+    release();
+    expect(isGeometryAvailable("a")).toBe(false);
+    await prebuildGeometry([entry("a", built)]);
+    expect(built).toEqual(["a"]);
+  });
+
+  it("builds a key two plans share once, and resolves both", async () => {
+    const { prebuildGeometry } = await loadPrebuild();
+    const built: string[] = [];
+
+    await Promise.all([prebuildGeometry([entry("a", built), entry("b", built)]), prebuildGeometry([entry("a", built)])]);
+    await prebuildGeometry([entry("a", built)]);
+
+    expect(built).toEqual(["a", "b"]);
+  });
+
+  it("leaves an entry that throws to its component and still resolves", async () => {
+    const { prebuildGeometry, peekPrebuilt } = await loadPrebuild();
+    const broken: GeometryPlanEntry = {
+      key: "broken",
+      build: () => {
+        throw new Error("bad profile");
+      },
+    };
+
+    await expect(prebuildGeometry([broken, entry("a")])).resolves.toBeUndefined();
+    expect(peekPrebuilt("broken")).toBeUndefined();
+    expect(peekPrebuilt("a")).toBeInstanceOf(Piece);
+  });
+});
+
+const tt1 = HIFI.find((product) => product.slug === "okuri-tt1");
+const ttd = HIFI.find((product) => product.slug === "okuri-ttd");
+if (!tt1 || !ttd) throw new Error("The seeded turntables are missing");
+const TT1 = buildModelDescriptor(tt1);
+const TTD = buildModelDescriptor(ttd);
+const TT1_SIZE = parseDimensions(tt1.dimensions);
+
+function turntableKeyBase(descriptor: typeof TT1, dimensions: string) {
+  if (descriptor.family !== "turntable") throw new Error("Not a turntable");
+  return turntableLayoutKey(computeTurntableLayout(descriptor.params, parseDimensions(dimensions)));
+}
+
+describe("the turntable's geometry plan", () => {
+  it("uses the keys the TT-1's components build with", () => {
+    const base = turntableKeyBase(TT1, tt1.dimensions);
+    expect(geometryPlan(TT1, TT1_SIZE, "walnut").map((planned) => planned.key)).toEqual([
+      `${base}:tonearm`,
+      `${base}:platter`,
+      `${base}:plinth:true`,
+      `${base}:controls`,
+      `${base}:belt`,
+    ]);
+  });
+
+  it("plans the plinth without grain for a lacquered body", () => {
+    const base = turntableKeyBase(TT1, tt1.dimensions);
+    expect(geometryPlan(TT1, TT1_SIZE, "black").map((planned) => planned.key)).toContain(`${base}:plinth:false`);
+  });
+
+  it("plans the lid of a deck with a dust cover, and no belt for a direct drive", () => {
+    const base = turntableKeyBase(TTD, ttd.dimensions);
+    const keys = geometryPlan(TTD, parseDimensions(ttd.dimensions), null).map((planned) => planned.key);
+    expect(keys.some((key) => key.startsWith(`${base}:lid:`))).toBe(TTD.family === "turntable" && TTD.params.dustCover);
+    expect(keys).not.toContain(`${base}:belt`);
+  });
+
+  it("builds what the components' hooks hold: a disposable, or a record of disposables", () => {
+    for (const planned of [...geometryPlan(TT1, TT1_SIZE, "walnut"), ...geometryPlan(TTD, parseDimensions(ttd.dimensions), null)]) {
+      const value = planned.build() as Record<string, unknown> & { dispose?: () => void };
+      if (typeof value.dispose === "function") {
+        value.dispose();
+        continue;
+      }
+      for (const [name, member] of Object.entries(value)) {
+        expect(typeof (member as { dispose?: unknown }).dispose, `${planned.key} ${name}`).toBe("function");
+        (member as { dispose(): void }).dispose();
+      }
+    }
+  });
+});
+
+/** A texture worker that answers at once without pixels, so preparing a model only waits for its geometry. */
+class SilentWorker extends EventTarget {
+  postMessage(request: TextureRequest) {
+    setTimeout(() => this.dispatchEvent(new MessageEvent("message", { data: { id: request.id, done: true } })), 0);
+  }
+
+  terminate() {}
+}
+
+async function loadPrepare() {
+  vi.resetModules();
+  vi.stubGlobal("Worker", SilentWorker);
+  const prepare = await import("@/components/three/models/prepare-model");
+  const prebuild = await import("@/components/three/models/shared/geometry-prebuild");
+  return { ...prepare, ...prebuild };
+}
+
+/** What a mounted model does: hold every piece of its plan, as its components would. */
+function mountPieces(keys: readonly string[], peek: (key: string) => unknown, hold: (key: string, value: unknown) => () => void) {
+  const releases = keys.map((key) => hold(key, peek(key) ?? new Piece()));
+  return () => releases.forEach((release) => release());
+}
+
+describe("prepareModel", () => {
+  const keys = () => geometryPlan(TT1, TT1_SIZE, "walnut").map((planned) => planned.key);
+
+  it("returns one promise per model, colourway and size, and marks it fulfilled", async () => {
+    const { prepareModel, peekPrebuilt } = await loadPrepare();
+    const promise = prepareModel(TT1, "walnut", tt1.dimensions);
+
+    expect(prepareModel(TT1, "walnut", TT1_SIZE)).toBe(promise);
+    expect(prepareModel(TT1, "black", TT1_SIZE)).not.toBe(promise);
+    await promise;
+
+    expect((promise as { status?: string }).status).toBe("fulfilled");
+    for (const key of keys()) expect(peekPrebuilt(key), key).toBeDefined();
+  });
+
+  it("keeps the promise while a mounted model holds it, then prepares again for the next mount", async () => {
+    const { prepareModel, holdPreparedModel, peekPrebuilt, holdPrebuilt } = await loadPrepare();
+    const first = prepareModel(TT1, "walnut", TT1_SIZE);
+    await first;
+
+    const release = holdPreparedModel(first);
+    const unmountPieces = mountPieces(keys(), peekPrebuilt, holdPrebuilt);
+    expect(prepareModel(TT1, "walnut", TT1_SIZE)).toBe(first);
+
+    unmountPieces();
+    release();
+    const second = prepareModel(TT1, "walnut", TT1_SIZE);
+    expect(second).not.toBe(first);
+    await second;
+    for (const key of keys()) expect(peekPrebuilt(key), key).toBeDefined();
+  });
+
+  it("never hands a mounted model a new promise, even if its pieces went elsewhere", async () => {
+    const { prepareModel, holdPreparedModel, takePrebuilt } = await loadPrepare();
+    const first = prepareModel(TT1, "walnut", TT1_SIZE);
+    await first;
+    holdPreparedModel(first);
+
+    for (const key of keys()) takePrebuilt(key);
+
+    expect(prepareModel(TT1, "walnut", TT1_SIZE)).toBe(first);
+  });
+
+  it("rebuilds only what a colour change reshapes, not the pieces the model shows", async () => {
+    const { prepareModel, peekPrebuilt, holdPrebuilt } = await loadPrepare();
+    await prepareModel(TT1, "walnut", TT1_SIZE);
+    mountPieces(keys(), peekPrebuilt, holdPrebuilt);
+
+    await prepareModel(TT1, "black", TT1_SIZE);
+
+    const base = turntableKeyBase(TT1, tt1.dimensions);
+    expect(peekPrebuilt(`${base}:plinth:false`)).toBeDefined();
+    for (const key of keys()) expect(peekPrebuilt(key), key).toBeUndefined();
+  });
+
+  it("resolves, and leaves the model to build as it mounts, when preparing fails", async () => {
+    vi.doMock("@/components/three/models/geometry-plans", () => ({
+      geometryPlan: () => {
+        throw new Error("broken plan");
+      },
+    }));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { prepareModel } = await loadPrepare();
+
+    await expect(prepareModel(TT1, "walnut", TT1_SIZE)).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("[prepare]"), expect.any(Error));
+  });
+});

@@ -85,12 +85,18 @@ function directControls(layout: TurntableLayout) {
   return { keys: mergeParts(keys), bezels: mergeParts(bezels), lit, unlit: mergeParts([led(speedX + SPEED_KEYS.ledX, speedZ(1)), led(speedX + SPEED_KEYS.ledX, speedZ(2))]) };
 }
 
+/** The deck's keys, their bezels and lights (built ahead by geometry-plan.ts). */
+export function buildControls(layout: TurntableLayout) {
+  return layout.params.drive === "belt" ? beltControls(layout) : directControls(layout);
+}
+
+export function controlsGeometryKey(layout: TurntableLayout): string {
+  return `${turntableLayoutKey(layout)}:controls`;
+}
+
 /** Named part: controls. */
 export function Controls({ layout, materials }: { layout: TurntableLayout; materials: ColorwayMaterials }) {
-  const geometries = useDisposableRecord(
-    () => (layout.params.drive === "belt" ? beltControls(layout) : directControls(layout)),
-    `${turntableLayoutKey(layout)}:controls`,
-  );
+  const geometries = useDisposableRecord(() => buildControls(layout), controlsGeometryKey(layout));
   const studio = getStudioMaterials();
   const light = useLedMaterial(materials.detail);
 

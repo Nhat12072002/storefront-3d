@@ -58,7 +58,8 @@ function beltPath(layout: TurntableLayout, y: number): CatmullRomCurve3 {
   return new CatmullRomCurve3(points, true, "centripetal");
 }
 
-function buildDrive(layout: TurntableLayout) {
+/** The motor pod, its rubber ring and pulley, and the belt swept round both (built ahead by geometry-plan.ts). */
+export function buildBeltDrive(layout: TurntableLayout) {
   const beltY = layout.platter.bottom + layout.drive.platterThickness / 2;
   const podTop = beltY - PULLEY.above - layout.plinthTop;
   const pulleyTop = podTop + PULLEY.above * 2;
@@ -92,8 +93,12 @@ function buildDrive(layout: TurntableLayout) {
   } satisfies Record<string, BufferGeometry>;
 }
 
+export function beltDriveGeometryKey(layout: TurntableLayout): string {
+  return `${turntableLayoutKey(layout)}:belt`;
+}
+
 export function BeltDrive({ layout, materials }: { layout: TurntableLayout; materials: ColorwayMaterials }) {
-  const geometries = useDisposableRecord(() => buildDrive(layout), `${turntableLayoutKey(layout)}:belt`);
+  const geometries = useDisposableRecord(() => buildBeltDrive(layout), beltDriveGeometryKey(layout));
   const studio = getStudioMaterials();
   const [x, z] = podCenter(layout);
 
