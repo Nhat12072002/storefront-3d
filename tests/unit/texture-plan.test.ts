@@ -68,6 +68,22 @@ describe("texturePlan", () => {
     expect(plan).not.toContain("fabric-normal");
   });
 
+  it("plans the soundbar's wool cloth in every colourway", () => {
+    const descriptor = seeded("nordhavn-line");
+    for (const colorKey of Object.keys(descriptor.colorways)) {
+      expect(texturePlan(descriptor, colorKey), colorKey).toEqual(expect.arrayContaining(["soundbar-cloth-color", "soundbar-cloth-normal"]));
+    }
+  });
+
+  it("plans the diffuser for the lantern only", () => {
+    const diffuser = ["portable-speaker-diffuser-ribs", "portable-speaker-diffuser-glow"];
+    expect(texturePlan(seeded("calder-lantern"), null)).toEqual(expect.arrayContaining(["grille-color", ...diffuser]));
+    for (const slug of ["calder-can", "sotto-radio"]) {
+      const plan = texturePlan(seeded(slug), null);
+      expect(plan.filter((key) => diffuser.includes(key)), slug).toEqual([]);
+    }
+  });
+
   it("falls back to the first colourway, as the model does", () => {
     const descriptor = seeded("okuri-tt1");
     const [first] = Object.keys(descriptor.colorways);

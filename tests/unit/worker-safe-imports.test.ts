@@ -25,6 +25,8 @@ const WORKER_SAFE_MODULES = {
   "procedural-textures": () => import("@/components/three/materials/procedural-textures"),
   "turntable-textures": () => import("@/components/three/materials/turntable-textures"),
   "headphone-stand-textures": () => import("@/components/three/materials/headphone-stand-textures"),
+  "soundbar-textures": () => import("@/components/three/materials/soundbar-textures"),
+  "portable-speaker-textures": () => import("@/components/three/materials/portable-speaker-textures"),
   "texture-registry": () => import("@/components/three/materials/texture-registry"),
   "texture-protocol": () => import("@/components/three/materials/texture-protocol"),
 };
@@ -44,6 +46,8 @@ describe("worker-safe modules", () => {
       import("@/components/three/materials/procedural-textures"),
       import("@/components/three/materials/turntable-textures"),
       import("@/components/three/materials/headphone-stand-textures"),
+      import("@/components/three/materials/soundbar-textures"),
+      import("@/components/three/materials/portable-speaker-textures"),
     ]);
     const exported = modules.flatMap((module) => Object.values(module)).filter((value) => typeof value === "object" && value !== null && "create" in value);
     expect(Object.values(WORKER_RECIPES).sort((a, b) => a.key.localeCompare(b.key))).toEqual(

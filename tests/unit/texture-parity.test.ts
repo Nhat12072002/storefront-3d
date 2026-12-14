@@ -11,8 +11,8 @@ import fixture from "./fixtures/texture-hashes.json";
 /**
  * Moving the texture recipes into a worker must not change a single pixel: the stills, the live
  * stages and the image pipeline all draw with them. The fixture holds the SHA-256 of every
- * recipe's output, recorded from the code before the split; the worker, the main-thread fallback
- * and the texture cache must all hand over exactly those bytes.
+ * recipe's output, recorded from the code before the recipes moved into worker-safe modules; the
+ * worker, the main-thread fallback and the texture cache must all hand over exactly those bytes.
  */
 
 type Fingerprint = { width: number; height: number; sha256: string };
@@ -281,7 +281,7 @@ describe("the texture cache", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { getTexture } = await loadTextureModules();
 
-    getTexture({ key: "cloth-like", tileMetres: 1, create: () => ({ data: new Uint8Array(4), width: 1, height: 1 }) });
+    getTexture({ key: "meter-face-like", tileMetres: 1, create: () => ({ data: new Uint8Array(4), width: 1, height: 1 }) });
 
     expect(mainThreadWarnings(warn)).toEqual([]);
   });

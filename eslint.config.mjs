@@ -10,7 +10,9 @@ import nextTs from "eslint-config-next/typescript";
 const WORKER_SAFE_MODULES = [
   "src/components/three/materials/headphone-stand-textures.ts",
   "src/components/three/materials/noise.ts",
+  "src/components/three/materials/portable-speaker-textures.ts",
   "src/components/three/materials/procedural-textures.ts",
+  "src/components/three/materials/soundbar-textures.ts",
   "src/components/three/materials/texture-fields.ts",
   "src/components/three/materials/texture-protocol.ts",
   "src/components/three/materials/texture-recipe.ts",

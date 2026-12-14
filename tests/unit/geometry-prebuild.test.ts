@@ -3,11 +3,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseDimensions } from "@/components/three/models/dimensions";
 import { geometryPlan } from "@/components/three/models/geometry-plans";
 import type { GeometryPlanEntry } from "@/components/three/models/shared/geometry-prebuild";
+import { computeSoundbarLayout, soundbarLayoutKey } from "@/components/three/models/soundbar/layout";
 import { computeTurntableLayout, turntableLayoutKey } from "@/components/three/models/turntable/layout";
 import type { TextureRequest } from "@/components/three/materials/texture-protocol";
 
 import { buildModelDescriptor } from "../../prisma/seed-data/build/model-descriptor";
 import { HIFI } from "../../prisma/seed-data/products/hifi";
+import { SPEAKERS } from "../../prisma/seed-data/products/speakers";
 
 /**
  * Geometry built ahead of a model, one piece per idle task, taken by the model's components under
@@ -234,6 +236,26 @@ describe("the turntable's geometry plan", () => {
         expect(typeof (member as { dispose?: unknown }).dispose, `${planned.key} ${name}`).toBe("function");
         (member as { dispose(): void }).dispose();
       }
+    }
+  });
+});
+
+describe("the soundbar's geometry plan", () => {
+  const line = SPEAKERS.find((product) => product.slug === "nordhavn-line");
+  if (!line) throw new Error("The seeded soundbar is missing");
+  const LINE = buildModelDescriptor(line);
+  const LINE_SIZE = parseDimensions(line.dimensions);
+
+  it("plans the record soundbar.tsx builds, under its key", () => {
+    if (LINE.family !== "soundbar") throw new Error("Not a soundbar");
+    const plan = geometryPlan(LINE, LINE_SIZE, null);
+    expect(plan.map((planned) => planned.key)).toEqual([soundbarLayoutKey(computeSoundbarLayout(LINE.params, LINE_SIZE))]);
+
+    const record = plan[0].build() as Record<string, { dispose?: () => void }>;
+    expect(Object.keys(record)).toEqual(expect.arrayContaining(["body", "wrap", "feet"]));
+    for (const [name, member] of Object.entries(record)) {
+      expect(typeof member.dispose, name).toBe("function");
+      member.dispose?.();
     }
   });
 });

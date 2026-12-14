@@ -1,4 +1,5 @@
 import { CORK_COLOR, CORK_NORMAL, LAMINATE_EDGE_COLOR } from "./headphone-stand-textures";
+import { DIFFUSER_GLOW, DIFFUSER_RIBS } from "./portable-speaker-textures";
 import {
   BRUSHED_NORMAL,
   BRUSHED_ROUGHNESS,
@@ -11,6 +12,7 @@ import {
   WOOD_COLOR,
   WOOD_ORM,
 } from "./procedural-textures";
+import { CLOTH_COLOR, CLOTH_NORMAL } from "./soundbar-textures";
 import type { TextureRecipe } from "./texture-recipe";
 import { RECORD_GROOVES_NORMAL, RECORD_GROOVES_ORM, RECORD_LABEL_PRINT } from "./turntable-textures";
 
@@ -19,9 +21,8 @@ import { RECORD_GROOVES_NORMAL, RECORD_GROOVES_ORM, RECORD_LABEL_PRINT } from ".
  * (no three.js, no DOM, no React; eslint.config.mjs holds them to it).
  *
  * Recipes that live elsewhere stay on the main thread: the amplifier's meter faces draw on a DOM
- * canvas, and the soundbar's cloth and the lantern's diffuser are defined in modules that load
- * React Three Fiber or three.js. The texture cache only warns about a main-thread build for the
- * recipes listed here, the ones a texture plan should have prewarmed.
+ * canvas, which a worker does not have. The texture cache only warns about a main-thread build
+ * for the recipes listed here, the ones a texture plan should have prewarmed.
  */
 const RECIPES: readonly TextureRecipe[] = [
   LEATHER_NORMAL,
@@ -40,6 +41,10 @@ const RECIPES: readonly TextureRecipe[] = [
   LAMINATE_EDGE_COLOR,
   CORK_COLOR,
   CORK_NORMAL,
+  CLOTH_COLOR,
+  CLOTH_NORMAL,
+  DIFFUSER_RIBS,
+  DIFFUSER_GLOW,
 ];
 
 export const WORKER_RECIPES: Readonly<Record<string, TextureRecipe>> = Object.fromEntries(RECIPES.map((recipe) => [recipe.key, recipe]));

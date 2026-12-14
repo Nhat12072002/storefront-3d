@@ -2,7 +2,9 @@ import { resolveColorway, type ModelDescriptor, type ProceduralDescriptor } from
 
 import { finishTextureRecipes } from "./finish-textures";
 import { CORK_COLOR, CORK_NORMAL, LAMINATE_EDGE_COLOR } from "./headphone-stand-textures";
+import { DIFFUSER_GLOW, DIFFUSER_RIBS } from "./portable-speaker-textures";
 import { BRUSHED_NORMAL, BRUSHED_ROUGHNESS, FABRIC_NORMAL, GRILLE_COLOR, GRILLE_NORMAL, GRILLE_ORM, WOOD_ORM } from "./procedural-textures";
+import { CLOTH_COLOR, CLOTH_NORMAL } from "./soundbar-textures";
 import type { TextureRecipe } from "./texture-recipe";
 import { workerRecipe } from "./texture-registry";
 import { RECORD_GROOVES_NORMAL, RECORD_GROOVES_ORM, RECORD_LABEL_PRINT } from "./turntable-textures";
@@ -21,6 +23,10 @@ const GRILLE: readonly TextureRecipe[] = [GRILLE_COLOR, GRILLE_ORM, GRILLE_NORMA
 const RECORD: readonly TextureRecipe[] = [RECORD_GROOVES_ORM, RECORD_GROOVES_NORMAL, RECORD_LABEL_PRINT];
 /** The arc stand's laminate edge and cork pads (headphone-stand/stand-materials.ts). */
 const ARC_STAND: readonly TextureRecipe[] = [LAMINATE_EDGE_COLOR, WOOD_ORM, CORK_COLOR, CORK_NORMAL];
+/** The soundbar's wool cloth (soundbar/cloth.ts), whatever the colourway. */
+const SOUNDBAR_CLOTH: readonly TextureRecipe[] = [CLOTH_COLOR, CLOTH_NORMAL];
+/** The lantern's fluted, glowing diffuser (portable-speaker/materials.ts). */
+const DIFFUSER: readonly TextureRecipe[] = [DIFFUSER_RIBS, DIFFUSER_GLOW];
 
 /** The textures a family's parts use whatever the colourway, from the files that build them. */
 function familyTextures(descriptor: ProceduralDescriptor): readonly TextureRecipe[] {
@@ -30,12 +36,18 @@ function familyTextures(descriptor: ProceduralDescriptor): readonly TextureRecip
       return [...STUDIO, ...GRILLE];
     case "turntable":
       return [...STUDIO, ...RECORD];
-    // The soundbar's cloth (soundbar/cloth.ts) is not a worker recipe: it builds as it mounts.
     case "soundbar":
-      return [...STUDIO, ...GRILLE];
-    // The can and the lantern have perforated grilles; the lantern's diffuser builds as it mounts.
+      return [...STUDIO, ...GRILLE, ...SOUNDBAR_CLOTH];
+    // The can and the lantern have perforated grilles; only the lantern has a diffuser.
     case "portable-speaker":
-      return descriptor.params.shape === "cylinder" || descriptor.params.shape === "lantern" ? [...STUDIO, ...GRILLE] : STUDIO;
+      switch (descriptor.params.shape) {
+        case "cylinder":
+          return [...STUDIO, ...GRILLE];
+        case "lantern":
+          return [...STUDIO, ...GRILLE, ...DIFFUSER];
+        default:
+          return STUDIO;
+      }
     case "headphone-stand":
       return descriptor.params.style === "arc" ? ARC_STAND : STUDIO;
     case "earbuds":

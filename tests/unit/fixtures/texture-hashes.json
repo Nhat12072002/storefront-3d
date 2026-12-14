@@ -54,6 +54,26 @@
     "height": 512,
     "sha256": "883b49288f57bbad3498f2215e037fde522d34c55eadc75fd3fe6d50523d4ea4"
   },
+  "portable-speaker-diffuser-glow": {
+    "width": 1,
+    "height": 128,
+    "sha256": "8622e073674affa3c573dafc17fe0bd68470bd539ff8dd84a244ae33da1dffe6"
+  },
+  "portable-speaker-diffuser-ribs": {
+    "width": 96,
+    "height": 4,
+    "sha256": "9ee0fe1de1cd6dbcfc66bb8e5b78c267de2a090e31d98da4eea5d4e5a656e115"
+  },
+  "soundbar-cloth-color": {
+    "width": 1024,
+    "height": 1024,
+    "sha256": "c409d650536e802a59d865103931e74bf075ee2598038a0c0e36e18a91c4404f"
+  },
+  "soundbar-cloth-normal": {
+    "width": 1024,
+    "height": 1024,
+    "sha256": "2350b02ccef59554f1349a6fc802ca15d56411017121043f21190ba7ea42a69a"
+  },
   "turntable-label-print": {
     "width": 2048,
     "height": 512,
