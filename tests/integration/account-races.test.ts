@@ -31,6 +31,7 @@ import { randomBytes } from "node:crypto";
 import { OWNER_ROLE_ID } from "@/domain/access";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { SESSION_USER_SELECT } from "@/lib/auth/session-user";
+import { generateToken, hashToken } from "@/lib/auth/tokens";
 import { COOKIE_NAMES } from "@/lib/cookies";
 import { db } from "@/lib/db";
 import {
@@ -44,7 +45,7 @@ import { fail } from "@/types/action";
 
 import { hasSeededDatabase } from "../setup/test-db";
 import { CookieJar, runInRequest } from "./support/request-context";
-import { asAccount, createStaff, destroyStaff, type StaffFixture } from "./support/staff";
+import { asAccount, createStaff, destroyStaff, startSession, type StaffFixture } from "./support/staff";
 
 /**
  * Account writes that run outside the access-write lock (signing in, choosing a password) against an
@@ -180,6 +181,25 @@ describe.skipIf(!hasSeededDatabase)("account writes against an admin's at the sa
       expect(changed).toEqual(fail("CONFLICT", PASSWORD_CHANGED_ELSEWHERE_MESSAGE));
       expect((await stateOf(account.id)).passwordHash).toBe(passwordHash);
       expect(await db.session.count({ where: { userId: account.id } })).toBe(0);
+    });
+  });
+
+  describe("enabling an account", () => {
+    // A session or a reset link stored while the account was disabled: what a sign-in or a reset
+    // request that raced the disable would have left. Both are refused while it stays disabled.
+    it("ends whatever was stored while the account was disabled", async () => {
+      const account = await createCustomer("dormant");
+      const disabled = await asAccount(owner, () => setUserDisabled({ userId: account.id, currentPassword: ACTOR_PASSWORD }, true));
+      expect(disabled.ok).toBe(true);
+      await startSession(account.id);
+      await db.passwordResetToken.create({
+        data: { tokenHash: hashToken(generateToken()), userId: account.id, expiresAt: new Date(Date.now() + 60 * 60 * 1000) },
+      });
+
+      const enabled = await asAccount(owner, () => setUserDisabled({ userId: account.id, currentPassword: ACTOR_PASSWORD }, false));
+      expect(enabled).toMatchObject({ ok: true, data: { sessionsEnded: 1 } });
+      expect(await db.session.count({ where: { userId: account.id } })).toBe(0);
+      expect(await db.passwordResetToken.count({ where: { userId: account.id } })).toBe(0);
     });
   });
 });

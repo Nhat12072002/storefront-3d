@@ -261,8 +261,9 @@ export interface StatusChanged {
 
 /**
  * Disable sign-in (users.disable): the sessions, reset links and appearance draft go with it, in the
- * same transaction. Or enable it again: no session comes back. Asking for what already holds is a
- * conflict, so a second click on a stale page tells the actor instead of recording a change.
+ * same transaction. Or enable it again: no session or reset link comes back, and any that a write
+ * racing the disable stored while it held is ended with the enable. Asking for what already holds is
+ * a conflict, so a second click on a stale page tells the actor instead of recording a change.
  */
 export async function setUserDisabled(input: UserStatusInput, disabled: boolean): Promise<ActionResult<StatusChanged>> {
   const auth = await authorize("users.disable");
@@ -295,9 +296,12 @@ export async function setUserDisabled(input: UserStatusInput, disabled: boolean)
 
     if (!disabled) {
       await tx.user.update({ where: { id: current.id }, data: { disabledAt: null } });
+      // A disabled account's sessions and links are refused, not gone: one stored by a sign-in or a
+      // reset request that was under way when the account was disabled would work again from here.
+      const { sessionsEnded } = await cleanUpAccess(tx, current.id, { sessions: true, resetTokens: true });
       await syncLegacyRole(tx, current.id);
       return ok({
-        value: { name: personName(current), sessionsEnded: 0 },
+        value: { name: personName(current), sessionsEnded },
         event: { action: "user.enabled", target: userTarget(current), details: {} },
       });
     }
