@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 
-import { expect, openPage, openProduct, pickSwatch, PRODUCTS, test, type ProductRef } from "./fixtures";
+import { expect, openPage, openProduct, pickSwatch, PRODUCTS, test, waitForHydration, type ProductRef } from "./fixtures";
 
 const { sottoOne, okuriTt1, calderDrift } = PRODUCTS;
 
@@ -22,11 +22,20 @@ function readout(gallery: Locator): Locator {
   return gallery.getByText(/^AZ \d{3}° EL \d{2}°$/);
 }
 
+/**
+ * Clicks the 360° thumbnail once the gallery has hydrated: the thumbnail and the still are React
+ * handlers, so a click or a drag before hydration is lost.
+ */
+async function clickLiveThumb(thumb: Locator): Promise<void> {
+  await waitForHydration(thumb);
+  await thumb.click();
+}
+
 /** Opens the product's live view from its 360° thumbnail and waits until it can be steered. */
 async function openLiveView(page: Page, product: ProductRef): Promise<Locator> {
   const top = await openProduct(page, product);
   const gallery = top.getByRole("figure", { name: new RegExp(product.name) });
-  await gallery.getByRole("button", { name: "3D view" }).click();
+  await clickLiveThumb(gallery.getByRole("button", { name: "3D view" }));
   await expect(gallery.getByRole("button", { name: "Reset view" })).toBeVisible({ timeout: LIVE_VIEW_TIMEOUT_MS });
   return gallery;
 }
@@ -52,7 +61,7 @@ test.describe("3d", () => {
     const open3d = gallery.getByRole("button", { name: "3D view" });
     const isCapable = await hasHardwareWebGL(page);
 
-    await open3d.click();
+    await clickLiveThumb(open3d);
     if (isCapable) {
       const view = gallery.getByRole("img", { name: /3D view/ });
       await expect(view).toBeVisible();
@@ -78,7 +87,7 @@ test.describe("3d", () => {
     const top = await openProduct(page, sottoOne);
     const gallery = top.getByRole("figure", { name: new RegExp(sottoOne.name) });
 
-    await gallery.getByRole("button", { name: "3D view" }).click();
+    await clickLiveThumb(gallery.getByRole("button", { name: "3D view" }));
     await expect(page.getByText("3D view unavailable", { exact: true })).toBeVisible();
     await expect(gallery.getByRole("button", { name: "3D view" })).toHaveCount(0);
     await expect(gallery.getByRole("img", { name: /3D view/ })).toHaveCount(0);
@@ -101,7 +110,7 @@ test.describe("3d", () => {
 
     const top = await openProduct(page, sottoOne);
     const gallery = top.getByRole("figure", { name: new RegExp(sottoOne.name) });
-    await gallery.getByRole("button", { name: "3D view" }).click();
+    await clickLiveThumb(gallery.getByRole("button", { name: "3D view" }));
     if (isCapable) {
       await expect(gallery.getByRole("button", { name: "Reset view" })).toBeVisible({ timeout: LIVE_VIEW_TIMEOUT_MS });
     } else {
@@ -133,6 +142,7 @@ test.describe("3d", () => {
     const box = await still.boundingBox();
     if (!box) throw new Error("The still has no box");
     const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await waitForHydration(open3d);
 
     // A nudge under 12 px is a click, not a turn.
     await page.mouse.move(start.x, start.y);

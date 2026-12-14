@@ -77,6 +77,20 @@ export async function openProduct(page: Page, product: ProductRef): Promise<Loca
 }
 
 /**
+ * Waits until React has hydrated `element`, the moment its handlers start to answer: a click or a
+ * drag before then is lost. Waiting for "networkidle" is not enough for that under the dev server,
+ * where hydration can still run after the network has gone quiet. React marks a node it has
+ * hydrated with its props (a `__reactProps$…` key), which is what this looks for.
+ */
+export async function waitForHydration(element: Locator): Promise<void> {
+  await expect
+    .poll(() => element.evaluate((node) => Object.keys(node).some((key) => key.startsWith("__reactProps$"))), {
+      timeout: FIRST_VISIT_TIMEOUT_MS,
+    })
+    .toBe(true);
+}
+
+/**
  * Picks a colour the way a shopper does, by clicking its swatch. The radio is visually hidden inside
  * the swatch's <label>, so the swatch receives the click and the label checks the radio.
  */
