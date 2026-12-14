@@ -54,7 +54,7 @@ src/
     three/                Everything React Three Fiber (never imported by Server Components directly)
   server/                 Server-only services: database access + business orchestration
   domain/                 Pure functions, no I/O (pricing, coupon rules, order state machine). Unit-tested.
-  actions/                Server Actions ("use server"): validate → authorize → call a service → expire cache → return
+  actions/                Server Actions ("use server"): authorize → validate → call a service → expire cache → return
   lib/                    Cross-cutting: db, auth, validation, money, payments, email, seo, three descriptors
   stores/                 Zustand client stores (cart mirror, wishlist mirror, overlays, history)
   hooks/                  Shared client hooks
@@ -159,11 +159,13 @@ each one on a section of the same ground, or frame it deliberately.
 ## 5. Server Actions and forms
 
 - Files in `src/actions/` start with `"use server";` and export only async functions named `*Action`.
-- Every action: (1) parse input with a zod schema → `fail("VALIDATION", …, toFieldErrors(error))`,
-  (2) re-check authentication/role inside the action — actions are public POST endpoints,
-  (3) call the service, (4) expire cache tags, (5) return `ActionResult<T>` (`ok(...)` / `fail(...)` from
-  `src/types/action.ts`). Expected failures are returned, never thrown. `redirect()`/`notFound()` are called
-  outside `try/catch`.
+- Every action: (1) check who is asking inside the action — actions are public POST endpoints. An admin
+  action calls `authorize(requirement)` before it reads its input and returns a refusal through
+  `refused()` or `refusedForm()` (`src/actions/admin/refused.ts`); a store or account action re-reads the
+  session with `getCurrentUser()` (section 6), (2) parse input with a zod schema →
+  `fail("VALIDATION", …, toFieldErrors(error))`, (3) call the service, (4) expire cache tags, (5) return
+  `ActionResult<T>` (`ok(...)` / `fail(...)` from `src/types/action.ts`). Expected failures are returned,
+  never thrown. `redirect()`/`notFound()` are called outside `try/catch`.
 - Forms use `<form action={formAction}>` + `useActionState` with `FormState` from `src/types/action.ts`:
   echo `values` back so inputs keep their content, render each field error under its field
   (`aria-describedby`, `aria-invalid`), and show a confirmation only after the server confirmed it.
@@ -180,20 +182,81 @@ each one on a section of the same ground, or frame it deliberately.
 `src/lib/auth` exports — use these, never read the session cookie yourself:
 
 ```ts
+// The store and the account
 getCurrentUser(): Promise<SessionUser | null>   // request-time; call inside <Suspense>; never redirects
 requireUser(nextPath?: string): Promise<SessionUser>   // redirects to routes.signIn(nextPath) when signed out
-requireAdmin(): Promise<SessionUser>            // signed out → sign-in; signed in but not ADMIN → notFound()
+
+// The admin (src/lib/auth/access.ts)
+getCurrentStaff(): Promise<StaffSession | null>   // null: signed out, disabled or customer; never redirects
+requireStaff(nextPath?): Promise<StaffSession>    // signed out → sign-in; customer → notFound();
+                                                  // password change due → routes.accountPasswordRequired()
+requirePermission(requirement, nextPath?): Promise<StaffSession>   // requireStaff, then notFound() without it
+authorize(requirement): Promise<ActionResult<StaffSession>>   // actions, write services: signed out → sign-in;
+                                                              // customer → notFound(); lacking it → FORBIDDEN
+authorizeRequest(requirement): Promise<StaffSession | null>   // route handlers: null → a bare 404
+isCurrentUserStaff(): Promise<boolean>            // the store header's Admin link
 ```
 
+A requirement (`AccessRequirement` in `src/types/access.ts`) is a permission key such as
+`"orders.view"`, `{ allOf: [...] }`, `{ anyOf: [...] }`, `"staff"` (any staff account) or `"owner"`.
+`can(access, requirement)` (`src/domain/access/can.ts`, pure) is the check behind every helper, and the
+one widgets use.
+
+- Admin access comes from the account's staff role (`StaffMember` → `StaffRole`), never from
+  `User.role`. A role is a set of the 42 permission keys of `src/domain/access/permissions.ts`; the
+  seven presets are in `src/domain/access/presets.ts`, and the Owner role holds every key in code.
+  `User.role` is kept only as a mirror of "active Owner", so a rollback to 0.3.2 fails closed.
 - Protect `/account/**` and `/admin/**` in the **page or leaf component** (`await requireUser()` /
-  `await requireAdmin()`), not only in a layout, and again inside every action and Route Handler.
+  `await requirePermission(...)`, or `requireStaff()` where any staff member may look), not only in a
+  layout, and again inside every action, service and Route Handler:
+  - Admin read services start with `beginRead(requirement)` (`src/server/admin/access/read-guard.ts`):
+    `requirePermission`, then `await io()`.
+  - Admin actions call `authorize` first, then parse. A refusal goes through `refused()` or
+    `refusedForm()`, which re-render the page (`refresh()`), so the control the role has lost disappears.
+  - Route handlers call `authorizeRequest` and answer null with their own bare 404.
+  - Widgets on a page that other roles also open (dashboard panels, counts, buttons, links) check
+    `can()`, or render under `<Can permission="...">` (`src/components/admin/shell/can.tsx`), and hide
+    themselves. Never `requirePermission` there: its `notFound()` would replace the whole page.
 - `src/proxy.ts` redirects a visitor without a session cookie to sign in. On `/admin/**` only it also
-  makes one indexed session read (`readProxySession`), so a customer gets a real 404 and a dead session
-  is sent to sign in: the pages check inside `<Suspense>`, after the 200 has gone out. Nothing else
-  touches the database there, and the proxy is never the protection.
+  makes one indexed session read (`readProxySession`) that carries the account's staff access, and
+  applies the path rules of `src/components/admin/shell/admin-sections.ts`: each section's key, a few
+  sub-path rules (`/admin/products/new` needs `products.create`, and so on), and Owners only for a path
+  outside every rule. A dead session or a disabled account is sent to sign in; a customer, or staff
+  whose role does not open the path, gets a real 404; staff whose password was set by someone else are
+  sent to `routes.accountPasswordRequired()` to choose their own. The pages check inside `<Suspense>`,
+  after the 200 has gone out. Nothing else touches the database there, and the proxy is never the
+  protection. `/api/admin/**` is outside the matcher: its handlers check for themselves.
+- Access writes (giving, changing or removing a role; disabling, enabling, resetting a password,
+  signing out everywhere, deleting an account; creating, editing or deleting a role) run inside
+  `withAccessChange` (`src/server/admin/access/lock.ts`). It serializes them, re-reads the actor inside
+  the lock, checks the rules of `src/domain/access/rules.ts` before the first write, and writes the
+  audit row in the same transaction. A write that can raise someone's access, set a password, enable or
+  delete an account, or disable an Owner asks for the actor's own password first (`requiresStepUp`).
 - Passwords: bcrypt hash, never logged, never returned. Sessions: random token in an httpOnly cookie,
-  SHA-256 hash in the database. Cookie names and options live in `src/lib/cookies.ts`.
-- Do not reveal whether an email is registered (sign-in errors, password reset).
+  SHA-256 hash in the database. Cookie names and options live in `src/lib/cookies.ts`. The cookie holds
+  nothing else: roles and permissions are read from the database, so taking access away is one write
+  that the next request sees.
+- Do not reveal whether an email is registered (sign-in errors, password reset). A disabled account gets
+  the same sign-in error as a wrong password.
+
+Rules for admin code (tests enforce 1, 2 and 5):
+
+1. Every page and route handler under `/admin` has a row in `EXPECTED`
+   (`tests/unit/access-admin-paths.test.ts`). A path outside every rule is for Owners only, and the test
+   fails on a page that ends up there.
+2. Every admin action calls `authorize` first. `tests/integration/admin-permission-matrix.test.ts` runs
+   every exported admin action and service, and both admin route handlers, signed out, as a customer, as
+   staff with every key but the one it needs, as staff with exactly that key, disabled, and with a
+   password change due.
+3. Permission-filtered data never goes into a shared `'use cache'` entry. Admin reads stay request-time.
+4. `StaffAccess` never reaches a Client Component. Pass booleans, section keys or the role name.
+5. Nothing authorizes on `User.role` (`tests/unit/access-guards.test.ts`, which also fails on code in
+   `src/` that updates or deletes an audit row).
+
+The static shell of an admin page holds only what every permitted viewer of the path sees: titles,
+neutral leads, frames and unlabeled skeletons. Links and buttons that depend on a permission, counts,
+names, role names, emails and panel numbers that depend on which panels show all render under
+`<Suspense>`.
 
 ## 7. Services (who provides what)
 
@@ -207,10 +270,10 @@ requireAdmin(): Promise<SessionUser>            // signed out → sign-in; signe
 | `src/server/checkout` | checkout context, place order (stock check + transaction), payment confirmation |
 | `src/server/orders` | order history, order detail, tracking lookup, status transitions |
 | `src/server/account` | profile, addresses, password change |
-| `src/server/admin` | dashboard metrics, product/category/order/customer/coupon management |
+| `src/server/admin` | dashboard metrics, product/category/order/customer/coupon management; staff accounts, roles and the access audit trail (`access/`) |
 | `src/lib/payments` | `PaymentProvider` interface, demo provider, Stripe provider |
 | `src/lib/email` | `sendEmail()` with console and Resend providers |
-| `src/lib/auth` | sessions, password hashing, guards |
+| `src/lib/auth` | sessions, password hashing, the account and staff access checks (section 6) |
 | `src/lib/rate-limit` | `rateLimit()` shared through the database (or memory), `getClientIp()` |
 
 Cross-module calls go through each module's `index.ts`. Mutating services return `ActionResult<T>`.

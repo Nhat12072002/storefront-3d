@@ -274,6 +274,17 @@ export async function getCurrentUser() {
 }
 ```
 
+- In this repo the user lookup also reads the account's staff access (`src/lib/auth/session.ts`), and the
+  admin authorizes on that staff snapshot (role and permission keys, `src/lib/auth/access.ts`), never on
+  `User.role`: the column only mirrors "active Owner" so a rollback to 0.3.2 fails closed.
+- Two render reads, two lifetimes. The store's read (`readSessionForRender`) keeps `cacheLife('minutes')`:
+  content joins the signed-in App Shell only with a `stale` of at least 5 min, so the header can be
+  prefetched.
+  The admin's staff snapshot (`readStaffSnapshotForRender`) uses `cacheLife('seconds')`: its `expire` of
+  1 min keeps it out of prerenders and out of the App Shell, so UI that depends on a permission is never
+  served as a cached loading state, and the browser reuses it for 30 s at most. Render it under
+  `<Suspense>`. Actions and Route Handlers use neither: they read the session uncached.
+  docs: app/api-reference/functions/cacheLife.md#prerendering-behavior, app/glossary.md#app-shell
 - Header account button and cart badge: small async components inside `<Suspense>` in the layout;
   the rest stays in the shell. [lab] Badge reading cookies in `<Suspense>`: `◐`, shell = header +
   fallback, `Cookie: cart=5` streamed `5`; awaiting `cookies()` at the layout top failed the build.
@@ -290,16 +301,20 @@ export async function getCurrentUser() {
 - Client Components get the user through a promise in context + `use()`; never import the DAL.
   docs: app/guides/authentication-with-cache-components.md#step-3-share-the-user-across-components
 - Protect `/account/*` and `/admin/*` in the **page or leaf component** via DAL helpers
-  (`requireUser()`, `requireAdmin()` that `redirect`/`notFound`) [lab: `requireUser()` in a suspended
-  child built as `◐ /account`]. A layout check is not enough: layouts do not re-run on navigation.
-  docs: app/guides/authentication.md#layouts-and-auth-checks
+  (`requireUser()`, `requireStaff()`, `requirePermission()` that `redirect`/`notFound`) [lab:
+  `requireUser()` in a suspended child built as `◐ /account`]. A layout check is not enough: layouts do
+  not re-run on navigation. docs: app/guides/authentication.md#layouts-and-auth-checks
 - Proxy does optimistic cookie-presence redirects. Avoid DB lookups there: it runs on every matched
   request, prefetches included, and RSC requests look like page loads to it. One exception: on
-  `/admin/**` it reads the session once, because a status code (404 for customers) can only be set
-  before streaming starts.
+  `/admin/**` it reads the session once, with the account's staff access, and evaluates the admin's path
+  rules (`decideAdminRequest` in `src/components/admin/shell/admin-sections.ts`), because a status code
+  (404 for a customer, or for staff whose role does not open the path) can only be set before streaming
+  starts. The same read sends a disabled account to sign in and staff with a password change due to
+  their account settings.
   docs: app/guides/authentication.md#optimistic-checks-with-proxy-optional,
   app/api-reference/file-conventions/loading.md#status-codes, file-conventions/proxy.md (RSC requests)
-- Re-verify session and role inside **every** Server Action and Route Handler.
+- Re-verify the session and the permission inside **every** Server Action and Route Handler
+  (`authorize()`, `authorizeRequest()` in `src/lib/auth/access.ts`).
   docs: app/guides/authentication.md#server-actions, app/guides/data-security.md
 - Personalized navigations stay instant if `stale` >= 30 s; links to `/account/orders/[id]` need
   `prefetch={true}` to prefetch URL data. docs: app/guides/authentication-with-cache-components.md#step-6-make-authenticated-navigations-instant
@@ -335,6 +350,10 @@ export function proxy(req: NextRequest) {
 export const config = { matcher: ['/account/:path*', '/admin/:path*'] }
 ```
 
+- This repo's matcher also lists `/cart`, `/wishlist`, `/contact` and `/checkout/:path*`, which are open
+  to guests and only marked `private, no-store` there. It leaves `/api/admin/**` out: those handlers
+  check for themselves (`authorizeRequest()`) and answer a bare 404.
+
 ## 8. Server Actions and forms
 
 - A `'use server'` file exports only async functions (`export type` is fine [lab]). Exporting a const
@@ -348,8 +367,13 @@ export const config = { matcher: ['/account/:path*', '/admin/:path*'] }
 - `redirect()`/`notFound()` throw: call them after `try/catch`, never inside it. In actions `redirect`
   defaults to `push`; never call it in client event handlers (unverified at runtime).
   docs: app/api-reference/functions/redirect.md
-- Actions are public POST endpoints: validate input (zod), re-check session/role in each one, accept
-  ids (not objects) and derive identity from the session. docs: app/guides/server-actions.md, app/guides/data-security.md
+- Actions are public POST endpoints: validate input (zod), re-check the session and the permission in
+  each one, accept ids (not objects) and derive identity from the session. Admin actions call
+  `authorize(requirement)` before they parse. docs: app/guides/server-actions.md, app/guides/data-security.md
+- This repo's proxy lets every request other than GET and HEAD through, so it never gates an action.
+  An admin action refused by `authorize` returns FORBIDDEN through `refused()`
+  (`src/actions/admin/refused.ts`), which calls `refresh()` to re-render the page without the control
+  the role has lost.
 - Built-in protection: CSRF check of `Origin` vs `Host` (proxy/CDN domains go in
   `experimental.serverActions.allowedOrigins`); body limit 1 MB (`experimental.serverActions.bodySizeLimit`,
   raise it for admin image uploads). Multi-instance deploys need one `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`.
