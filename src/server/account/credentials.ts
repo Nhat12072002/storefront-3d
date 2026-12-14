@@ -30,7 +30,9 @@ export type SignedInUser = SessionUser & { mustChooseNewPassword: boolean };
  * Check an email and password and, when they match, sign the customer in on this browser (session,
  * guest cart and wishlist merged). Rate limited per client and per email address. A disabled account
  * gets the answer of a wrong password, and only after the password check, so neither the words nor
- * the timing tell it apart: no session, and no sign-in time. The answer says whether someone else set
+ * the timing tell it apart: no session, and no sign-in time. So does an account that an admin disabled
+ * or gave a new password while the password was being checked: the session is stored only if the
+ * account is still as checked (startCustomerSession). The answer says whether someone else set
  * the password (`mustChooseNewPassword`), so the caller can send a staff member to choose their own
  * instead of to an admin page that would only redirect there. Server Actions only.
  */
@@ -49,7 +51,7 @@ export async function signInWithPassword(input: SignInInput): Promise<ActionResu
   const isMatch = await verifyPassword(input.password, account?.passwordHash ?? null);
   if (!account || !isMatch || account.disabledAt !== null) return fail("UNAUTHENTICATED", INVALID_CREDENTIALS_MESSAGE);
 
-  await startCustomerSession(account.id);
+  if (!(await startCustomerSession(account.id, account.passwordHash))) return fail("UNAUTHENTICATED", INVALID_CREDENTIALS_MESSAGE);
   // The hash and the status were selected for the checks above; the answer carries the session's fields
   // and the password flag, never the hash.
   return ok({ ...toSessionUser(account), mustChooseNewPassword: account.passwordChangeRequired });
@@ -82,7 +84,9 @@ export async function registerCustomer(input: SignUpInput): Promise<ActionResult
     return fail("CONFLICT", EMAIL_TAKEN_MESSAGE, { email: [EMAIL_TAKEN_MESSAGE] });
   }
 
-  await startCustomerSession(user.id);
+  // Only an admin acting on the account in this very instant could leave it without a session: the
+  // account exists either way, and the page it goes to next asks it to sign in.
+  await startCustomerSession(user.id, passwordHash);
   return ok(user);
 }
 

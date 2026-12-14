@@ -236,27 +236,48 @@ async function renewSession(cookieStore: CookieStore, renewal: SessionRenewal): 
   });
 }
 
+/** What a sign-in checked: the account must still hold it when its session is stored (see createSession). */
+export interface SignInGuard {
+  /** The password hash the typed password was checked against, or the one just stored for it. */
+  passwordHash: string;
+}
+
 /**
- * Start a session for `userId` and set the cookie. Call only from a Server Action or Route Handler.
- * The session that the browser already had, if any, is deleted so a sign-in always rotates the token, and
- * every expired session in the table is pruned on the way.
+ * Start a session for `userId` and set the cookie, and return true. Call only from a Server Action or
+ * Route Handler. The session that the browser already had, if any, is deleted so a sign-in always rotates
+ * the token, and every expired session in the table is pruned on the way.
+ *
+ * With `signIn`, the session is a sign-in with a password, and it is stored only while the account is
+ * enabled and still has `signIn.passwordHash`: one write checks that and records the sign-in time, in
+ * the transaction that stores the session. Checking a password takes a few hundred milliseconds of
+ * bcrypt, and an admin's password reset or disable (src/server/admin/access/users-write.ts) may commit
+ * meanwhile: the write then finds the account changed (on PostgreSQL it waits for the admin's
+ * transaction first), and nothing is stored and no cookie set: false. A session stored before the
+ * admin's write is one that write ends.
  */
-export async function createSession(userId: string): Promise<void> {
+export async function createSession(userId: string, signIn?: SignInGuard): Promise<boolean> {
   const [cookieStore, requestHeaders] = await Promise.all([cookies(), headers()]);
   const previousToken = readSessionToken(cookieStore);
   const token = generateToken();
   const now = Date.now();
 
-  await db.$transaction([
-    db.session.deleteMany({
+  const isStored = await db.$transaction(async (tx) => {
+    if (signIn) {
+      const { count } = await tx.user.updateMany({
+        where: { id: userId, passwordHash: signIn.passwordHash, disabledAt: null },
+        data: { lastLoginAt: new Date(now) },
+      });
+      if (count !== 1) return false;
+    }
+    await tx.session.deleteMany({
       where: {
         OR: [
           { expiresAt: { lte: new Date(now) } },
           ...(previousToken ? [{ tokenHash: hashToken(previousToken) }] : []),
         ],
       },
-    }),
-    db.session.create({
+    });
+    await tx.session.create({
       data: {
         tokenHash: hashToken(token),
         userId,
@@ -264,10 +285,13 @@ export async function createSession(userId: string): Promise<void> {
         lastSeenAt: new Date(now),
         userAgent: requestHeaders.get("user-agent")?.slice(0, USER_AGENT_MAX_LENGTH) ?? null,
       },
-    }),
-  ]);
+    });
+    return true;
+  });
+  if (!isStored) return false;
 
   setSessionCookie(cookieStore, token);
+  return true;
 }
 
 /** End the session of this browser: delete its row and its cookie. Call only from a Server Action or Route Handler. */
