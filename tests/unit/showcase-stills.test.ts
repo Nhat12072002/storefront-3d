@@ -3,6 +3,8 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { SEED_PRODUCTS } from "../../prisma/seed-data/products";
+
 import { SHOWCASE } from "@/config/showcase";
 import { PRODUCT_IMAGE_SIZE, productImagePath } from "@/lib/product-images";
 import { readAnatomyDots } from "@/lib/anatomy-dots";
@@ -114,5 +116,27 @@ describe("committed turn stills", () => {
 
   it.each(TURN_STILL_THETAS.filter((theta) => theta !== 0))("θ %i is a cut-out within the budget", (theta) => {
     expectShowcaseStill(turnStillPath(slug, colorKey, theta));
+  });
+});
+
+describe("committed anatomy stills", () => {
+  /** Every over-ear product in its default colour, and the showcase's own colour. */
+  const stills = SEED_PRODUCTS.filter((product) => product.model.family === "over-ear").map((product) => ({
+    slug: product.slug,
+    colorKey: product.colorways[0].key,
+  }));
+
+  it("cover the six over-ear products, the showcase's colour among them", () => {
+    expect(stills).toHaveLength(6);
+    expect(stills).toContainEqual({ slug: SHOWCASE.anatomy.slug, colorKey: SHOWCASE.anatomy.colorKey });
+  });
+
+  it.each(stills)("$slug $colorKey is a cut-out within the budget, with its dots", ({ slug, colorKey }) => {
+    expectShowcaseStill(anatomyStillPath(slug, colorKey));
+    const dots = readAnatomyDots(slug, colorKey);
+    expect(dots).toMatchObject({ azimuth: ANATOMY_STILL_VIEW.azimuth, elevation: ANATOMY_STILL_VIEW.elevation, explode: 1 });
+    // The parts of the drawing, in drawing order, each on the picture.
+    expect(dots?.dots.map((dot) => dot.part)).toEqual(expect.arrayContaining(["cushion-right", "driver-right", "housing-right"]));
+    expect(dots?.dots.length).toBeGreaterThanOrEqual(4);
   });
 });
