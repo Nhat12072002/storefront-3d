@@ -1,8 +1,12 @@
+import { readFileSync, statSync } from "node:fs";
+import path from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { SHOWCASE } from "@/config/showcase";
-import { productImagePath } from "@/lib/product-images";
+import { PRODUCT_IMAGE_SIZE, productImagePath } from "@/lib/product-images";
 import { readAnatomyDots } from "@/lib/anatomy-dots";
+import { inspectPicture } from "@/lib/picture-bytes";
 import {
   ANATOMY_STILL_VIEW,
   anatomyDotsPath,
@@ -91,5 +95,24 @@ describe("anatomy dots", () => {
 describe("showcase still budget", () => {
   it("is 120 KB a file", () => {
     expect(SHOWCASE_STILL_MAX_BYTES).toBe(120_000);
+  });
+});
+
+/** A committed still under public/: a square 1600 px WebP cut-out with alpha, within the budget. */
+function expectShowcaseStill(sitePath: string) {
+  const file = path.join(process.cwd(), "public", sitePath);
+  expect(statSync(file).size).toBeLessThanOrEqual(SHOWCASE_STILL_MAX_BYTES);
+  expect(inspectPicture(readFileSync(file))).toEqual({
+    contentType: "image/webp",
+    ...PRODUCT_IMAGE_SIZE,
+    hasAlpha: true,
+  });
+}
+
+describe("committed turn stills", () => {
+  const { slug, colorKey } = SHOWCASE.turn;
+
+  it.each(TURN_STILL_THETAS.filter((theta) => theta !== 0))("θ %i is a cut-out within the budget", (theta) => {
+    expectShowcaseStill(turnStillPath(slug, colorKey, theta));
   });
 });
