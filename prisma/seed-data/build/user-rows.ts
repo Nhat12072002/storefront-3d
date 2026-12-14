@@ -1,7 +1,8 @@
 /**
- * User, StaffMember and Address rows. The admin and the demo customer get the password hashes made from
- * the SEED_* variables; generated customers get a hash that no password matches, so nobody can sign in
- * as them. The admin holds the Owner role.
+ * User, StaffMember and Address rows. The admin, the demo customer and the staff test accounts get the
+ * password hashes made from the SEED_* variables; generated customers get a hash that no password
+ * matches, so nobody can sign in as them. The admin holds the Owner role, each staff test account its
+ * preset.
  */
 import { legacyRoleFor } from "@/domain/access/legacy-role";
 import { OWNER_ROLE_ID } from "@/domain/access/presets";
@@ -25,7 +26,7 @@ export interface SeedAccount {
   roleId: string | null;
   /** Hash from the SEED_* password; omitted for generated customers, who cannot sign in. */
   passwordHash?: string;
-  /** Fixed profile of the admin and the demo customer. */
+  /** Fixed profile of the admin, the demo customer and the staff test accounts. */
   profile?: SeedAccountProfile;
 }
 

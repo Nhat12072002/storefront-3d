@@ -19,6 +19,8 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
+    "db:seed:staff": "tsx scripts/db/seed-staff.ts",
+    "db:grant-owner": "tsx scripts/db/grant-owner.ts",
     "db:reset": "prisma migrate reset --force",
     "db:setup": "prisma migrate deploy && prisma db seed",
     "db:studio": "prisma studio",

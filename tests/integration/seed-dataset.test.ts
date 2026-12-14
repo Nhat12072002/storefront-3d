@@ -5,9 +5,11 @@ import { hasShipped } from "@/domain/orders";
 import { verifyPassword } from "@/lib/auth/password";
 
 import { buildSeedDataset, type SeedDataset } from "../../prisma/seed-data/build/dataset";
+import { STAFF_TEST_PROFILES } from "../../prisma/seed-data/people/accounts";
 import { assertSafeToSeed, readSeedTarget } from "../../prisma/seed-data/support/client";
-import { readSeedLogins } from "../../prisma/seed-data/support/logins";
-import { hashSeedPassword, lockedPasswordHash } from "../../prisma/seed-data/support/passwords";
+import { seedId } from "../../prisma/seed-data/support/ids";
+import { STAFF_SEED_ROLES, describeSignIns, readSeedLogins } from "../../prisma/seed-data/support/logins";
+import { hashNewPassword, hashSeedPassword, lockedPasswordHash } from "../../prisma/seed-data/support/passwords";
 
 /**
  * The seed dataset, built in memory without a database: determinism, the scenarios of
@@ -17,6 +19,19 @@ const NOW = new Date(Date.UTC(2026, 11, 8));
 const ACCOUNTS = {
   admin: { email: "admin@sotto.example", passwordHash: lockedPasswordHash("admin@sotto.example") },
   customer: { email: "listener@sotto.example", passwordHash: lockedPasswordHash("listener@sotto.example") },
+  staff: [],
+};
+/** One test account per preset below Owner, at the default addresses. */
+const STAFF = STAFF_SEED_ROLES.map((role) => {
+  const email = `${role.localPart}@sotto.example`;
+  return { roleId: role.roleId, email, passwordHash: lockedPasswordHash(email) };
+});
+/** The variables of the seed's two required sign-ins, valid. */
+const LOGIN_ENV = {
+  SEED_ADMIN_EMAIL: "admin@sotto.example",
+  SEED_ADMIN_PASSWORD: "sotto-admin-demo",
+  SEED_CUSTOMER_EMAIL: "listener@sotto.example",
+  SEED_CUSTOMER_PASSWORD: "sotto-listener-demo",
 };
 const PLAN_BEST_SELLERS = ["sotto-one", "sotto-bud", "nordhavn-b2", "calder-can"];
 const BUILD_TIMEOUT_MS = 60_000;
@@ -126,6 +141,47 @@ describe("seed dataset", () => {
     expect(dataset.users.every((row) => row.passwordChangeRequired === false)).toBe(true);
   });
 
+  it("appends a staff test account per configured preset, after the customers and holding its preset", { timeout: BUILD_TIMEOUT_MS }, () => {
+    const withStaff = buildSeedDataset({ now: NOW, accounts: { ...ACCOUNTS, staff: STAFF } });
+    expect(withStaff.users.slice(0, dataset.users.length)).toEqual(dataset.users);
+    const staffRows = withStaff.users.slice(dataset.users.length);
+    expect(staffRows.map((row) => row.email)).toEqual(STAFF.map((staff) => staff.email));
+    for (const [index, row] of staffRows.entries()) {
+      const profile = STAFF_TEST_PROFILES[STAFF[index].roleId];
+      expect(row).toMatchObject({
+        id: seedId("user", STAFF[index].email),
+        firstName: profile.firstName,
+        lastName: profile.lastName,
+        role: "CUSTOMER",
+        passwordChangeRequired: false,
+        marketingOptIn: false,
+        passwordHash: STAFF[index].passwordHash,
+      });
+    }
+    expect(withStaff.staffMembers).toEqual([
+      ...dataset.staffMembers,
+      ...staffRows.map((row, index) => ({ userId: row.id, roleId: STAFF[index].roleId, assignedAt: row.createdAt, assignedById: null })),
+    ]);
+    // Staff draw nothing from the random streams: every other table is the same as without them.
+    for (const table of Object.keys(dataset) as Array<keyof SeedDataset>) {
+      if (table === "users" || table === "staffMembers") continue;
+      expect(JSON.stringify(withStaff[table]), table).toBe(JSON.stringify(dataset[table]));
+    }
+  });
+
+  it("reserves the staff addresses, so no generated person is given one", { timeout: BUILD_TIMEOUT_MS }, () => {
+    const customerEmail = dataset.users[5].email;
+    const clash = buildSeedDataset({
+      now: NOW,
+      accounts: { ...ACCOUNTS, staff: [{ roleId: "role-viewer", email: customerEmail, passwordHash: lockedPasswordHash(customerEmail) }] },
+    });
+    const emails = clash.users.map((row) => row.email);
+    expect(new Set(emails).size).toBe(emails.length);
+    expect(emails.filter((email) => email === customerEmail)).toHaveLength(1);
+    expect(clash.users.at(-1)).toMatchObject({ email: customerEmail, firstName: "Noor" });
+    expect(clash.newsletterSubscribers.some((row) => row.email === customerEmail)).toBe(false);
+  });
+
   it("counts coupon redemptions from the orders, with MAXEDOUT used up", () => {
     for (const coupon of dataset.coupons) {
       const used = dataset.orders.filter((row) => row.couponId === coupon.id && row.status !== "CANCELLED").length;
@@ -207,9 +263,107 @@ describe("seed accounts and safety", () => {
     }
   });
 
-  it("refuses production and remote databases unless forced", () => {
-    expect(() => assertSafeToSeed(readSeedTarget(env({ DATABASE_URL: "file:./dev.db" }, "production")))).toThrow(/production/);
-    expect(() => assertSafeToSeed(readSeedTarget(env({ DATABASE_URL: "libsql://demo.example" })))).toThrow(/local/);
-    expect(() => assertSafeToSeed(readSeedTarget(env({ DATABASE_URL: "libsql://demo.example", SEED_FORCE: "1" })))).not.toThrow();
+  it("refuses production and remote databases unless forced", async () => {
+    const noStaffActions = async () => 0;
+    await expect(assertSafeToSeed(readSeedTarget(env({ DATABASE_URL: "file:./dev.db" }, "production")), noStaffActions)).rejects.toThrow(
+      /production/,
+    );
+    await expect(assertSafeToSeed(readSeedTarget(env({ DATABASE_URL: "libsql://demo.example" })), noStaffActions)).rejects.toThrow(/local/);
+    await expect(
+      assertSafeToSeed(readSeedTarget(env({ DATABASE_URL: "libsql://demo.example", SEED_FORCE: "1" })), noStaffActions),
+    ).resolves.toBeUndefined();
+  });
+
+  it("refuses a forced remote database where staff have acted, unless SEED_WIPE_STAFF=1", async () => {
+    const remote = { DATABASE_URL: "postgresql://sotto@db.example.com:5432/sotto", SEED_FORCE: "1" };
+    const threeActions = async () => 3;
+    await expect(assertSafeToSeed(readSeedTarget(env(remote)), threeActions)).rejects.toThrow(/SEED_WIPE_STAFF=1/);
+    await expect(assertSafeToSeed(readSeedTarget(env({ ...remote, SEED_WIPE_STAFF: "1" })), threeActions)).resolves.toBeUndefined();
+    // A local database is the developer's own: it is not even asked.
+    const neverAsked = async (): Promise<number> => {
+      throw new Error("A local target counted the staff actions.");
+    };
+    await expect(assertSafeToSeed(readSeedTarget(env({ DATABASE_URL: "file:./dev.db" })), neverAsked)).resolves.toBeUndefined();
+    await expect(
+      assertSafeToSeed(readSeedTarget(env({ DATABASE_URL: "postgresql://sotto@localhost:5432/sotto" })), neverAsked),
+    ).resolves.toBeUndefined();
+  });
+});
+
+describe("staff test account variables", () => {
+  const PASSWORD = "a long staff passphrase";
+
+  it("gives every preset below Owner an account at the admin's domain from SEED_STAFF_PASSWORD", () => {
+    const logins = readSeedLogins(env({ ...LOGIN_ENV, SEED_STAFF_PASSWORD: PASSWORD }));
+    expect(logins.staff.map(({ roleId, roleName, email, passwordVariable }) => ({ roleId, roleName, email, passwordVariable }))).toEqual([
+      { roleId: "role-admin", roleName: "Admin", email: "staff-admin@sotto.example", passwordVariable: "SEED_STAFF_PASSWORD" },
+      { roleId: "role-manager", roleName: "Manager", email: "manager@sotto.example", passwordVariable: "SEED_STAFF_PASSWORD" },
+      { roleId: "role-catalog", roleName: "Catalog editor", email: "catalog@sotto.example", passwordVariable: "SEED_STAFF_PASSWORD" },
+      { roleId: "role-warehouse", roleName: "Warehouse", email: "warehouse@sotto.example", passwordVariable: "SEED_STAFF_PASSWORD" },
+      { roleId: "role-support", roleName: "Support", email: "support@sotto.example", passwordVariable: "SEED_STAFF_PASSWORD" },
+      { roleId: "role-viewer", roleName: "Viewer", email: "viewer@sotto.example", passwordVariable: "SEED_STAFF_PASSWORD" },
+    ]);
+    expect(logins.staff.every((login) => login.password === PASSWORD)).toBe(true);
+  });
+
+  it("skips presets without a password and takes per-role overrides", () => {
+    const logins = readSeedLogins(
+      env({
+        ...LOGIN_ENV,
+        SEED_STAFF_SUPPORT_EMAIL: " Lan.Tran@Shop.Example ",
+        SEED_STAFF_SUPPORT_PASSWORD: "support's own password",
+        SEED_STAFF_VIEWER_PASSWORD: "viewer's own password",
+      }),
+    );
+    expect(logins.staff.map(({ roleId, email, password, passwordVariable }) => ({ roleId, email, password, passwordVariable }))).toEqual([
+      { roleId: "role-support", email: "lan.tran@shop.example", password: "support's own password", passwordVariable: "SEED_STAFF_SUPPORT_PASSWORD" },
+      { roleId: "role-viewer", email: "viewer@sotto.example", password: "viewer's own password", passwordVariable: "SEED_STAFF_VIEWER_PASSWORD" },
+    ]);
+    expect(readSeedLogins(env(LOGIN_ENV)).staff).toEqual([]);
+  });
+
+  it("names only the variables when an address has no password, a password is short or an address repeats", () => {
+    const failures: Array<[Record<string, string>, RegExp]> = [
+      [{ SEED_STAFF_MANAGER_EMAIL: "jonas@shop.example" }, /^SEED_STAFF_MANAGER_EMAIL is set but neither SEED_STAFF_MANAGER_PASSWORD nor SEED_STAFF_PASSWORD is/],
+      [{ SEED_STAFF_PASSWORD: "short-pw1" }, /^SEED_STAFF_PASSWORD must be at least 10 characters long\.$/],
+      [{ SEED_STAFF_PASSWORD: PASSWORD, SEED_STAFF_VIEWER_PASSWORD: "short-pw2" }, /^SEED_STAFF_VIEWER_PASSWORD must be at least 10/],
+      [{ SEED_STAFF_PASSWORD: PASSWORD, SEED_STAFF_ADMIN_EMAIL: "not an address" }, /^SEED_STAFF_ADMIN_EMAIL is not a valid email address\.$/],
+      [{ SEED_STAFF_PASSWORD: PASSWORD, SEED_STAFF_SUPPORT_EMAIL: "listener@sotto.example" }, /^SEED_CUSTOMER_EMAIL and SEED_STAFF_SUPPORT_EMAIL give the same address/],
+      [{ SEED_STAFF_PASSWORD: PASSWORD, SEED_STAFF_ADMIN_EMAIL: "viewer@sotto.example" }, /^SEED_STAFF_ADMIN_EMAIL and the default address of SEED_STAFF_VIEWER_EMAIL/],
+    ];
+    for (const [values, message] of failures) {
+      let thrown: unknown = null;
+      try {
+        readSeedLogins(env({ ...LOGIN_ENV, ...values }));
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown, JSON.stringify(Object.keys(values))).toBeInstanceOf(Error);
+      expect(String((thrown as Error).message)).toMatch(message);
+      for (const value of Object.values(values)) expect((thrown as Error).message).not.toContain(value);
+    }
+  });
+
+  it("prints roles and addresses, says what to set for a skipped preset, and never prints a password", () => {
+    const lines = describeSignIns(readSeedLogins(env({ ...LOGIN_ENV, SEED_STAFF_ADMIN_PASSWORD: PASSWORD })));
+    expect(lines).toHaveLength(2 + STAFF_SEED_ROLES.length);
+    expect(lines.slice(0, 3)).toEqual([
+      { role: "Owner", text: "admin@sotto.example" },
+      { role: "Customer", text: "listener@sotto.example" },
+      { role: "Admin", text: "staff-admin@sotto.example" },
+    ]);
+    expect(lines.find((line) => line.role === "Support")).toEqual({
+      role: "Support",
+      text: "skipped (set SEED_STAFF_PASSWORD or SEED_STAFF_SUPPORT_PASSWORD)",
+    });
+    const printed = JSON.stringify(lines);
+    for (const secret of [PASSWORD, LOGIN_ENV.SEED_ADMIN_PASSWORD, LOGIN_ENV.SEED_CUSTOMER_PASSWORD]) expect(printed).not.toContain(secret);
+  });
+
+  it("hashes a script's new password with a random salt the app accepts", { timeout: BUILD_TIMEOUT_MS }, async () => {
+    const [first, second] = [await hashNewPassword(PASSWORD), await hashNewPassword(PASSWORD)];
+    expect(first).not.toBe(second);
+    expect(first.startsWith("$2b$12$")).toBe(true);
+    expect(await verifyPassword(PASSWORD, first)).toBe(true);
   });
 });

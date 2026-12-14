@@ -1,19 +1,22 @@
 /**
- * Seeds the SOTTO demo: the catalog, the admin and demo customer, sixty more customers, a year of
- * orders, reviews, newsletter subscribers and contact messages. Run it with `npm run db:seed`.
+ * Seeds the SOTTO demo: the catalog, the admin (an Owner) and demo customer, a test account for each
+ * staff preset that has a SEED_STAFF_* password, sixty more customers, a year of orders, reviews,
+ * newsletter subscribers and contact messages. Run it with `npm run db:seed`.
  *
  * Every row is rebuilt from the files in prisma/seed-data: random choices come from named streams
  * and every date is measured from midnight UTC today, so two runs on the same day write identical
- * rows. The seed deletes everything first, which is why it refuses production and remote databases
- * unless SEED_FORCE=1 is set.
+ * rows. The access audit trail is the exception: it is never wiped, and each run adds a row per staff
+ * account. The seed deletes everything else first, which is why it refuses production and remote
+ * databases unless SEED_FORCE=1 is set, and a remote one where staff have used the admin unless
+ * SEED_WIPE_STAFF=1 is set as well.
  */
 import "dotenv/config";
 
 import { buildSeedDataset, type SeedDataset } from "./seed-data/build/dataset";
-import { assertSafeToSeed, createSeedClient, readSeedTarget } from "./seed-data/support/client";
+import { assertSafeToSeed, countStaffActions, createSeedClient, readSeedTarget } from "./seed-data/support/client";
 import { startOfUtcDay } from "./seed-data/support/clock";
 import { SeedConfigError } from "./seed-data/support/errors";
-import { readSeedLogins, type SeedLogins } from "./seed-data/support/logins";
+import { describeSignIns, readSeedLogins, type SeedLogins } from "./seed-data/support/logins";
 import { hashSeedPassword } from "./seed-data/support/passwords";
 import { replaceDatabase } from "./seed-data/support/write";
 
@@ -38,38 +41,46 @@ const SUMMARY_TABLES: ReadonlyArray<readonly [label: string, rows: (dataset: See
   ["Contact messages", (dataset) => dataset.contactMessages],
 ];
 
-/** Counts and the two sign-in emails. Passwords are never printed: they stay in the environment. */
+/**
+ * Counts, then each sign-in's role and email address. Passwords are never printed: they stay in the
+ * SEED_* variables.
+ */
 function printSummary(dataset: SeedDataset, logins: SeedLogins, elapsedMs: number): void {
   const width = Math.max(...SUMMARY_TABLES.map(([label]) => label.length));
   console.log(`Seeded the SOTTO demo in ${(elapsedMs / 1000).toFixed(1)} s.`);
   for (const [label, rows] of SUMMARY_TABLES) console.log(`  ${label.padEnd(width)}  ${rows(dataset).length}`);
-  console.log(`Admin sign-in:    ${logins.admin.email} (password from SEED_ADMIN_PASSWORD)`);
-  console.log(`Customer sign-in: ${logins.customer.email} (password from SEED_CUSTOMER_PASSWORD)`);
+  const signIns = describeSignIns(logins);
+  const roleWidth = Math.max(...signIns.map((line) => line.role.length));
+  console.log("Sign-ins (passwords from the SEED_* variables):");
+  for (const line of signIns) console.log(`  ${line.role.padEnd(roleWidth)}  ${line.text}`);
 }
 
 async function main(): Promise<void> {
   const startedAt = Date.now();
   const target = readSeedTarget(process.env);
-  assertSafeToSeed(target);
-  const logins = readSeedLogins(process.env);
-  const [adminHash, customerHash] = await Promise.all([
-    hashSeedPassword(logins.admin.password, logins.admin.email),
-    hashSeedPassword(logins.customer.password, logins.customer.email),
-  ]);
-  const dataset = buildSeedDataset({
-    now: startOfUtcDay(new Date()),
-    accounts: {
-      admin: { email: logins.admin.email, passwordHash: adminHash },
-      customer: { email: logins.customer.email, passwordHash: customerHash },
-    },
-  });
   const client = createSeedClient(target.databaseUrl);
   try {
+    await assertSafeToSeed(target, () => countStaffActions(client));
+    const logins = readSeedLogins(process.env);
+    const [adminHash, customerHash, ...staffHashes] = await Promise.all([
+      hashSeedPassword(logins.admin.password, logins.admin.email),
+      hashSeedPassword(logins.customer.password, logins.customer.email),
+      ...logins.staff.map((login) => hashSeedPassword(login.password, login.email)),
+    ]);
+    const staff = logins.staff.map((login, index) => ({ roleId: login.roleId, email: login.email, passwordHash: staffHashes[index] }));
+    const dataset = buildSeedDataset({
+      now: startOfUtcDay(new Date()),
+      accounts: {
+        admin: { email: logins.admin.email, passwordHash: adminHash },
+        customer: { email: logins.customer.email, passwordHash: customerHash },
+        staff,
+      },
+    });
     await replaceDatabase(client, dataset);
+    printSummary(dataset, logins, Date.now() - startedAt);
   } finally {
     await client.$disconnect();
   }
-  printSummary(dataset, logins, Date.now() - startedAt);
 }
 
 main().catch((error: unknown) => {

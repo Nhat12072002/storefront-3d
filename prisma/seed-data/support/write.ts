@@ -7,6 +7,8 @@ import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 
 import type { SeedDataset } from "../build/dataset";
 
+import { SEED_ACTOR_NAME, scriptAccessEventRow } from "./audit";
+
 /** Rows per INSERT: well under SQLite's limit on bound parameters for the widest table (Order). */
 const BATCH_SIZE = 250;
 /** Hashing is done before the transaction opens; writing a few thousand rows takes seconds, not minutes. */
@@ -90,6 +92,24 @@ async function resetPresetRoles(tx: Tx): Promise<void> {
   }
 }
 
+/**
+ * One `seed.staff_seeded` row per staff account, the Owner included. They are not part of the dataset:
+ * they say when the seed ran, and the trail keeps every earlier run's rows too.
+ */
+function staffSeededEvents(data: SeedDataset, seededAt: Date): Prisma.AccessEventCreateManyInput[] {
+  return data.staffMembers.map((member) => {
+    const user = data.users.find((row) => row.id === member.userId);
+    const role = PRESET_ROLES.find((preset) => preset.id === member.roleId);
+    if (!user?.id || !role) throw new Error(`The staff member ${member.userId} has no seeded account or preset role.`);
+    return scriptAccessEventRow(
+      { action: "seed.staff_seeded", details: { roleId: role.id, roleName: role.name, via: "seed" } },
+      SEED_ACTOR_NAME,
+      { type: "user", id: user.id, firstName: user.firstName, lastName: user.lastName, email: user.email },
+      seededAt,
+    );
+  });
+}
+
 /** Parents before children: the reverse of the order in which wipe() deletes. */
 async function insert(tx: Tx, data: SeedDataset): Promise<void> {
   await resetPresetRoles(tx);
@@ -113,6 +133,7 @@ async function insert(tx: Tx, data: SeedDataset): Promise<void> {
   await inBatches(data.reviews, (rows) => tx.review.createMany({ data: rows }));
   await inBatches(data.newsletterSubscribers, (rows) => tx.newsletterSubscriber.createMany({ data: rows }));
   await inBatches(data.contactMessages, (rows) => tx.contactMessage.createMany({ data: rows }));
+  await tx.accessEvent.createMany({ data: staffSeededEvents(data, new Date()) });
 }
 
 export async function replaceDatabase(client: PrismaClient, dataset: SeedDataset): Promise<void> {

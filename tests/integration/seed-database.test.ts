@@ -5,6 +5,9 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { databaseProvider, db } from "@/lib/db";
 
 import { buildSeedDataset } from "../../prisma/seed-data/build/dataset";
+import { SEED_ACTOR_NAME } from "../../prisma/seed-data/support/audit";
+import { assertSafeToSeed, countStaffActions, readSeedTarget } from "../../prisma/seed-data/support/client";
+import { STAFF_SEED_ROLES } from "../../prisma/seed-data/support/logins";
 import { lockedPasswordHash } from "../../prisma/seed-data/support/passwords";
 import { replaceDatabase } from "../../prisma/seed-data/support/write";
 import { hasSeededDatabase } from "../setup/test-db";
@@ -78,7 +81,17 @@ describe.runIf(databaseProvider === "sqlite")("the seed on a migrated database",
   const accounts = {
     admin: { email: "admin@sotto.example", passwordHash: lockedPasswordHash("admin@sotto.example") },
     customer: { email: "listener@sotto.example", passwordHash: lockedPasswordHash("listener@sotto.example") },
+    staff: [],
   };
+  const staff = STAFF_SEED_ROLES.map((role) => {
+    const email = `${role.localPart}@sotto.example`;
+    return { roleId: role.roleId, email, passwordHash: lockedPasswordHash(email) };
+  });
+
+  async function eventCounts(): Promise<Record<string, number>> {
+    const groups = await prisma.accessEvent.groupBy({ by: ["action"], _count: { _all: true } });
+    return Object.fromEntries(groups.map((group) => [group.action, group._count._all]));
+  }
   let scratch: ScratchSqlite;
   let prisma: PrismaClient;
 
@@ -127,6 +140,62 @@ describe.runIf(databaseProvider === "sqlite")("the seed on a migrated database",
     expect(await prisma.staffMember.findMany({ select: { userId: true, roleId: true } })).toEqual([
       { userId: owner.userId, roleId: OWNER_ROLE_ID },
     ]);
-    expect(await prisma.accessEvent.count()).toBe(1);
+    // The staff's row is still there, next to one seed row per run for the Owner.
+    expect(await eventCounts()).toEqual({ "role.created": 1, "seed.staff_seeded": 2 });
+  });
+
+  it("seeds a test account per configured preset, each with its role and an audit row", { timeout: SEED_TIMEOUT_MS }, async () => {
+    const before = await prisma.accessEvent.count();
+    const startedAt = new Date();
+    const dataset = buildSeedDataset({ now: new Date(Date.UTC(2026, 11, 8)), accounts: { ...accounts, staff } });
+    await replaceDatabase(prisma, dataset);
+
+    const members = await prisma.staffMember.findMany({
+      select: { roleId: true, user: { select: { email: true, role: true, passwordChangeRequired: true } } },
+    });
+    expect(members.map((member) => [member.roleId, member.user.email]).sort()).toEqual(
+      [[OWNER_ROLE_ID, accounts.admin.email], ...staff.map((account) => [account.roleId, account.email])].sort(),
+    );
+    for (const member of members) {
+      expect(member.user).toMatchObject({ role: member.roleId === OWNER_ROLE_ID ? "ADMIN" : "CUSTOMER", passwordChangeRequired: false });
+    }
+
+    const rows = await prisma.accessEvent.findMany({ where: { action: "seed.staff_seeded", createdAt: { gte: startedAt } } });
+    expect(rows).toHaveLength(1 + staff.length);
+    expect(await prisma.accessEvent.count()).toBe(before + 1 + staff.length);
+    const support = rows.find((row) => row.targetEmail === "support@sotto.example");
+    expect(support).toMatchObject({
+      outcome: "done",
+      actorId: null,
+      actorName: SEED_ACTOR_NAME,
+      targetType: "user",
+      targetName: "Lan Tran",
+      details: { roleId: "role-support", roleName: "Support", via: "seed" },
+    });
+    // The seed's own rows name no actor, so they never make the database look worked on.
+    expect(await countStaffActions(prisma)).toBe(0);
+  });
+
+  it("counts an admin's audit row against a forced reseed of a remote database", async () => {
+    const actor = await prisma.user.findFirstOrThrow({ where: { email: accounts.admin.email }, select: { id: true } });
+    await prisma.accessEvent.create({
+      data: {
+        action: "user.signed_out",
+        outcome: "done",
+        actorId: actor.id,
+        actorName: "Freja Holm",
+        targetType: "user",
+        targetName: "Lan Tran",
+        details: { sessionsEnded: 0, via: "users" },
+      },
+    });
+    expect(await countStaffActions(prisma)).toBe(1);
+    const remote = { DATABASE_URL: "postgresql://sotto@db.example.com:5432/sotto", SEED_FORCE: "1", NODE_ENV: "test" as const };
+    await expect(assertSafeToSeed(readSeedTarget(remote), () => countStaffActions(prisma))).rejects.toThrow(
+      /staff have used the admin on this database \(1 audit row names who acted\)/,
+    );
+    await expect(
+      assertSafeToSeed(readSeedTarget({ ...remote, SEED_WIPE_STAFF: "1" }), () => countStaffActions(prisma)),
+    ).resolves.toBeUndefined();
   });
 });

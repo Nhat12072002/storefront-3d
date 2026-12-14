@@ -8,6 +8,7 @@
 import { OWNER_ROLE_ID } from "@/domain/access/presets";
 import type { Prisma } from "@/generated/prisma/client";
 
+import { staffTestProfile } from "../people/accounts";
 import { SEED_PRODUCTS } from "../products";
 import { createRng } from "../support/random";
 
@@ -53,7 +54,7 @@ export interface SeedDataset {
 export interface SeedDatasetInput {
   /** Midnight UTC of the day of seeding (startOfUtcDay). */
   now: Date;
-  /** Emails (lowercase) and bcrypt hashes of the two accounts people sign in with. */
+  /** Emails (lowercase) and bcrypt hashes of the accounts people sign in with, staff included. */
   accounts: SeedAccounts;
 }
 
@@ -76,16 +77,26 @@ function simulateShop({ now, accounts }: SeedDatasetInput) {
   const catalog = buildCatalog(SEED_PRODUCTS, now);
   const methods = buildShippingMethodRecords();
   const coupons = buildCouponRecords(now);
-  const factory = new PersonFactory([accounts.admin.email, accounts.customer.email]);
+  // Every address an account is seeded with is reserved, so no generated customer, guest or subscriber
+  // is given one of them.
+  const factory = new PersonFactory([accounts.admin.email, accounts.customer.email, ...accounts.staff.map((staff) => staff.email)]);
   const admin = createAccountPerson(ACCOUNT_PROFILES.admin, accounts.admin.email, now);
   const demoCustomer = createAccountPerson(ACCOUNT_PROFILES.customer, accounts.customer.email, now);
   const customers = createGeneratedCustomers(factory, rng.fork("customers"), now);
   const orders = generateOrderHistory({ now, catalog, methods, coupons, customers, demoCustomer, factory }, rng.fork("orders"));
   const reviews = planReviews({ orders, catalog, demoCustomer, now }, rng.fork("reviews"));
+  // Staff come last and draw nothing from the random streams (they place no orders and are not on the
+  // mailing list), so adding them changes no other row, unless a generated customer would have had a
+  // staff address: that customer gets the next free one instead.
+  const staff = accounts.staff.map((account): SeedAccount => {
+    const profile = staffTestProfile(account.roleId);
+    return { person: createAccountPerson(profile, account.email, now), roleId: account.roleId, passwordHash: account.passwordHash, profile };
+  });
   const seedAccounts: SeedAccount[] = [
     { person: admin, roleId: OWNER_ROLE_ID, passwordHash: accounts.admin.passwordHash, profile: ACCOUNT_PROFILES.admin },
     { person: demoCustomer, roleId: null, passwordHash: accounts.customer.passwordHash, profile: ACCOUNT_PROFILES.customer },
     ...customers.map((person) => ({ person, roleId: null })),
+    ...staff,
   ];
   return { rng, catalog, methods, coupons, factory, admin, demoCustomer, orders, reviews, seedAccounts };
 }
