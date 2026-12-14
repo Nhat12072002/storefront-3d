@@ -229,6 +229,24 @@ describe.skipIf(!hasSeededDatabase)("proxy gate", () => {
     }
   });
 
+  // Next.js runs Proxy for an escaped path and then serves the page of the decoded one.
+  it("judges an escaped admin path as the page it opens", async () => {
+    for (const path of ["/%61dmin", "/%61dmin/users", "/admin/%75sers/new"]) {
+      const response = await proxy(request(path, { token: tokens.customer }));
+      expect(response.status, path).toBe(404);
+      expect(getRewrittenUrl(response), path).toBe(`${ORIGIN}/_proxy/not-found`);
+    }
+    expect(wentThrough(await proxy(request("/%61dmin/users", { token: tokens.owner })))).toBe(true);
+  });
+
+  it("answers a path that does not decode with the not-found page", async () => {
+    for (const token of [tokens.owner, tokens.customer]) {
+      const response = await proxy(request("/admin/%E0%A4%A", { token }));
+      expect(response.status).toBe(404);
+      expect(getRewrittenUrl(response)).toBe(`${ORIGIN}/_proxy/not-found`);
+    }
+  });
+
   it("sends an expired, unknown or malformed session to sign in on admin pages", async () => {
     for (const token of [tokens.expired, tokens.unknown, "not-a-token"]) {
       const response = await proxy(request("/admin/customers", { token }));
@@ -319,6 +337,25 @@ describe.skipIf(!hasSeededDatabase)("proxy gate per role", () => {
         const expected = can(preset.access, needs) ? "through" : "404";
         const actual = wentThrough(response) ? "through" : response.status === 404 && isRewrite(response) ? "404" : "other";
         if (actual !== expected) wrong.push(`${preset.name} ${path}: ${actual}, expected ${expected}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  // The same rules for the paths written with escapes: the first letter of the last segment (the
+  // "a" of /admin itself, the "n" of new) as %XX, which Next.js decodes before it picks the page.
+  it("holds every path rule when the path is written with escapes", async () => {
+    const escaped = (path: string) =>
+      path.replace(/\/(\w)([^/]*)$/, (_match, letter: string, rest: string) => `/%${letter.charCodeAt(0).toString(16)}${rest}`);
+    expect(escaped("/admin/products/new")).toBe("/admin/products/%6eew");
+    expect(escaped("/admin")).toBe("/%61dmin");
+    const wrong: string[] = [];
+    for (const preset of presets) {
+      for (const [path, needs] of PATH_RULES) {
+        const response = await proxy(request(escaped(path), { token: preset.token }));
+        const expected = can(preset.access, needs) ? "through" : "404";
+        const actual = wentThrough(response) ? "through" : response.status === 404 && isRewrite(response) ? "404" : "other";
+        if (actual !== expected) wrong.push(`${preset.name} ${escaped(path)}: ${actual}, expected ${expected}`);
       }
     }
     expect(wrong).toEqual([]);

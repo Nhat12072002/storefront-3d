@@ -99,9 +99,28 @@ function normalizePath(pathname: string): string {
   return pathname.replace(TRAILING_SLASHES, "") || "/";
 }
 
+/**
+ * The path a request asks for, as the router resolves it: percent-decoded once, trailing slashes
+ * dropped. A URL's pathname keeps its escapes (/%61dmin/users, /admin/products/%6eew), while Next.js
+ * serves the page of the decoded path (/admin/users, /admin/products/new), so src/proxy.ts judges this
+ * one. Null when it does not decode (a stray "%"): no page answers it.
+ */
+export function requestPathOf(pathname: string): string | null {
+  try {
+    return normalizePath(decodeURIComponent(pathname));
+  } catch {
+    return null;
+  }
+}
+
 /** The path itself or anything below it: /admin/users/new and /admin/users/new/x, never /admin/users/newer. */
 function isAtOrBelow(path: string, root: string): boolean {
   return path === root || path.startsWith(`${root}/`);
+}
+
+/** The admin itself or a page in it: /admin and /admin/..., never /administrator. */
+export function isAdminPath(path: string): boolean {
+  return isAtOrBelow(normalizePath(path), routes.admin());
 }
 
 export function matchAdminSection(section: AdminSection, pathname: string): AdminNavMatch {

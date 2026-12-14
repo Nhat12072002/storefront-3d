@@ -7,6 +7,8 @@ import {
   ADMIN_SECTIONS,
   adminPathRequirement,
   decideAdminRequest,
+  isAdminPath,
+  requestPathOf,
   visibleAdminSections,
   type AdminSectionKey,
 } from "@/components/admin/shell/admin-sections";
@@ -180,6 +182,47 @@ describe("decideAdminRequest", () => {
     expect(decideAdminRequest("/admin", presetAccess(OWNER_ROLE_ID, due))).toBe("change-password");
     expect(decideAdminRequest("/admin/orders", presetAccess("role-support", due))).toBe("change-password");
     expect(decideAdminRequest("/admin/users", presetAccess("role-support", due))).toBe("change-password");
+  });
+});
+
+/**
+ * A URL keeps its escapes in `pathname`, and Next.js serves the page of the decoded path: the proxy
+ * judges `requestPathOf(pathname)`, so no way of writing a path takes it past its rule.
+ */
+describe("request paths", () => {
+  /** The pathname a browser sends for `path`: what the proxy reads from `request.nextUrl`. */
+  const sent = (path: string) => new URL(path, "https://sotto.test").pathname;
+  const judged = (path: string) => requestPathOf(sent(path)) ?? "unreadable";
+
+  it("reads an escaped path as the page it opens", () => {
+    expect(sent("/%61dmin/users")).toBe("/%61dmin/users");
+    expect(judged("/%61dmin/users")).toBe("/admin/users");
+    expect(judged("/admin/products/%6eew/")).toBe("/admin/products/new");
+    expect(judged("/admin/products/%6E%65%77")).toBe("/admin/products/new");
+    expect(judged("/admin")).toBe("/admin");
+    expect(judged("/")).toBe("/");
+  });
+
+  it("keeps an escaped admin path in the admin, and its rule with it", () => {
+    for (const path of ["/%61dmin", "/%61dmin/users", "/ad%6Din/orders/", "/%61%64%6d%69%6e/audit"]) {
+      expect(isAdminPath(judged(path)), path).toBe(true);
+      expect(decideAdminRequest(judged(path), null), path).toBe("not-found");
+    }
+    expect(adminPathRequirement(judged("/%61dmin/users"))).toBe("users.view");
+    expect(isAdminPath(judged("/%61dministrator"))).toBe(false);
+  });
+
+  it("reads an escaped new as the page of its own, never as an id", () => {
+    const editor = presetAccess("role-catalog");
+    for (const path of ["/admin/products/%6eew", "/admin/products/n%65w/", "/admin/%70roducts/new"]) {
+      expect(adminPathRequirement(judged(path)), path).toBe("products.create");
+      expect(decideAdminRequest(judged(path), editor), path).toBe("not-found");
+    }
+    expect(decideAdminRequest(judged(`/admin/products/%73ample-id`), editor)).toBe("allow");
+  });
+
+  it("gives up on a path that does not decode", () => {
+    for (const path of ["/admin/%E0%A4%A", "/admin/100%", "/%61dmin/%zz"]) expect(requestPathOf(sent(path)), path).toBeNull();
   });
 });
 

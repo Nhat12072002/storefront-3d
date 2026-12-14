@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { decideAdminRequest } from "@/components/admin/shell/admin-sections";
+import { decideAdminRequest, isAdminPath, requestPathOf } from "@/components/admin/shell/admin-sections";
 import { PUBLIC_ACCOUNT_PATHS, routes } from "@/config/routes";
 import { readProxySession } from "@/lib/auth/proxy-session";
 import { COOKIE_NAMES } from "@/lib/cookies";
@@ -28,6 +28,10 @@ import { COOKIE_NAMES } from "@/lib/cookies";
  * check the cookie's presence: they have no status to fix and a dead cookie is redirected by the page.
  * /api/admin is outside the matcher: its handlers answer their own 404 (`authorizeRequest`).
  *
+ * Every check reads the path as the router serves it, percent-decoded once (`requestPathOf`): Next.js
+ * runs Proxy for /%61dmin/users and then serves /admin/users, so judging the raw path would let it
+ * through as a page outside the admin. A path that does not decode gets the not-found page.
+ *
  * Only page loads are gated. Server Actions are POST requests to the page's URL; redirecting one would
  * replay the POST against the sign-in page, so they go through and answer for themselves.
  *
@@ -43,7 +47,6 @@ import { COOKIE_NAMES } from "@/lib/cookies";
 
 const PUBLIC_PATHS: ReadonlySet<string> = new Set(PUBLIC_ACCOUNT_PATHS);
 const NAVIGATION_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD"]);
-const TRAILING_SLASHES = /\/+$/;
 
 /**
  * A path no route matches, so a rewrite to it renders the root not-found page with a 404. Folders that
@@ -68,18 +71,9 @@ const PERSONAL_STORE_PATHS: ReadonlySet<string> = new Set([
 /** The order confirmation shows a name, an email and an address to whoever may open it, guests included. */
 const ORDER_CONFIRMATION_PATH = `${routes.checkout()}/success`;
 
-function normalizePath(pathname: string): string {
-  return pathname.replace(TRAILING_SLASHES, "") || "/";
-}
-
 function isPersonalStorePath(pathname: string): boolean {
   const checkoutRoot = routes.checkout();
   return PERSONAL_STORE_PATHS.has(pathname) || pathname.startsWith(`${checkoutRoot}/`);
-}
-
-function isAdminPath(pathname: string): boolean {
-  const adminRoot = routes.admin();
-  return pathname === adminRoot || pathname.startsWith(`${adminRoot}/`);
 }
 
 /**
@@ -98,9 +92,14 @@ function redirectToSignIn(request: NextRequest): NextResponse {
   return NextResponse.redirect(new URL(routes.signIn(`${pathname}${search}`), request.url));
 }
 
+function notFound(request: NextRequest): NextResponse {
+  return NextResponse.rewrite(new URL(NOT_FOUND_PATH, request.url), { status: 404 });
+}
+
 export async function proxy(request: NextRequest): Promise<NextResponse> {
-  const pathname = normalizePath(request.nextUrl.pathname);
   if (!NAVIGATION_METHODS.has(request.method)) return NextResponse.next();
+  const pathname = requestPathOf(request.nextUrl.pathname);
+  if (pathname === null) return notFound(request);
 
   const token = request.cookies.get(COOKIE_NAMES.session)?.value;
   if (isPersonalStorePath(pathname)) {
@@ -115,7 +114,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   if (session.kind === "signed-out") return redirectToSignIn(request);
   if (session.kind === "signed-in") {
     const decision = decideAdminRequest(pathname, session.access);
-    if (decision === "not-found") return NextResponse.rewrite(new URL(NOT_FOUND_PATH, request.url), { status: 404 });
+    if (decision === "not-found") return notFound(request);
     if (decision === "change-password") {
       return NextResponse.redirect(new URL(routes.accountPasswordRequired(), request.url));
     }
