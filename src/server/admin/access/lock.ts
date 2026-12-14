@@ -64,6 +64,7 @@ export const NOT_ALLOWED_MESSAGE = "Your account can no longer make this change.
 export const ACCESS_EMAIL_TAKEN_MESSAGE = "Another account already uses this email.";
 export const ROLE_NAME_TAKEN_MESSAGE = "Another role already has this name.";
 export const ACCESS_TARGET_GONE_MESSAGE = "This account or role no longer exists. Reload and try again.";
+export const ACCESS_RETRY_MESSAGE = "Another change got in the way, and nothing was saved. Try again.";
 
 /** Writers queue for SQLite's single write lock; the lock itself is held for milliseconds. */
 const ACCESS_TRANSACTION_OPTIONS = { maxWait: 10_000, timeout: 15_000 } as const;
@@ -135,6 +136,8 @@ export async function readLockedActor(tx: Prisma.TransactionClient, actorId: str
 const UNIQUE_CONSTRAINT_VIOLATION = "P2002";
 const FOREIGN_KEY_VIOLATION = "P2003";
 const RECORD_NOT_FOUND = "P2025";
+/** PostgreSQL's deadlock (40P01) or serialization failure (40001), as the pg adapter reports both. */
+const WRITE_CONFLICT = "P2034";
 
 /**
  * Which model a unique refusal came from: the client names it in `modelName`, and the driver adapter
@@ -149,8 +152,10 @@ function uniqueViolationModel(error: Prisma.PrismaClientKnownRequestError): "Use
 
 /**
  * Database refusals a check inside the lock cannot rule out, as answers: a customer signing up with
- * the email being given to a new account, a role deleted while a write pointed at it, a row gone.
- * Anything else is unexpected and stays thrown.
+ * the email being given to a new account, a role deleted while a write pointed at it, a row gone, and
+ * a transaction PostgreSQL ended because it waited in a circle with a write outside the lock (an
+ * account write of its holder): that one rolled back whole, so trying again is safe. Anything else is
+ * unexpected and stays thrown.
  */
 export function mapAccessWriteError(error: unknown): { ok: false; error: ActionError } | null {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return null;
@@ -165,6 +170,8 @@ export function mapAccessWriteError(error: unknown): { ok: false; error: ActionE
       return fail("CONFLICT", DENY_MESSAGES.role_in_use);
     case RECORD_NOT_FOUND:
       return fail("NOT_FOUND", ACCESS_TARGET_GONE_MESSAGE);
+    case WRITE_CONFLICT:
+      return fail("CONFLICT", ACCESS_RETRY_MESSAGE);
     default:
       return null;
   }

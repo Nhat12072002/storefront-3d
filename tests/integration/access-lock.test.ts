@@ -11,6 +11,7 @@ import {
   closePermissions,
   type AccessEventDetails,
 } from "@/domain/access";
+import { Prisma } from "@/generated/prisma/client";
 import { generatePassword, hashPassword } from "@/lib/auth/password";
 import { db } from "@/lib/db";
 import { checkRateLimits } from "@/server/account/rate-limits";
@@ -19,6 +20,7 @@ import { END_ALL_ACCESS, cleanUpAccess } from "@/server/admin/access/cleanup";
 import { syncLegacyRole } from "@/server/admin/access/legacy-role";
 import {
   ACCESS_EMAIL_TAKEN_MESSAGE,
+  ACCESS_RETRY_MESSAGE,
   ACCESS_TARGET_GONE_MESSAGE,
   NOT_ALLOWED_MESSAGE,
   ROLE_NAME_TAKEN_MESSAGE,
@@ -224,6 +226,17 @@ describe.skipIf(!hasSeededDatabase)("access writes", () => {
       return never();
     });
     expect(missingRow).toEqual(fail("NOT_FOUND", ACCESS_TARGET_GONE_MESSAGE));
+
+    // PostgreSQL ending the transaction as a deadlock or a serialization failure, as the client raises it.
+    const deadlocked = await write(async (tx) => {
+      await tx.user.update({ where: { id: target.id }, data: { firstName: "Deadlocked" } });
+      throw new Prisma.PrismaClientKnownRequestError("Transaction failed due to a write conflict or a deadlock.", {
+        code: "P2034",
+        clientVersion: "test",
+      });
+    });
+    expect(deadlocked).toEqual(fail("CONFLICT", ACCESS_RETRY_MESSAGE));
+    expect((await db.user.findUniqueOrThrow({ where: { id: target.id }, select: { firstName: true } })).firstName).toBe("Lock");
 
     await expect(write(async () => Promise.reject(new Error("unexpected")))).rejects.toThrow("unexpected");
     expect(await eventsAbout(target.id)).toEqual([]);

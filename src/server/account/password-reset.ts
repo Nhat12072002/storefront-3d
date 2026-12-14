@@ -12,6 +12,7 @@ import { db } from "@/lib/db";
 import { renderEmail, sendEmail } from "@/lib/email";
 import { RESET_LINK_INVALID_MESSAGE } from "@/lib/validation/account";
 import { clientAddressForAudit } from "@/server/admin/access/audit";
+import { lockRowsForUpdate } from "@/server/db/dialect";
 import { fail, ok, type ActionResult } from "@/types/action";
 
 import { storeOwnPassword } from "./own-password";
@@ -119,6 +120,10 @@ export async function resetPassword(input: { token: string; password: string }):
   const passwordHash = await hashPassword(input.password);
   const ipAddress = await clientAddressForAudit();
   const isClaimed = await db.$transaction(async (tx) => {
+    // The account's row before its link: an admin's password reset or disable writes the account, then
+    // its sessions and links (src/server/admin/access/users-write.ts). Taking the link first would wait
+    // on that write while it waits on the link, and PostgreSQL would end one of the two as a deadlock.
+    await lockRowsForUpdate(tx, "User", [link.userId]);
     const claim = await tx.passwordResetToken.updateMany({
       where: { id: link.id, usedAt: null, user: { disabledAt: null } },
       data: { usedAt: new Date() },
