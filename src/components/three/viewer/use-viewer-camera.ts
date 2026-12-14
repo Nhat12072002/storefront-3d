@@ -8,7 +8,7 @@ import type { ProceduralFamily } from "@/lib/three/model-descriptor";
 
 import { FAMILY_VIEW_PRESETS } from "../models";
 import { coastTurn, createOrbitInput, MAX_TURN, nearestTurn, snapToDetent, useOrbitInput, type OrbitInput } from "../product-stage/use-orbit-input";
-import { fitView, resolveViewPreset } from "../stage/camera-fit";
+import { fitView, resolveViewPreset, type ViewPreset } from "../stage/camera-fit";
 import { createPose, lerpPose, OrbitRig, poseFromFit, type OrbitPose } from "../stage/orbit-rig";
 import type { RigYawSource } from "../stage/studio-lighting";
 import { MAX_FRAME_DELTA } from "../stage/use-animated-explode";
@@ -61,6 +61,19 @@ interface Framing {
   canExplode: boolean;
 }
 
+/** What a framing is solved for: a new object (other points, view, family or canvas size) solves it again. */
+interface FramingInputs {
+  points: FitPoints;
+  preset: ViewPreset;
+  aspect: number;
+}
+
+interface SolvedFraming extends Framing {
+  inputs: FramingInputs;
+  /** False while the exploded fit waits for the next frame (the assembled pose stands in for it). */
+  isComplete: boolean;
+}
+
 /** A named angle as absolute degrees (azimuth around the product, elevation above the table). */
 interface AngleTarget {
   azimuth: number;
@@ -96,6 +109,30 @@ function separatesIntoLayers(points: FitPoints): boolean {
     if (Math.abs(assembled[index] - exploded[index]) > 1e-5) return true;
   }
   return false;
+}
+
+/**
+ * The framing for `inputs`, solved in the frame loop rather than while React renders. Each fit is
+ * a few hundred projections of the whole sample, so while the canvas boots behind the still the
+ * two take a frame each: the assembled fit first (the camera starts there), the exploded one in the
+ * next hidden frame. After the boot (a resize) both are solved in the same frame. A model that does
+ * not come apart has one fit: it never renders exploded, so its exploded pose is never used.
+ */
+function solveFraming(current: SolvedFraming | null, inputs: FramingInputs, isBooting: boolean): SolvedFraming {
+  let framing = current;
+  if (!framing || framing.inputs !== inputs) {
+    const assembled = poseFromFit(fitView(inputs.points.assembled, inputs.preset, inputs.aspect));
+    assembled.fov = widenFov(inputs.preset.fov, 1 / POSTER_SCALE);
+    const canExplode = separatesIntoLayers(inputs.points);
+    framing = { inputs, assembled, exploded: assembled, canExplode, isComplete: !canExplode };
+    if (isBooting) return framing;
+  }
+  if (!framing.isComplete) {
+    const exploded = poseFromFit(fitView(inputs.points.exploded, inputs.preset, inputs.aspect));
+    exploded.fov = framing.assembled.fov;
+    framing = { ...framing, exploded, isComplete: true };
+  }
+  return framing;
 }
 
 /** Back to the framed view, the short way round, saying where it lands. */
@@ -356,16 +393,12 @@ export function useViewerCamera({
   const isReady = ready !== null;
   const targets = useMemo(() => angleTargets(family), [family]);
 
-  const framing = useMemo<Framing | null>(() => {
+  const framingInputs = useMemo<FramingInputs | null>(() => {
     if (!points) return null;
     const preset = resolveViewPreset(baseView, family ? FAMILY_VIEW_PRESETS[family] : undefined);
-    const aspect = width / Math.max(height, 1);
-    const assembled = poseFromFit(fitView(points.assembled, preset, aspect));
-    const exploded = poseFromFit(fitView(points.exploded, preset, aspect));
-    assembled.fov = widenFov(preset.fov, 1 / POSTER_SCALE);
-    exploded.fov = assembled.fov;
-    return { assembled, exploded, canExplode: separatesIntoLayers(points) };
+    return { points, preset, aspect: width / Math.max(height, 1) };
   }, [points, baseView, family, width, height]);
+  const solvedFraming = useRef<SolvedFraming | null>(null);
 
   useOrbitInput(container, input, isReady, onInteract);
 
@@ -408,8 +441,10 @@ export function useViewerCamera({
 
   useFrame((_, frameDelta) => {
     const object = root.current;
-    if (!framing || !object || !(camera instanceof PerspectiveCamera)) return;
+    if (!framingInputs || !object || !(camera instanceof PerspectiveCamera)) return;
     const state = frame.current;
+    const framing = solveFraming(solvedFraming.current, framingInputs, state.settledFrames < SETTLE_FRAMES);
+    solvedFraming.current = framing;
 
     const delta = Math.min(frameDelta, MAX_FRAME_DELTA);
     writeBase(input, framing.assembled);
