@@ -6,7 +6,7 @@
 
 Every product in the catalogue is modelled procedurally in three.js. The same models render the shop's product photography and turn live on the product page and the home page.
 
-![Version](https://img.shields.io/badge/version-0.4.0-2456d6)
+![Version](https://img.shields.io/badge/version-0.5.0-2456d6)
 ![Next.js](https://img.shields.io/badge/Next.js-16.5-000000?logo=nextdotjs&logoColor=white)
 ![React](https://img.shields.io/badge/React-19.3-149eca?logo=react&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)
@@ -43,11 +43,11 @@ Every product in the catalogue is modelled procedurally in three.js. The same mo
 
 SOTTO sells headphones, earbuds, speakers, hi-fi and accessories from five fictional houses: Sotto, Nordhavn, Okuri, Calder and Halde. It is a complete, full-stack store:
 
-- **Storefront**: a home page with a live 3D hero, shop and category listings with filters, collections, search, product pages with a live 3D viewer, cart, checkout, order confirmation and tracking, a wishlist, a customer account, and help and content pages.
+- **Storefront**: a home page with a live 3D hero, a turntable that turns once round as you scroll and headphones that come apart into a parts drawing, shop and category listings with filters, collections, search, product pages with a live 3D viewer, cart, checkout, order confirmation and tracking, a wishlist, a customer account, and help and content pages.
 - **Commerce**: carts and wishlists for guests and signed-in customers (merged at sign-in), coupons, shipping methods, tax, checkout through Stripe (test mode) or a demo payment flow, order tracking and cancellation, and transactional email.
 - **Admin**: a dashboard with sales figures and a daily revenue chart, and the work of running the store: orders from payment to delivery (cancellations and refunds included), products and stock with pictures rendered on the product's own sheet, categories, coupons, customers, review moderation, the contact inbox and the newsletter list. In Settings, the store's whole appearance can change, from six ready templates down to a single colour or type size, and the store can dress up for seven holidays. Each staff account holds a role, one of seven presets or one built from 42 permissions, and sees only the areas and controls that role allows; every change to accounts and roles is kept in an audit log.
 - **Seasons**: Tết, Mid-Autumn, Christmas, New Year, Valentine's Day, Halloween and Black Friday, each with an effect drawn over the page, a line in the announcement bar and an optional accent colour. The lunar holidays follow the Vietnamese calendar.
-- **3D**: a studio stage with physically based materials and procedural models for nine product families, driven by a typed descriptor. A headless render route produces every catalogue image from the same models, and the admin renders a new product's pictures in the browser.
+- **3D**: a studio stage with physically based materials and procedural models for nine product families, driven by a typed descriptor. A headless render route produces every catalogue image from the same models, and the admin renders a new product's pictures in the browser. Live views turn all the way round, take products apart on scroll and start without freezing the page.
 - **Data**: SQLite for local development or PostgreSQL for hosting, chosen by `DATABASE_URL`, with rate limits shared by every server instance.
 
 **Design direction, "Measured sound":** the store reads like a technical drawing sheet. Warm stone surfaces (`#dfdedb`), ink type (`#26251e`) and a single blueprint-blue accent (`#2456d6`) are set in Reddit Sans and Reddit Mono. Sheet rules, figure labels, crop marks, dimension lines and numbered annotations carry the product story. It is the first of the six appearance templates, and the admin can switch to another or change any of its tokens.
@@ -83,10 +83,10 @@ SOTTO sells headphones, earbuds, speakers, hi-fi and accessories from five ficti
 
 | Area | What is included |
 | --- | --- |
-| Home | Live 3D hero with colourway switcher and callouts (still image first, live view on capable devices), best sellers, featured collections drawn as line-up sheets, a detail section with callouts, category index |
+| Home | Live 3D hero with colourway switcher and callouts (still image first, live view on capable devices), best sellers, One turn (the Okuri TT-1 turns once round as you scroll, stopping at five parts with figures from its spec sheet, with a ruler, keyboard stops, finishes and Add to cart in view), featured collections drawn as line-up sheets whose products turn a quarter when pointed at, Anatomy (the Calder Drift comes apart on scroll as a numbered parts drawing with a parts list), category index |
 | Shop | Shop, category and collection listings with filter chips, sorting, pagination and product cards with swatches and quick actions |
 | Search | Header search overlay with suggestions, and a search page with a start sheet |
-| Product page | Gallery of rendered stills, live 3D viewer (orbit, explode, colour switch, keyboard controls), buying column with variants and stock, specifications, measurements, reviews and related products |
+| Product page | Gallery of rendered stills, live 3D viewer that turns all the way round (view chips, "Turn once", a parts list that turns to any part, an angle ruler, explode, colour switch, keyboard controls), the Anatomy section on over-ear headphones, buying column with variants and stock, specifications, measurements, reviews and related products |
 | Cart and checkout | Cart drawer and cart page with coupons; single-page checkout with live shipping and tax quotes; demo or Stripe payment; confirmation page with the tracking view |
 | Account | Sign in, sign up, password reset; overview, order history and order detail with cancellation, address book, profile, password and signed-in devices |
 | Help and content | Order tracking, contact form, questions and answers, store policies, the studio (about) page, sitemap and robots rules |
@@ -207,6 +207,9 @@ There are no photographs and no downloaded 3D files in this store. Every product
 1. **Catalogue images.** `npm run assets:render` opens a development-only render route (`/render/product`) in headless Chrome for each product, colourway and view. It saves transparent WebP cut-outs (hero, angle, side and detail) and JPEG Open Graph cards: 210 images for 26 products. A product added in the admin gets the same set from its own sheet: the admin's browser draws each still with the store's scene, and the store keeps the files in the database and serves them from `/media/products/`, cached for a year under names that change with their content.
 2. **The live product viewer.** On the product page, the 3D thumbnail opens a live view in the gallery stage. You can orbit, zoom, explode the parts and switch colourways, with the mouse, by touch or with the keyboard. three.js is downloaded only when the viewer opens, or on hover where the browser has hardware 3D.
 3. **The live home hero.** The flagship headphones drift on the studio stage, turn toward the pointer and open their cups as the hero scrolls away. The framing, lens and light match the hero still, so the switch from the picture to 3D is not visible.
+4. **One turn and Anatomy.** Two pinned home sections drive a live stage from the scroll: the Okuri TT-1 turns once round, and the Calder Drift comes apart along its cup axes while numbered dots follow each part. Both rest on rendered stills (`npm run assets:render -- --kind turn,anatomy`): with reduced motion or without scripts they show those stills, and without 3D the turn steps through them.
+
+The live viewer turns all the way round and settles on the nearest 45°. Every live stage starts the same way: textures are painted in a worker, the model's geometry is built ahead in short steps, every shader is compiled behind the still, and only one stage boots at a time, so the page keeps answering while a view starts.
 
 | Piece | Where | What it does |
 | --- | --- | --- |
@@ -214,7 +217,8 @@ There are no photographs and no downloaded 3D files in this store. Every product
 | Models | `src/components/three/models/` | Nine families: over-ear, earbuds, bookshelf speaker, soundbar, portable speaker, turntable, amplifier, headphone stand and carry case |
 | Geometry and materials | `src/components/three/geometry/`, `materials/` | Shared lofts, wells, knobs and grain UVs; physically based materials with seamless procedural textures |
 | Studio stage | `src/components/three/stage/` | Key, fill and rim lights, a two-layer contact shadow that fades out before the edge of its plane, and camera framing that keeps the whole product and its shadow in view |
-| Canvas toolkit | `src/components/three/canvas/` | At most two live WebGL canvases at a time; each one pauses off screen, caps its pixel ratio per device class and compiles its shaders before the first frame |
+| Canvas toolkit | `src/components/three/canvas/` | At most two live WebGL canvases at a time, a visible one taking the slot of one off screen; each one pauses off screen, caps its pixel ratio per device class, compiles its shaders before the first frame and draws nothing while still |
+| Showcase stages | `src/components/three/turn/`, `anatomy/`, `src/components/home/turn/`, `home/anatomy/` | One turn and Anatomy: scroll-driven storyboards, part markers and the stills they hand over to |
 | Pictures | `src/lib/product-pictures.ts`, `src/components/three/render/` | One plan of the stills a product needs (colourways, views and the social card), shared by the render script and the admin, whose still renderer draws them in an off-screen canvas |
 
 Live 3D is an enhancement: the server-rendered still is always the first paint and the largest contentful paint. A device without WebGL, with reduced motion or Save-Data turned on, or with a lost WebGL context keeps the still and the store works as before.
@@ -238,7 +242,8 @@ Live 3D is an enhancement: the server-rendered still is always the first paint a
 - The store's appearance is one cached read, written as CSS custom properties in the root layout. The store serves its own fonts, and a family the appearance does not use is never downloaded.
 - The season of the day is a cached read too, so its ribbon and accent are part of each page's static shell. The effect's drawing code loads only when a season with an effect shows, after the page has loaded and gone idle. Its canvas caps the pixel ratio, scales the number of shapes to the window and pauses in a hidden tab.
 - Product images are rendered ahead of time by the render script and served through `next/image`. Three.js, React Three Fiber and the models load only when a live view needs them.
-- The live views follow the canvas rules in the 3D section: a budget of two live canvases, a paused frame loop off screen and shaders compiled before the first frame.
+- The live views follow the canvas rules in the 3D section: a budget of two live canvases, a paused frame loop off screen and shaders compiled before the first frame. Textures are painted in a worker and geometry is built in short steps, so in lab runs on a desktop the page was blocked for 0 to 11 ms in total while a stage started (on a CPU slowed four times, up to about 750 ms for the hero; see Known issues).
+- Until a mono font arrives, its text is drawn in a fallback of the same width and height, so labels and figures do not rewrap and the page does not move when it swaps in.
 
 ## Project structure
 
@@ -279,7 +284,7 @@ The repository follows Git Flow:
 
 | Branch | Role |
 | --- | --- |
-| `main` | Released versions only; every merge is tagged (`v0.1.0`, `v0.2.0`, `v0.3.0`, `v0.3.1`, `v0.3.2`, `v0.4.0`) |
+| `main` | Released versions only; every merge is tagged (`v0.1.0`, `v0.2.0`, `v0.3.0`, `v0.3.1`, `v0.3.2`, `v0.4.0`, `v0.5.0`) |
 | `develop` | Integration branch; finished work arrives through merge commits |
 | `feature/*`, `fix/*`, `docs/*`, `chore/*` | One branch per area of work, merged into `develop` and kept for history |
 | `release/*` | Version bump and changelog, merged into `main` and back into `develop` |
@@ -449,13 +454,26 @@ gitGraph
   branch feature/admin-users-roles
   commit id: "staff access · 32"
   checkout develop
+  branch feature/3d-showcase
+  commit id: "3D showcase · 47"
+  checkout develop
   merge feature/admin-users-roles
   branch release/0.4.0
   commit id: "release 0.4.0 · 3"
+  checkout feature/3d-showcase
+  merge develop
+  checkout develop
+  merge feature/3d-showcase
   checkout main
   merge release/0.4.0 tag: "v0.4.0"
   checkout develop
   merge release/0.4.0
+  branch release/0.5.0
+  commit id: "release 0.5.0 · 3"
+  checkout main
+  merge release/0.5.0 tag: "v0.5.0"
+  checkout develop
+  merge release/0.5.0
 ```
 
 To see the full history locally:
@@ -478,11 +496,11 @@ npm run test:e2e   # end-to-end tests in Chrome, desktop and mobile
 
 | Suite | Files | Tests | What it covers |
 | --- | --- | --- | --- |
-| Unit | 55 | 1,180 | Money, pricing, tax, shipping, coupons, inventory, catalogue rules and search text, the order state machine, rate limits, product pictures and share cards, appearance tokens and colour contrast, the lunar calendar and the seasons, and the PostgreSQL schema; for staff access, the permissions, presets, role levels and access rules, the admin's path rules, the staff migration's SQL, and static guards against authorizing on the legacy role or editing an audit row |
+| Unit | 77 | 1,466 | Money, pricing, tax, shipping, coupons, inventory, catalogue rules and search text, the order state machine, rate limits, product pictures and share cards, appearance tokens and colour contrast, the lunar calendar and the seasons, and the PostgreSQL schema; for staff access, the permissions, presets, role levels and access rules, the admin's path rules, the staff migration's SQL, and static guards against authorizing on the legacy role or editing an audit row; for the live 3D stages, the canvas budget and handover, shader warm-up, geometry built in steps and shared between stages, the texture worker, the turn and anatomy storyboards, part anchors and markers, camera framing and the motion pause |
 | Integration | 39 | 1,766 | Seed, catalogue, cart, wishlist, checkout, the Stripe webhook, orders and rate limits on a copy of the seeded database, and every admin area, appearance and seasons included: access, lists, writes, cache tags and races. Staff access: the permission matrix (every admin action, service and admin route against every kind of caller), users, roles, the audit log, disabled accounts and forced password changes, races between access changes, the staff migration on a 0.3.2 database, and the staff scripts |
-| End to end | 14 | 64 | Browsing, search, cart, checkout and tracking, the account, wishlist, support pages, 3D, phones, the admin from sign-in to a delivered order, appearance templates and preview, and seasonal effects; for each preset role, its sections, the pages that answer it 404 and the controls it lacks; and an Owner who creates a staff account, widens its role and disables it |
+| End to end | 16 | 80 | Browsing, search, cart, checkout and tracking, the account, wishlist, support pages, 3D, phones, the admin from sign-in to a delivered order, appearance templates and preview, and seasonal effects; for each preset role, its sections, the pages that answer it 404 and the controls it lacks; and an Owner who creates a staff account, widens its role and disables it; One turn, Anatomy and the live view on desktop and phones, with and without WebGL |
 
-On SQLite, 2,936 of the 2,946 unit and integration tests pass and the other 10 are skipped: they run only on PostgreSQL. All 64 end-to-end tests pass. The whole suite also runs on PostgreSQL (with `TEST_DATABASE_URL`, as [docs/DATABASES.md](docs/DATABASES.md) describes), where 2,924 tests pass and the 22 that apply only to SQLite are skipped. The end-to-end run used a production build (`npm run build`, then `npm start`) with its own copy of the database, because the tests place orders and create accounts.
+On SQLite, 3,222 of the 3,232 unit and integration tests pass and the other 10 are skipped: they run only on PostgreSQL. All 80 end-to-end tests pass. The whole suite also runs on PostgreSQL (with `TEST_DATABASE_URL`, as [docs/DATABASES.md](docs/DATABASES.md) describes), where 3,210 tests pass and the 22 that apply only to SQLite are skipped. The end-to-end run used a production build (`npm run build`, then `npm start`) with its own copy of the database, because the tests place orders and create accounts.
 
 The admin tests sign in as the seeded Owner. They read `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` from `.env` (or `E2E_ADMIN_EMAIL` and `E2E_ADMIN_PASSWORD`) and are skipped when neither is set. The tests by role (`tests/e2e/access-roles.spec.ts`) also sign in with one test account per preset: `E2E_STAFF_<ROLE>_EMAIL` and `E2E_STAFF_<ROLE>_PASSWORD`, or else the address and password the seed gives that account (`SEED_STAFF_<ROLE>_EMAIL` or the default address, and `SEED_STAFF_<ROLE>_PASSWORD` or `SEED_STAFF_PASSWORD`). Seed the end-to-end database with those variables set, and run the tests with the same ones; a role without them is skipped, with a message that names what to set. Sign-in allows 8 attempts per address every 15 minutes, so each role signs in once per run and keeps its session in `tests/e2e/.auth/` (git-ignored).
 
@@ -495,6 +513,7 @@ The admin tests sign in as the seeded Owner. They read `SEED_ADMIN_EMAIL` and `S
 - **Back after signing out can still show a first name and a cart.** Pages that hold an account (the account, the admin, the cart, wishlist, contact form and checkout of a signed-in customer, and every order confirmation) are never stored by the browser, and a copy it keeps in its back/forward cache reloads. Other store pages the browser stored while someone was signed in can still show their first name in the header, their cart and their wishlist when Back reaches them after the sign-out.
 - **Nobody is emailed about access changes.** The store sends no email when an account's role, status or password changes; the audit log is the record. Staff accounts start with a password handed over in person, not an emailed invitation. With the console mail provider a reset link only reaches the server log, so an Owner who is locked out uses `npm run db:grant-owner`.
 - **The audit trail keeps personal data.** Its rows keep names, email addresses and IP addresses indefinitely. Erasing a person is a database procedure ([docs/DATABASES.md](docs/DATABASES.md), "The audit trail"), and someone with the database's credentials could drop the triggers that keep the rows unchanged.
+- **Live 3D still blocks slow phones for a moment.** With the CPU slowed four times, starting a stage blocks the page for about 120 to 750 ms in total, most of it evaluating three.js itself and the first frames of the scene. A full-speed desktop stays within budget. Phones with reduced motion, Save-Data or no WebGL keep the stills.
 - **Seasonal effects cost some main-thread time on slow phones.** In lab runs with the CPU slowed four times, a few taps answered later while an effect drew. The effect pauses for each tap and draws at most 30 frames a second. Visitors can switch it off, and a season can use the subtle strength or no effect at all. The effects were tested in Chrome only.
 
 ## Roadmap

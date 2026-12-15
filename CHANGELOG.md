@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.5.0] - Unreleased
+## [0.5.0] - 2026-12-15
 
 Bolder 3D. The home page turns the Okuri TT-1 once round as you scroll and takes
 the Calder Drift apart, product pages turn all the way round, and every live 3D
@@ -366,7 +366,7 @@ render pipeline. No storefront pages yet.
   a headless render route and script, rendered product images and Open Graph cards.
 - Documentation: the README, code conventions, Next.js 16 notes and the catalogue plan.
 
-[Unreleased]: https://github.com/Nhat12072002/storefront-3d/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Nhat12072002/storefront-3d/compare/v0.5.0...HEAD
 [0.5.0]: https://github.com/Nhat12072002/storefront-3d/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Nhat12072002/storefront-3d/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/Nhat12072002/storefront-3d/compare/v0.3.1...v0.3.2
