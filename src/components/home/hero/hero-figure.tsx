@@ -4,6 +4,7 @@ import { Pause, Play } from "lucide-react";
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useMotionPaused } from "@/components/motion/motion-pause-store";
 import type { CalloutPoint } from "@/components/three/hero/hero-frame";
 import { hasLiveView } from "@/components/three/viewer/viewer-support";
 import { Annotation } from "@/components/ui/annotation";
@@ -50,7 +51,7 @@ interface HeroFigureProps {
  * switching is instant; blueprint callouts draw in on load. On capable devices, once the page is
  * idle, a live 3D view of the same pose fades in over the stills and takes over: it drifts, turns
  * toward the pointer and opens as the hero scrolls away, and the callouts ride with their parts.
- * A pause button stops the motion.
+ * A pause button stops the motion, for the rest of the visit (useMotionPaused).
  */
 export function HeroFigure({ colorways, activeKey, initialKey, model, dimensions }: HeroFigureProps) {
   const figureRef = useRef<HTMLDivElement>(null);
@@ -59,7 +60,8 @@ export function HeroFigure({ colorways, activeKey, initialKey, model, dimensions
   const liveModel = hasLiveView(model) ? model : null;
   const isGateOpen = useHeroLiveGate(liveModel !== null);
   const [view, setView] = useState<HeroView>("still");
-  const [isPaused, setIsPaused] = useState(false);
+  // The visit's pause flag: paused here, the platter and the viewer's intro stay still too.
+  const [isPaused, setIsPaused] = useMotionPaused();
   const isLive = view === "live";
 
   useEffect(() => {
@@ -142,7 +144,7 @@ export function HeroFigure({ colorways, activeKey, initialKey, model, dimensions
           icon={isPaused ? <Play {...ICON_PROPS} className="size-4" /> : <Pause {...ICON_PROPS} className="size-4" />}
           variant="outline"
           shape="circle"
-          onClick={() => setIsPaused((paused) => !paused)}
+          onClick={() => setIsPaused(!isPaused)}
           className="absolute right-0 bottom-0 animate-fade"
         />
       ) : null}

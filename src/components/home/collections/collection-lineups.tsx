@@ -14,7 +14,7 @@ const LINEUP_SIZE = 3;
 const CANDIDATE_COUNT = 12;
 
 function toLineupProduct(product: ProductCardDTO): LineupProduct | null {
-  const image = product.image;
+  const { image, hoverImage } = product;
   if (!image || !pictureExists(image.url)) return null;
   return {
     slug: product.slug,
@@ -23,6 +23,7 @@ function toLineupProduct(product: ProductCardDTO): LineupProduct | null {
     compareAtPrice: product.compareAtPrice,
     hasPriceRange: product.hasPriceRange,
     imageUrl: image.url,
+    turnUrl: hoverImage && pictureExists(hoverImage.url) ? hoverImage.url : null,
   };
 }
 

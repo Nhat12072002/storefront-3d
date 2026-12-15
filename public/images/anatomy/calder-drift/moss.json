@@ -1,0 +1,42 @@
+{
+  "azimuth": 30,
+  "elevation": 14,
+  "explode": 1,
+  "dots": [
+    {
+      "part": "cushion-right",
+      "x": 55.19,
+      "y": 57.27
+    },
+    {
+      "part": "baffle-right",
+      "x": 61.68,
+      "y": 60.76
+    },
+    {
+      "part": "driver-right",
+      "x": 71.18,
+      "y": 62.27
+    },
+    {
+      "part": "housing-right",
+      "x": 75.95,
+      "y": 62.43
+    },
+    {
+      "part": "cap-right",
+      "x": 84.3,
+      "y": 64.36
+    },
+    {
+      "part": "yoke-right",
+      "x": 58.12,
+      "y": 68.22
+    },
+    {
+      "part": "headband",
+      "x": 47.19,
+      "y": 26.68
+    }
+  ]
+}

@@ -10,8 +10,8 @@ Companion documents — read the ones your task touches:
 | --- | --- |
 | `docs/NEXT16-NOTES.md` | Next.js 16.5 rules. **This is not the Next.js you remember** — read it before any route, action or data code. |
 | `docs/CATALOG-PLAN.md` | Brands, categories, products, colour keys, coupons (binding identifiers). |
-| `docs/DESIGN.md` | Design system: tokens, type, layout grid, components, motion, copy voice. |
-| `docs/3D-ASSETS.md` | 3D architecture, procedural models, where GLB files go. |
+| `src/app/globals.css` | Design tokens: colour, type, spacing, radii, motion (`@theme`). |
+| `README.md`, "3D: live views and product imagery" | 3D architecture, procedural models, where GLB files go. |
 | `prisma/schema.prisma` | Data model. |
 | `src/types/*.ts` | DTO contracts between services and UI. |
 
@@ -278,7 +278,7 @@ names, role names, emails and panel numbers that depend on which panels show all
 
 Cross-module calls go through each module's `index.ts`. Mutating services return `ActionResult<T>`.
 
-## 8. UI rules (summary — `docs/DESIGN.md` has the detail)
+## 8. UI rules (the tokens are in `src/app/globals.css`)
 
 - Use the tokens and primitives of the design system. Do not invent colours, radii, shadows, font
   sizes or a second button style. No violet. No decorative gradients. No glass blur stacks.
@@ -296,7 +296,7 @@ Cross-module calls go through each module's `index.ts`. Mutating services return
   focus trapped in dialogs and restored on close, `aria-live` for cart/wishlist confirmations,
   contrast ≥ 4.5:1 for text.
 
-## 9. 3D rules (summary — `docs/3D-ASSETS.md` has the detail)
+## 9. 3D rules (summary — README.md, "3D: live views and product imagery", has the overview)
 
 - All three.js / R3F code lives in `src/components/three/**`, in `"use client"` files, loaded through
   `next/dynamic(..., { ssr: false })` from a Client Component, and only when near the viewport.
@@ -306,6 +306,65 @@ Cross-module calls go through each module's `index.ts`. Mutating services return
 - Every 3D surface has a non-WebGL fallback (a rendered still) for: no WebGL, context lost, load error,
   `prefers-reduced-motion`, and low-power devices. A missing model must never break a page.
 - Never reference a model path that does not exist in `public/models/`.
+
+### Live stages
+
+A live stage is a 3D surface that swaps its still for a canvas: the home hero, One turn, Anatomy and
+the product viewer. The runtime they share is in `src/components/three/canvas/`; the models and
+their geometry plans are in `src/components/three/models/`.
+
+- **Canvas slots.** A stage mounts WebGL only through `ManagedCanvas`, and only while it holds a
+  slot: `useCanvasSlot(isWanted, isVisible)` (`canvas-registry.ts`). The site has
+  `MAX_LIVE_CANVASES` = 2 slots; the seasonal effect's 2D canvas (`canvas[data-season-canvas]`) is
+  not counted. A stage asks for a slot when it nears the viewport. It gives the slot back when it
+  scrolls far away, unmounts or its route is hidden in `<Activity>`. A stage off screen keeps its
+  slot only until a stage on screen is waiting. Without a slot, a stage shows its still.
+- **`stage` and `compileKey`.** Give `ManagedCanvas` a `stage` name: it labels the `sotto:3d`
+  performance marks (phases `boot`, `gate` and `ready`, with the program count) and the
+  development warnings. Give it a `compileKey` for whatever changes the shader programs after
+  mount (the colour or finish key). A new key runs the compile gate: the last frame stays on screen
+  until the new programs have linked. Never change materials in a way the key does not follow.
+- **Boot.** No frame is drawn before every program has linked. `PrecompileScene` compiles the
+  scene, the environment, the shadow-depth variants and every warm-up source, waits for the
+  programs to link in parallel, then draws one hidden warm frame. Anything drawn outside the scene
+  (an override material, a full-screen pass, an offscreen pass) registers a warm-up source with
+  `registerWarmup` (`warmup-registry.ts`). One stage boots at a time across the page: `boot-lock.ts`
+  serves them in order and frees a stuck boot after `BOOT_LOCK_TIMEOUT_MS` (6 s). In development, a
+  program that links in the first 10 frames after `ready` is logged as late. Colourway stand-ins,
+  named `… (warm-up)`, are exempt.
+- **Frames.** Canvases run `frameloop="demand"`, and `"never"` off screen. A stage where nothing
+  changes draws 0 frames: invalidate on change, never use an `"always"` loop. Motion that needs a
+  steady rate on a still camera (a spinning platter) uses `useFrameCap(isOn, fps)` (30 fps by
+  default), never `gsap.ticker`.
+- **Geometry.** Never build a model's geometry in one long task. Plan it in `geometry-plans.ts`, one
+  `GeometryPlanEntry` per piece. Its `key` is exactly the key the component passes to
+  `useDisposable` or `useDisposableRecord`. A piece too large for one short task (aim for 50 ms or
+  less on a desktop) gives `steps` instead of `build`: a generator that yields between parts and
+  returns the same value. The component runs the same generator through `completeSteps`.
+  `prepareModel` and `preloadModel` (`prepare-model.ts`) build the plan one entry per background
+  task, and the textures in the worker, before the model mounts.
+- **Shared pieces.** Prebuilt pieces are shared and counted. Components take them through the two
+  hooks, which call `holdPrebuilt`; two stages of one model (a viewer and its Anatomy) build them
+  once. The store disposes a piece `PREBUILT_TTL_MS` (30 s) after its last holder lets go. Never
+  dispose a prebuilt piece yourself.
+- **Textures.** Procedural textures are built in the texture worker (`texture-worker.ts`, started
+  by `texture-prewarm.ts`). Its modules stay free of three.js, React and the DOM; ESLint enforces
+  this. The main thread only wraps and uploads the pixels. When the worker cannot start or fails,
+  the same recipes run on the main thread, one per task, with the same pixels.
+- **Motion and stills.** A scroll-driven section chooses its resting layout in CSS with the
+  `motion-still:` variant (reduced motion, the appearance's reduced effects, no scripts), so the
+  first paint is already right. `useStaticMotion()` is also true in an automated browser: use it
+  only to stop motion that starts on its own, never to change the layout. Motion that starts on its
+  own reads the visit's pause choice (`useMotionPaused`, `motion-pause-store.ts`, set by the hero's
+  Pause motion button). Motion the visitor starts ignores it.
+- **Re-rendering stills.** Each live stage has stills rendered from the same scene. After you change
+  a model, a seed or the showcase framing, start the development server and re-render One turn's
+  and Anatomy's stills: `npm run assets:render -- --kind turn,anatomy --only <slug> --force`. Use
+  `--kind products` for the catalogue stills.
+- **Budgets** (production build, desktop Chrome): the longest main-thread task while a stage goes
+  live is 100 ms or less (aim for 50 ms); no program links after `ready`; at most 2 live canvases
+  plus the seasonal one; 0 frames while nothing changes; no layout shift from a stage; each stage's
+  scene chunk is 15 KB gzip or less beyond the shared three.js chunks.
 
 ## 10. Verifying your work
 

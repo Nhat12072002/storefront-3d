@@ -102,16 +102,24 @@ const PIN_PROFILE: LathePoint[] = [
 
 type GeometryRecord = Record<string, BufferGeometry>;
 
+type CableGeometries = GeometryRecord & { plug: BufferGeometry; pin: BufferGeometry };
+
+/** The cable runs, plug and pin as one record (built ahead by geometry-plan.ts). */
+export function buildCable(layout: OverEarLayout): CableGeometries {
+  const cables = buildCables(layout);
+  return {
+    ...Object.fromEntries(cables.map((geometry, index) => [`cable${index}`, geometry])),
+    plug: buildLathe(PLUG_PROFILE, 40),
+    pin: buildLathe(PIN_PROFILE, 32),
+  };
+}
+
+export function cableGeometryKey(layout: OverEarLayout): string {
+  return `${layoutKey(layout)}:cable`;
+}
+
 export function Cable({ layout, materials }: { layout: OverEarLayout; materials: ColorwayMaterials }) {
-  const key = `${layoutKey(layout)}:cable`;
-  const built = useDisposableRecord((): GeometryRecord & { plug: BufferGeometry; pin: BufferGeometry } => {
-    const cables = buildCables(layout);
-    return {
-      ...Object.fromEntries(cables.map((geometry, index) => [`cable${index}`, geometry])),
-      plug: buildLathe(PLUG_PROFILE, 40),
-      pin: buildLathe(PIN_PROFILE, 32),
-    };
-  }, key);
+  const built = useDisposableRecord(() => buildCable(layout), cableGeometryKey(layout));
   const studio = getStudioMaterials();
   const { plugEnd, plugDirection } = plugPose(layout);
   const quaternion = new Quaternion().setFromUnitVectors(UP, plugDirection);

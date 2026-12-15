@@ -15,6 +15,8 @@ import { useDragScroll, useRailState } from "./use-rail";
 const SLIDE_CLASSES =
   "w-[78%] shrink-0 snap-start sm:w-[calc((100%_-_var(--spacing-gutter))/2.2)] md:w-[calc((100%_-_2*var(--spacing-gutter))/2.6)] lg:w-[calc((100%_-_3*var(--spacing-gutter))/4)]";
 const SLIDE_SIZES = "(min-width: 1536px) 22rem, (min-width: 1024px) 24vw, (min-width: 768px) 36vw, 78vw";
+/** The most slides a view shows (four, from lg): a rail with more scrolls at every width. */
+const MOST_IN_VIEW = 4;
 /** Reveal stagger restarts after the cards of the first view. */
 const REVEALED_TOGETHER = 4;
 
@@ -52,7 +54,7 @@ export function ProductRail({ title, label, products, href, hrefLabel = "View al
   const headingId = useId();
   const rootRef = useRef<HTMLElement>(null);
   const trackRef = useRef<HTMLUListElement>(null);
-  const state = useRailState(trackRef, rootRef, products.length);
+  const state = useRailState(trackRef, rootRef, products.length, MOST_IN_VIEW);
   useDragScroll(trackRef);
 
   if (products.length === 0) return null;
@@ -62,7 +64,7 @@ export function ProductRail({ title, label, products, href, hrefLabel = "View al
       ref={rootRef}
       aria-labelledby={headingId}
       className={cn("flex flex-col", className)}
-      style={cssVars({ "--rail-inset": TRACK_INSET, "--rail-thumb": 1, "--rail-progress": 0 })}
+      style={cssVars({ "--rail-inset": TRACK_INSET, "--rail-thumb": 0, "--rail-progress": 0 })}
     >
       <Container>
         <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between md:gap-gutter">

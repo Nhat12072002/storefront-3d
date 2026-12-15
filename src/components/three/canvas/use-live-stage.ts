@@ -45,7 +45,8 @@ export function useLiveStage(ref: RefObject<Element | null>, { hasModel, resetKe
   const activeFailure = failure?.key === resetKey ? failure.reason : null;
 
   const wantsSlot = hasModel && deviceReason === null && !isReducedMotion && activeFailure === null && isNear;
-  const hasSlot = useCanvasSlot(wantsSlot);
+  // Off screen, the slot is held on credit: a stage the shopper can see may take it (canvas-registry).
+  const hasSlot = useCanvasSlot(wantsSlot, isVisible);
 
   const reportFailure = useCallback((reason: StageFailure) => setFailure({ key: resetKey, reason }), [resetKey]);
 

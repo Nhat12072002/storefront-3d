@@ -13,6 +13,15 @@ export type ModelDimensions = readonly [number, number, number];
  */
 export type ModelPose = "default" | "flat";
 
+/**
+ * An explode amount read every frame instead of passed as a prop: a scroll-scrubbed stage writes
+ * `current` (0 = assembled, 1 = every layer separated) and the parts read it in useFrame, so a
+ * scrub never re-renders the model. Any `{ current: number }`, such as a React ref, fits.
+ */
+export interface ExplodeSource {
+  readonly current: number;
+}
+
 /** Props every procedural family component accepts. */
 export interface FamilyModelProps<F extends ProceduralFamily> {
   params: FamilyParams[F];
@@ -21,6 +30,11 @@ export interface FamilyModelProps<F extends ProceduralFamily> {
   dimensions?: ModelDimensions | null;
   /** 0 = assembled, 1 = every layer separated along its axis. */
   explode?: number;
+  /**
+   * The explode amount read per frame (live stages). When set it takes over from `explode`;
+   * stills keep the prop, which renders exactly once. Families without layers ignore both.
+   */
+  explodeRef?: ExplodeSource;
   pose?: ModelPose;
 }
 

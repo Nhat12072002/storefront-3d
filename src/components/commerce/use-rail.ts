@@ -17,14 +17,17 @@ export type RailState = Pick<
   "canGoBack" | "canGoForward" | "lastVisible" | "firstVisible" | "perView" | "isScrollable"
 >;
 
-const INITIAL_STATE: RailState = {
-  canGoBack: false,
-  canGoForward: false,
-  lastVisible: 1,
-  firstVisible: 0,
-  perView: 1,
-  isScrollable: false,
-};
+/**
+ * The state before the first measurement, which only runs once the page has hydrated. A rail with
+ * more slides than its widest view shows scrolls at every width, so it starts out scrollable: the
+ * server renders its controls and progress hairline in place, and the page does not grow when it
+ * hydrates. A shorter rail may or may not scroll, depending on the width, and waits for the
+ * measurement. `lastVisible` 0 means not measured yet: the counter keeps its place, blank.
+ */
+function initialState(slideCount: number, mostInView: number): RailState {
+  const isScrollable = slideCount > mostInView;
+  return { canGoBack: false, canGoForward: isScrollable, lastVisible: 0, firstVisible: 0, perView: 1, isScrollable };
+}
 
 function isSameState(a: RailState, b: RailState): boolean {
   return (Object.keys(a) as Array<keyof RailState>).every((key) => a[key] === b[key]);
@@ -33,13 +36,15 @@ function isSameState(a: RailState, b: RailState): boolean {
 /**
  * Follows a rail's scroll position: arrow states and counter as React state (only when they
  * change), the progress hairline as CSS custom properties on `root` (every frame, no re-render).
+ * `mostInView` is the most slides a view of the rail shows at any width.
  */
 export function useRailState(
   trackRef: RefObject<HTMLElement | null>,
   rootRef: RefObject<HTMLElement | null>,
   slideCount: number,
+  mostInView: number,
 ): RailState {
-  const [state, setState] = useState<RailState>(INITIAL_STATE);
+  const [state, setState] = useState<RailState>(() => initialState(slideCount, mostInView));
 
   useEffect(() => {
     const track = trackRef.current;

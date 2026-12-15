@@ -3,8 +3,10 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { PageTransition } from "@/components/motion/page-transition";
+import { isAnatomyProduct } from "@/components/home/anatomy/anatomy-data";
 import { breadcrumbJsonLd, productJsonLd, productMetadata, serializeJsonLd } from "@/components/product/lib/structured-data";
 import { ProductTop } from "@/components/product/product-top";
+import { AnatomySection } from "@/components/product/sections/anatomy-section";
 import { DetailSection } from "@/components/product/sections/detail-section";
 import { FaqSection } from "@/components/product/sections/faq-section";
 import { HighlightsSection } from "@/components/product/sections/highlights-section";
@@ -41,6 +43,7 @@ function sectionNumbers(product: ProductDetailDTO) {
     overview: take(true),
     highlights: take(product.highlights.length > 0),
     detail: take(true),
+    anatomy: take(isAnatomyProduct(product)),
     specs: take(product.specs.length > 0),
     reviews: take(true),
     faq: take(product.faqs.length > 0),
@@ -77,6 +80,7 @@ async function ProductContent({ params }: Pick<ProductPageProps, "params">) {
       <OverviewSection product={product} index={numbers.overview} figureIndex={2} />
       {numbers.highlights ? <HighlightsSection product={product} index={numbers.highlights} figureIndex={3} /> : null}
       <DetailSection product={product} index={numbers.detail} figureIndex={4} />
+      {numbers.anatomy ? <AnatomySection product={product} index={numbers.anatomy} figureIndex={5} /> : null}
       {numbers.specs ? <SpecsSection product={product} index={numbers.specs} /> : null}
       <ReviewsSection product={product} index={numbers.reviews} />
       {numbers.faq ? <FaqSection product={product} index={numbers.faq} /> : null}
@@ -85,7 +89,10 @@ async function ProductContent({ params }: Pick<ProductPageProps, "params">) {
   );
 }
 
-/** One product: the stage and the buying column, then its story, details, specs, reviews and FAQ. */
+/**
+ * One product: the stage and the buying column, then its story, details, anatomy (over-ear
+ * products), specs, reviews and FAQ.
+ */
 export default function ProductPage({ params }: ProductPageProps) {
   return (
     <PageTransition>

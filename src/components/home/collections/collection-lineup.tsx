@@ -19,6 +19,25 @@ const TEXT_DELAY_MS = 240;
 /** Milliseconds between the products lifting off the line on hover. */
 const LIFT_STAGGER_MS = 60;
 
+/**
+ * The quarter turn: on a fine-pointer hover over the plate, or while a link of its row has keyboard
+ * focus, each product cross-fades from its hero cut-out to its angle still, the outgoing picture
+ * narrowing as if seen edge-on, one product after another. The angle still is not shown at all in
+ * the resting layout (motion-still), and the hero cut-out is pinned there, so nothing turns.
+ */
+const TURN_FROM_CLASSES = cn(
+  "transition-[opacity,scale] duration-slow ease-in-out",
+  "pointer-fine:group-hover/plate:scale-x-[0.94] pointer-fine:group-hover/plate:opacity-0",
+  "group-has-focus-visible/lineup:scale-x-[0.94] group-has-focus-visible/lineup:opacity-0",
+  "motion-still:scale-x-100! motion-still:opacity-100!",
+);
+const TURN_TO_CLASSES = cn(
+  "scale-x-[0.94] opacity-0 transition-[opacity,scale] duration-slow ease-in-out motion-still:hidden",
+  "pointer-fine:group-hover/plate:scale-x-100 pointer-fine:group-hover/plate:opacity-100",
+  "group-has-focus-visible/lineup:scale-x-100 group-has-focus-visible/lineup:opacity-100",
+);
+const PLATE_IMAGE_SIZES = "(min-width: 1536px) 400px, (min-width: 1024px) 20vw, 30vw";
+
 /** Width of each product's square on the plate, by how many products stand on it. */
 const SLOT_WIDTH: Record<number, string> = {
   1: "w-[56%]",
@@ -34,6 +53,8 @@ export interface LineupProduct {
   hasPriceRange: boolean;
   /** A cut-out render that exists under public/. */
   imageUrl: string;
+  /** The angle still (the card's second picture) the product turns to on hover, when it exists. */
+  turnUrl: string | null;
 }
 
 export interface Lineup {
@@ -74,24 +95,39 @@ function Plate({ lineup, position, total, isLeft }: CollectionLineupProps & { is
         </span>
         <span className="absolute top-[5%] right-[5%] type-label text-fg-muted">{collection.name}</span>
         <div className="relative flex items-end justify-center gap-[3%]">
-          {products.map((product, index) => (
-            <div
-              key={product.slug}
-              className={cn(
-                "relative aspect-square transition-transform duration-slow ease-out group-hover/plate:-translate-y-[3%]",
-                slotWidth,
-              )}
-              style={{ transitionDelay: `${index * LIFT_STAGGER_MS}ms` }}
-            >
-              <Image
-                src={product.imageUrl}
-                alt=""
-                fill
-                sizes="(min-width: 1536px) 400px, (min-width: 1024px) 20vw, 30vw"
-                className="object-contain"
-              />
-            </div>
-          ))}
+          {products.map((product, index) => {
+            const stagger = { transitionDelay: `${index * LIFT_STAGGER_MS}ms` };
+            return (
+              <div
+                key={product.slug}
+                className={cn(
+                  "relative aspect-square transition-transform duration-slow ease-out",
+                  "group-hover/plate:-translate-y-[3%] group-has-focus-visible/lineup:-translate-y-[3%]",
+                  slotWidth,
+                )}
+                style={stagger}
+              >
+                <Image
+                  src={product.imageUrl}
+                  alt=""
+                  fill
+                  sizes={PLATE_IMAGE_SIZES}
+                  className={cn("object-contain", product.turnUrl && TURN_FROM_CLASSES)}
+                  style={stagger}
+                />
+                {product.turnUrl ? (
+                  <Image
+                    src={product.turnUrl}
+                    alt=""
+                    fill
+                    sizes={PLATE_IMAGE_SIZES}
+                    className={cn("object-contain", TURN_TO_CLASSES)}
+                    style={stagger}
+                  />
+                ) : null}
+              </div>
+            );
+          })}
           {/* The renders leave 8% of their square under the product: the line sits where they stand. */}
           <DrawLine orientation="horizontal" className="absolute inset-x-0 bottom-[8%]" />
         </div>
@@ -159,7 +195,7 @@ function Legend({ lineup, position, isLeft }: CollectionLineupProps & { isLeft: 
 export function CollectionLineup(props: CollectionLineupProps) {
   const isLeft = props.position % 2 === 1;
   return (
-    <Grid className="items-end gap-y-8">
+    <Grid className="group/lineup items-end gap-y-8">
       <Plate {...props} isLeft={isLeft} />
       <Legend {...props} isLeft={isLeft} />
     </Grid>

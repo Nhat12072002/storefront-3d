@@ -68,18 +68,25 @@ function buildHinge(layout: TurntableLayout, plan: RectOutline): BufferGeometry 
   return mergeParts([socket, plate]);
 }
 
+/** The lid's two skins and its hinges (built ahead by geometry-plan.ts). */
+export function buildDustCover(layout: TurntableLayout, height: number) {
+  const plan = lidPlan(layout);
+  const shells = buildShells(plan, height);
+  const hinge = buildHinge(layout, plan);
+  const x = layout.width / 2 - HINGE.fromSide;
+  return {
+    outer: shells.outer.translate(0, layout.plinthTop, 0),
+    inner: shells.inner.translate(0, layout.plinthTop, 0),
+    hinges: mergeParts([hinge.clone().translate(-x, 0, 0), hinge.translate(x, 0, 0)]),
+  };
+}
+
+export function dustCoverGeometryKey(layout: TurntableLayout, height: number): string {
+  return `${turntableLayoutKey(layout)}:lid:${height}`;
+}
+
 export function DustCover({ layout, height }: { layout: TurntableLayout; height: number }) {
-  const geometries = useDisposableRecord(() => {
-    const plan = lidPlan(layout);
-    const shells = buildShells(plan, height);
-    const hinge = buildHinge(layout, plan);
-    const x = layout.width / 2 - HINGE.fromSide;
-    return {
-      outer: shells.outer.translate(0, layout.plinthTop, 0),
-      inner: shells.inner.translate(0, layout.plinthTop, 0),
-      hinges: mergeParts([hinge.clone().translate(-x, 0, 0), hinge.translate(x, 0, 0)]),
-    };
-  }, `${turntableLayoutKey(layout)}:lid:${height}`);
+  const geometries = useDisposableRecord(() => buildDustCover(layout, height), dustCoverGeometryKey(layout, height));
   const { acrylic } = getTurntableMaterials();
   const studio = getStudioMaterials();
 

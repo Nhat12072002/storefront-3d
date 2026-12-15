@@ -1,7 +1,7 @@
 "use client";
 
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import {
   Box3,
   Color,
@@ -21,6 +21,8 @@ import {
 import { HorizontalBlurShader } from "three/examples/jsm/shaders/HorizontalBlurShader.js";
 import { VerticalBlurShader } from "three/examples/jsm/shaders/VerticalBlurShader.js";
 
+import { overrideProxies } from "../canvas/shadow-depth-variants";
+import { registerWarmup } from "../canvas/warmup-registry";
 import { SHADOW_TAIL_CUTOFF, shadowBlurStep, shadowHeight, shadowReach, STUDIO_SHADOW_LAYERS, type ShadowLayer } from "./shadow-extent";
 import { useStage } from "./stage-context";
 
@@ -39,7 +41,14 @@ import { useStage } from "./stage-context";
  *   (`frameFade`), clears whatever might still reach them.
  *
  * Shadows re-render only when the stage reports movement (`requestShadowUpdate`), not on camera
- * moves, because they do not depend on the camera.
+ * moves, because they do not depend on the camera. A live stage re-renders them at most
+ * MAX_PASSES_PER_SECOND times (a scrubbed explode moves the model every frame, and a pass is
+ * several full-target draws per layer), always with a trailing pass, so the shadow comes to rest
+ * where the model does. Stills (`deterministic`) render them on every frame, as before.
+ *
+ * The depth override and the blur passes are not part of the scene, so the renderer cannot compile
+ * them with it: they are registered with the canvas's warm-up (warmup-registry.ts), which compiles
+ * them before the first frame and draws one pass in its hidden warm frame.
  */
 
 interface LayerResources {
@@ -278,6 +287,11 @@ export interface ContactShadowsProps {
 }
 
 const DEFAULT_RESOLUTION = 1024;
+/** Most shadow passes a live stage renders per second. */
+const MAX_PASSES_PER_SECOND = 30;
+const PASS_INTERVAL_MS = 1000 / MAX_PASSES_PER_SECOND;
+/** A frame this much early still counts as due (refreshes jitter around their period). */
+const DUE_SLACK_MS = 1.5;
 
 export function ContactShadows({
   radius,
@@ -291,9 +305,41 @@ export function ContactShadows({
   const invalidate = useThree((state) => state.invalidate);
   const { shadowEpoch, deterministic } = useStage();
   const renderedEpoch = useRef(-1);
+  const lastPassAt = useRef(Number.NEGATIVE_INFINITY);
+  const trailingPass = useRef<number | undefined>(undefined);
+  // The warm-up draws outside a frame; it reads the latest stage size here.
+  const radiusRef = useRef(radius);
   const resources = useMemo(() => createResources(layers, resolution), [layers, resolution]);
 
   useEffect(() => () => disposeResources(resources), [resources]);
+  useEffect(() => () => window.clearTimeout(trailingPass.current), []);
+  useLayoutEffect(() => {
+    radiusRef.current = radius;
+  }, [radius]);
+
+  // A layout effect: registered before the canvas's boot reads the sources (a passive effect of a
+  // later sibling), and when the maps are rebuilt, before the old ones are disposed.
+  useLayoutEffect(() => {
+    const unregisterDepth = registerWarmup(gl, {
+      target: "offscreen",
+      objects: () => overrideProxies(scene, resources.depthMaterial),
+      warm: () => {
+        renderedEpoch.current = shadowEpoch.current;
+        lastPassAt.current = performance.now();
+        renderShadows(gl, scene, resources, radiusRef.current);
+      },
+    });
+    const { quad, horizontal, vertical } = resources.blurPass;
+    const unregisterBlur = registerWarmup(gl, {
+      target: "offscreen",
+      standalone: true,
+      objects: () => [new Mesh(quad.geometry, horizontal), new Mesh(quad.geometry, vertical)],
+    });
+    return () => {
+      unregisterDepth();
+      unregisterBlur();
+    };
+  }, [gl, scene, resources, shadowEpoch]);
 
   useEffect(() => {
     applyStrength(resources.layers, strength);
@@ -308,7 +354,23 @@ export function ContactShadows({
 
   useFrame(() => {
     applyFrameFade(resources, frameFade);
-    if (!deterministic && renderedEpoch.current === shadowEpoch.current) return;
+    if (!deterministic) {
+      if (renderedEpoch.current === shadowEpoch.current) return;
+      const now = performance.now();
+      const wait = lastPassAt.current + PASS_INTERVAL_MS - DUE_SLACK_MS - now;
+      if (wait > 0) {
+        // Too soon after the last pass: render once the interval is up, even if nothing else asks
+        // for a frame by then, so the last movement is never left out.
+        trailingPass.current ??= window.setTimeout(() => {
+          trailingPass.current = undefined;
+          invalidate();
+        }, wait);
+        return;
+      }
+      lastPassAt.current = now;
+      window.clearTimeout(trailingPass.current);
+      trailingPass.current = undefined;
+    }
     renderedEpoch.current = shadowEpoch.current;
     renderShadows(gl, scene, resources, radius);
   });
