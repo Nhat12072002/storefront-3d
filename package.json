@@ -1,6 +1,6 @@
 {
   "name": "storefront-3d",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "private": true,
   "scripts": {
     "predev": "node scripts/dev-cache-guard.mjs",
@@ -19,6 +19,8 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
+    "db:seed:staff": "tsx scripts/db/seed-staff.ts",
+    "db:grant-owner": "tsx scripts/db/grant-owner.ts",
     "db:reset": "prisma migrate reset --force",
     "db:setup": "prisma migrate deploy && prisma db seed",
     "db:studio": "prisma studio",
@@ -50,6 +52,7 @@
     "zustand": "5.1.0"
   },
   "devDependencies": {
+    "@libsql/client": "0.17.4",
     "@playwright/test": "1.65.2",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "22.20.7",

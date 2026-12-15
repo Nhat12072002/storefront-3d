@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { io } from "next/cache";
 
 import type { Prisma } from "@/generated/prisma/client";
-import { requireAdmin } from "@/lib/auth";
+import { authorize } from "@/lib/auth";
 import { db } from "@/lib/db";
 import {
   parseStoredPictureName,
@@ -61,7 +61,8 @@ export async function storeRenderedPicture(
   declaredType: string | null,
   bytes: Uint8Array,
 ): Promise<ActionResult<UploadedPicture>> {
-  await requireAdmin();
+  const auth = await authorize("products.pictures");
+  if (!auth.ok) return auth;
   if (!isValidEntityId(productId)) return fail("NOT_FOUND", PRODUCT_MISSING_MESSAGE);
   const check = checkPictureFile(bytes, declaredType);
   if (!check.ok) return fail("VALIDATION", check.message);
@@ -216,7 +217,8 @@ export async function savePictures(
   productId: string,
   input: PicturesSaveInput,
 ): Promise<ActionResult<CatalogWrite<{ count: number }>>> {
-  await requireAdmin();
+  const auth = await authorize("products.pictures");
+  if (!auth.ok) return auth;
   if (!isValidEntityId(productId)) return fail("NOT_FOUND", PRODUCT_MISSING_MESSAGE);
   await io();
   const checked = await db.$transaction(async (tx) => {

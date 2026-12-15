@@ -11,8 +11,11 @@ import { generateToken, hashToken, isWellFormedToken } from "@/lib/auth/tokens";
 import { db } from "@/lib/db";
 import { renderEmail, sendEmail } from "@/lib/email";
 import { RESET_LINK_INVALID_MESSAGE } from "@/lib/validation/account";
+import { clientAddressForAudit } from "@/server/admin/access/audit";
+import { lockRowsForUpdate } from "@/server/db/dialect";
 import { fail, ok, type ActionResult } from "@/types/action";
 
+import { storeOwnPassword } from "./own-password";
 import { checkRateLimits } from "./rate-limits";
 
 const MINUTE_MS = 60_000;
@@ -47,7 +50,8 @@ async function sendResetEmail(recipient: ResetRecipient, token: string): Promise
 /**
  * Start a password reset. For a registered address a single-use link (only its hash is stored, older
  * links stop working) is emailed after the response is sent, so neither the answer nor its timing
- * depends on whether the account exists. A failed delivery is logged, never shown. Server Actions only.
+ * depends on whether the account exists. A disabled account is treated as no account: no link, no
+ * email, the same answer. A failed delivery is logged, never shown. Server Actions only.
  */
 export async function requestPasswordReset(email: string): Promise<ActionResult> {
   const limited = await checkRateLimits([
@@ -56,8 +60,11 @@ export async function requestPasswordReset(email: string): Promise<ActionResult>
   ]);
   if (limited) return limited;
 
-  const user = await db.user.findUnique({ where: { email }, select: { id: true, email: true, firstName: true } });
-  if (user) {
+  const user = await db.user.findUnique({
+    where: { email },
+    select: { id: true, email: true, firstName: true, disabledAt: true },
+  });
+  if (user && user.disabledAt === null) {
     const token = generateToken();
     await db.$transaction([
       db.passwordResetToken.deleteMany({ where: { userId: user.id } }),
@@ -74,16 +81,20 @@ export async function requestPasswordReset(email: string): Promise<ActionResult>
   return ok(undefined, resetRequestedMessage(email));
 }
 
+/**
+ * A link that still works: unused, unexpired, and of an account that is not disabled. Disabling
+ * deletes the account's links as well; the account filter also covers a link read in between.
+ */
 function findUsableResetToken(token: string) {
   return db.passwordResetToken.findFirst({
-    where: { tokenHash: hashToken(token), usedAt: null, expiresAt: { gt: new Date() } },
+    where: { tokenHash: hashToken(token), usedAt: null, expiresAt: { gt: new Date() }, user: { disabledAt: null } },
     select: { id: true, userId: true },
   });
 }
 
 /**
- * True when a reset link can still be used (exists, unused, not expired). Request-time data for the
- * reset page: render the caller inside `<Suspense>`.
+ * True when a reset link can still be used (exists, unused, not expired, its account not disabled).
+ * Request-time data for the reset page: render the caller inside `<Suspense>`.
  */
 export async function isPasswordResetLinkUsable(token: string): Promise<boolean> {
   await io();
@@ -92,9 +103,11 @@ export async function isPasswordResetLinkUsable(token: string): Promise<boolean>
 }
 
 /**
- * Set a new password through a reset link. The link is claimed atomically (a second use fails), every
- * other link of the account is removed, and every session of the account ends, so a stolen session
- * cannot outlive the reset. Server Actions only.
+ * Set a new password through a reset link. The link is claimed atomically (a second use fails, and so
+ * does a claim once the account is disabled), every other link of the account is removed, and every
+ * session of the account ends, so a stolen session cannot outlive the reset. The holder chose this
+ * password, so a password change that staff asked for is done (storeOwnPassword: the flag is cleared,
+ * and a staff account's change is recorded). Server Actions only.
  */
 export async function resetPassword(input: { token: string; password: string }): Promise<ActionResult> {
   const limited = await checkRateLimits([{ limit: "resetPerIp", subject: "ip" }]);
@@ -105,13 +118,20 @@ export async function resetPassword(input: { token: string; password: string }):
   if (!link) return fail("NOT_FOUND", RESET_LINK_INVALID_MESSAGE);
 
   const passwordHash = await hashPassword(input.password);
+  const ipAddress = await clientAddressForAudit();
   const isClaimed = await db.$transaction(async (tx) => {
+    // The account's row before its link: an admin's password reset or disable writes the account, then
+    // its sessions and links (src/server/admin/access/users-write.ts). Taking the link first would wait
+    // on that write while it waits on the link, and PostgreSQL would end one of the two as a deadlock.
+    await lockRowsForUpdate(tx, "User", [link.userId]);
     const claim = await tx.passwordResetToken.updateMany({
-      where: { id: link.id, usedAt: null },
+      where: { id: link.id, usedAt: null, user: { disabledAt: null } },
       data: { usedAt: new Date() },
     });
     if (claim.count !== 1) return false;
-    await tx.user.update({ where: { id: link.userId }, data: { passwordHash } });
+    // The claimed link is the proof, so any password the account has now is replaced.
+    const change = { userId: link.userId, passwordHash, replaces: null, via: "reset_link", ipAddress } as const;
+    if (!(await storeOwnPassword(tx, change))) return false;
     await tx.passwordResetToken.deleteMany({ where: { userId: link.userId, id: { not: link.id } } });
     return true;
   });

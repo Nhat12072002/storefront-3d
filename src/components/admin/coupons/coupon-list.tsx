@@ -1,3 +1,5 @@
+import { Plus } from "lucide-react";
+
 import {
   AdminListSkeleton,
   DataTable,
@@ -10,10 +12,13 @@ import {
   type RawSearchParams,
 } from "@/components/admin/kit";
 import { formatOrderDate } from "@/components/orders/format";
+import { ButtonLink } from "@/components/ui/button-link";
+import { ICON_PROPS } from "@/components/ui/icon";
 import { TextLink } from "@/components/ui/text-link";
 import { routes } from "@/config/routes";
+import { can } from "@/domain/access/can";
 import { DiscountType } from "@/generated/prisma/enums";
-import { requireAdmin } from "@/lib/auth";
+import { getCurrentStaff, requirePermission } from "@/lib/auth";
 import { COUPON_LIST, COUPON_STATES, type CouponListQuery } from "@/lib/validation/admin/coupons";
 import { listAdminCoupons, type AdminCouponRow } from "@/server/admin";
 
@@ -65,16 +70,23 @@ const COLUMNS: readonly DataTableColumn<AdminCouponRow>[] = [
   },
 ];
 
-function CouponsEmpty({ query }: { query: CouponListQuery }) {
+/** `canCreate`: the role holds `coupons.manage`, so the empty list offers the way to a first code. */
+function CouponsEmpty({ query, canCreate }: { query: CouponListQuery; canCreate: boolean }) {
   if (!COUPON_LIST.isFiltered(query)) {
     return (
       <EmptyState
         title="No coupons yet"
-        description="Create a code for shoppers to type at the cart: a percentage, an amount or free shipping."
+        description={
+          canCreate
+            ? "Create a code for shoppers to type at the cart: a percentage, an amount or free shipping."
+            : "Codes for shoppers to type at the cart show here once someone creates one."
+        }
         action={
-          <TextLink href={routes.adminCouponNew()} variant="standalone">
-            New coupon
-          </TextLink>
+          canCreate ? (
+            <TextLink href={routes.adminCouponNew()} variant="standalone">
+              New coupon
+            </TextLink>
+          ) : null
         }
       />
     );
@@ -96,10 +108,10 @@ function CouponsEmpty({ query }: { query: CouponListQuery }) {
  * Every coupon: search by code, state and kind filters, and sorts by code, creation and uses, all
  * bound to the URL. A coupon's state is judged at the time of the request, in the database for the
  * filter and in the row for the badge. Reads the session and the coupons, so it renders under the
- * page's <Suspense>.
+ * page's <Suspense>; it needs `coupons.view`.
  */
 export async function CouponList({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
-  await requireAdmin();
+  const staff = await requirePermission("coupons.view");
   const query = COUPON_LIST.parse(await searchParams);
   const result = await listAdminCoupons(query);
   return (
@@ -120,7 +132,7 @@ export async function CouponList({ searchParams }: { searchParams: Promise<RawSe
         rowKey={(coupon) => coupon.id}
         rowHref={(coupon) => routes.adminCoupon(coupon.id)}
         sort={COUPON_LIST.tableSort(query)}
-        empty={<CouponsEmpty query={query} />}
+        empty={<CouponsEmpty query={query} canCreate={can(staff.access, "coupons.manage")} />}
       />
       <ListFooter list={COUPON_LIST} query={query} result={result} noun={COUPON_NOUN} />
     </>
@@ -129,4 +141,24 @@ export async function CouponList({ searchParams }: { searchParams: Promise<RawSe
 
 export function CouponListSkeleton() {
   return <AdminListSkeleton columns={COLUMNS} label="Loading coupons" selects={SELECTS.length} />;
+}
+
+/**
+ * The page header's "New coupon", for a role that may create one (`coupons.manage`), else nothing.
+ * It hides itself rather than refusing the page: render it under <Suspense fallback={null}>, so the
+ * static shell never holds a control only some roles get.
+ */
+export async function NewCouponLink() {
+  const staff = await getCurrentStaff();
+  if (!can(staff?.access ?? null, "coupons.manage")) return null;
+  return (
+    <ButtonLink
+      href={routes.adminCouponNew()}
+      size="sm"
+      isMagnetic={false}
+      iconStart={<Plus {...ICON_PROPS} className="size-4" />}
+    >
+      New coupon
+    </ButtonLink>
+  );
 }

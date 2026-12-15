@@ -3,12 +3,14 @@ import "server-only";
 import { io } from "next/cache";
 import { cache } from "react";
 
+import { WORK_WAITING_ACCESS, type WorkWaitingLine } from "@/components/admin/dashboard/panels";
 import type { DashboardPeriod } from "@/components/admin/dashboard/period";
+import { can } from "@/domain/access/can";
 import { Prisma } from "@/generated/prisma/client";
-import { ContactStatus, OrderStatus, ProductStatus, ReviewStatus, Role } from "@/generated/prisma/enums";
-import { requireAdmin } from "@/lib/auth";
+import { ContactStatus, OrderStatus, ProductStatus, ReviewStatus } from "@/generated/prisma/enums";
 import { db } from "@/lib/db";
 import { isDefined } from "@/lib/utils";
+import { beginRead } from "@/server/admin/access/read-guard";
 import { utcDayOf } from "@/server/db/dialect";
 import { parseAddressSnapshot } from "@/server/orders/mappers";
 
@@ -23,6 +25,11 @@ import { ORDER_STATUSES_TO_FULFIL } from "./nav-counts";
  * cancelled after payment becomes CANCELLED with its payment refunded. Leaving both out is what
  * "net of refunds" can mean here; an order refunded later drops out of the day it was paid on.
  * Days are UTC days, like every date the admin prints.
+ *
+ * Each read checks what it shows: the sales, the daily revenue and the best sellers need
+ * reports.view, the recent orders orders.view, and each line of the work waiting the view key of the
+ * list it counts (WORK_WAITING_ACCESS). The overview renders only the panels a role may see, so a
+ * refusal here is the second line, never what hides a panel.
  *
  * `now` exists for tests. Pages leave it out, and every service of one render then shares one
  * reading of the clock (`requestNow`), so the panels of a page cover the same days even when the
@@ -86,12 +93,6 @@ function saleWhere(window: DashboardWindow): Prisma.OrderWhereInput {
   return { paidAt: { gte: window.start, lt: window.end }, status: { in: [...SALE_STATUSES] } };
 }
 
-/** Every read: the admin first, then out of the prerender (the SQLite driver is synchronous). */
-async function beginRead(): Promise<void> {
-  await requireAdmin();
-  await io();
-}
-
 /**
  * The clock, read once per render: React memoises it for the render pass, so every panel of one
  * dashboard builds its windows from the same moment. Outside a render (tests, actions) each call
@@ -102,8 +103,9 @@ const requestNow = cache(async (): Promise<Date> => {
   return new Date();
 });
 
+/** The sales reads: reports.view, then the clock. */
 async function readClock(now: Date | undefined): Promise<Date> {
-  await beginRead();
+  await beginRead("reports.view");
   return now ?? (await requestNow());
 }
 
@@ -115,7 +117,7 @@ export interface SalesFigures {
   orders: number;
   /** Revenue over orders, rounded to the cent; null without orders. */
   averageOrderValue: number | null;
-  /** Customer accounts opened (not staff, not guest checkouts). */
+  /** Customer accounts opened: accounts without a staff role, never guest checkouts. */
   newCustomers: number;
 }
 
@@ -131,7 +133,8 @@ export interface DashboardSales {
 async function readSalesFigures(window: DashboardWindow): Promise<SalesFigures> {
   const [sales, newCustomers] = await Promise.all([
     db.order.aggregate({ where: saleWhere(window), _sum: { grandTotal: true }, _count: { _all: true } }),
-    db.user.count({ where: { role: Role.CUSTOMER, createdAt: { gte: window.start, lt: window.end } } }),
+    // A customer is an account without a staff role (the legacy role column is only a mirror).
+    db.user.count({ where: { staffMembership: { is: null }, createdAt: { gte: window.start, lt: window.end } } }),
   ]);
   const revenue = sales._sum.grandTotal ?? 0;
   const orders = sales._count._all;
@@ -265,9 +268,9 @@ export interface RecentOrder {
   placedAt: string;
 }
 
-/** The last orders placed, whatever their state, newest first. */
+/** The last orders placed, whatever their state, newest first. Needs orders.view. */
 export async function getRecentOrders(limit: number = RECENT_ORDER_LIMIT): Promise<RecentOrder[]> {
-  await beginRead();
+  await beginRead("orders.view");
   const rows = await db.order.findMany({
     orderBy: [{ placedAt: "desc" }, { id: "desc" }],
     take: limit,
@@ -299,19 +302,20 @@ export async function getRecentOrders(limit: number = RECENT_ORDER_LIMIT): Promi
 
 // ───────────────────────────── Work waiting ─────────────────────────────
 
-export interface DashboardWorkWaiting {
-  /** Orders paid for and waiting to be packed (PAID). */
-  ordersToPack: number;
-  /** Orders being packed (PROCESSING). With the ones to pack: the navigation's "to fulfil". */
-  ordersBeingPacked: number;
-  /** Contact messages nobody has opened yet (NEW). */
-  newMessages: number;
-  /** Reviews waiting for moderation (PENDING). */
-  reviewsPending: number;
-  /** Published products that still sell but have a variant at or under its threshold. */
-  productsLowOnStock: number;
-  /** Published products with nothing left to sell. */
-  productsSoldOut: number;
+/** Each count is null when the role may not see it (WORK_WAITING_ACCESS): the line is then left out. */
+export interface DashboardWorkWaiting extends Record<WorkWaitingLine, number | null> {
+  /** Orders paid for and waiting to be packed (PAID). Needs orders.view. */
+  ordersToPack: number | null;
+  /** Orders being packed (PROCESSING). With the ones to pack: the navigation's "to fulfil". Needs orders.view. */
+  ordersBeingPacked: number | null;
+  /** Contact messages nobody has opened yet (NEW). Needs messages.view. */
+  newMessages: number | null;
+  /** Reviews waiting for moderation (PENDING). Needs reviews.view. */
+  reviewsPending: number | null;
+  /** Published products that still sell but have a variant at or under its threshold. Needs products.view. */
+  productsLowOnStock: number | null;
+  /** Published products with nothing left to sell. Needs products.view. */
+  productsSoldOut: number | null;
 }
 
 interface StockLevelRow {
@@ -349,29 +353,39 @@ async function countProductsByStock(): Promise<{ low: number; out: number }> {
   return { low: Number(row?.low ?? 0), out: Number(row?.out ?? 0) };
 }
 
+/** Orders waiting for fulfilment, by the step they wait at. */
+async function countOrdersToFulfil(): Promise<{ toPack: number; beingPacked: number }> {
+  const groups = await db.order.groupBy({
+    by: ["status"],
+    where: { status: { in: [...ORDER_STATUSES_TO_FULFIL] } },
+    _count: { _all: true },
+  });
+  const at = (status: OrderStatus) => groups.find((group) => group.status === status)?._count._all ?? 0;
+  return { toPack: at(OrderStatus.PAID), beingPacked: at(OrderStatus.PROCESSING) };
+}
+
 /**
  * What is waiting across the store, each count matching one filter of a list: orders by the step
- * they wait at, unopened messages, reviews to moderate, and products to restock.
+ * they wait at, unopened messages, reviews to moderate, and products to restock. Any staff role
+ * may ask; each count is read only for a role that may open its list, and is null otherwise.
  */
 export async function getDashboardWorkWaiting(): Promise<DashboardWorkWaiting> {
-  await beginRead();
+  const { access } = await beginRead("staff");
+  const sees = (line: WorkWaitingLine) => can(access, WORK_WAITING_ACCESS[line]);
   const [orders, newMessages, reviewsPending, stock] = await Promise.all([
-    db.order.groupBy({
-      by: ["status"],
-      where: { status: { in: [...ORDER_STATUSES_TO_FULFIL] } },
-      _count: { _all: true },
-    }),
-    db.contactMessage.count({ where: { status: ContactStatus.NEW } }),
-    db.review.count({ where: { status: ReviewStatus.PENDING } }),
-    countProductsByStock(),
+    sees("ordersToPack") || sees("ordersBeingPacked") ? countOrdersToFulfil() : undefined,
+    sees("newMessages") ? db.contactMessage.count({ where: { status: ContactStatus.NEW } }) : undefined,
+    sees("reviewsPending") ? db.review.count({ where: { status: ReviewStatus.PENDING } }) : undefined,
+    sees("productsLowOnStock") || sees("productsSoldOut") ? countProductsByStock() : undefined,
   ]);
-  const ordersAt = (status: OrderStatus) => orders.find((group) => group.status === status)?._count._all ?? 0;
+  const only = (line: WorkWaitingLine, value: number | undefined): number | null =>
+    value !== undefined && sees(line) ? value : null;
   return {
-    ordersToPack: ordersAt(OrderStatus.PAID),
-    ordersBeingPacked: ordersAt(OrderStatus.PROCESSING),
-    newMessages,
-    reviewsPending,
-    productsLowOnStock: stock.low,
-    productsSoldOut: stock.out,
+    ordersToPack: only("ordersToPack", orders?.toPack),
+    ordersBeingPacked: only("ordersBeingPacked", orders?.beingPacked),
+    newMessages: only("newMessages", newMessages),
+    reviewsPending: only("reviewsPending", reviewsPending),
+    productsLowOnStock: only("productsLowOnStock", stock?.low),
+    productsSoldOut: only("productsSoldOut", stock?.out),
   };
 }

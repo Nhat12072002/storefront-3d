@@ -1,7 +1,6 @@
 import type { NextRequest } from "next/server";
 
-import { Role } from "@/generated/prisma/enums";
-import { getCurrentUser } from "@/lib/auth";
+import { authorizeRequest } from "@/lib/auth";
 import { PICTURE_MAX_BYTES, PICTURE_RULES } from "@/lib/product-pictures";
 import { storeRenderedPicture } from "@/server/admin";
 import { fail, type ActionResult } from "@/types/action";
@@ -13,7 +12,7 @@ const HTTP_PAYLOAD_TOO_LARGE = 413;
 const HTTP_UNSUPPORTED_MEDIA_TYPE = 415;
 const HTTP_UNPROCESSABLE = 422;
 
-/** Answers about one admin's upload: never kept by a browser or a proxy cache. */
+/** Answers about one staff member's upload: never kept by a browser or a proxy cache. */
 const PRIVATE_HEADERS = { "Cache-Control": "private, no-store" } as const;
 
 const ACCEPTED_TYPES: ReadonlySet<string> = new Set([PICTURE_RULES.cutout.contentType, PICTURE_RULES.social.contentType]);
@@ -79,16 +78,22 @@ async function readBody(request: NextRequest, limit: number): Promise<Uint8Array
  *
  * - 201 with `{ ok: true, data: { sha256, byteSize } }`: kept, but not shown anywhere until the sheet
  *   saves the set (savePicturesAction).
- * - 404 for anyone but an administrator (the answer the admin pages give), and for an unknown product.
+ * - 404 for anyone without products.pictures: signed out, a customer, a disabled account, staff whose
+ *   password change is due or whose role lacks the key (the answer the admin pages give), and for an
+ *   unknown product.
  * - 403 when the request comes from another site, 415 for another type, 413 past the size limit,
  *   422 when the file is not what it says (format, pixel size, alpha channel).
+ *
+ * The checks run in that order (permission, site, type, size), so nobody without the key learns
+ * anything else about the route; the body is read only once the first three pass, and never past the
+ * size limit.
  */
 export async function POST(
   request: NextRequest,
   context: RouteContext<"/api/admin/products/[productId]/pictures">,
 ): Promise<Response> {
-  const user = await getCurrentUser();
-  if (user?.role !== Role.ADMIN) {
+  const staff = await authorizeRequest("products.pictures");
+  if (!staff) {
     return new Response("Not found", {
       status: HTTP_NOT_FOUND,
       headers: { "Content-Type": "text/plain; charset=utf-8", ...PRIVATE_HEADERS },

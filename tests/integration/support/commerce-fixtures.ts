@@ -7,6 +7,7 @@
 import { randomBytes } from "node:crypto";
 
 import { DiscountType, ProductStatus } from "@/generated/prisma/enums";
+import { SESSION_USER_SELECT } from "@/lib/auth/session-user";
 import { db } from "@/lib/db";
 import type { PlaceOrderInput } from "@/lib/validation/checkout";
 import type { SessionUser } from "@/types/account";
@@ -190,7 +191,7 @@ export async function createCommerceFixture(): Promise<CommerceFixture> {
           firstName: "Test",
           lastName: label,
         },
-        select: { id: true, email: true, firstName: true, lastName: true, role: true },
+        select: SESSION_USER_SELECT,
       });
       userIds.push(user.id);
       return user;

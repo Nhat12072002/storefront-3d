@@ -23,7 +23,7 @@ export default function AdminMessagesPage({ searchParams }: PageProps<"/admin/me
             <NewMessagesMeta />
           </Suspense>
         }
-        lead="What customers send through the contact form. Opening a message marks it read; archive it once it is answered."
+        lead="What customers send through the contact form. Opening a new message marks it read for those who handle messages; archive it once it is answered."
       />
       <Suspense fallback={<MessageListSkeleton />}>
         <MessageList searchParams={searchParams} />

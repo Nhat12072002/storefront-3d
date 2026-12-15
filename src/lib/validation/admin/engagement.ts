@@ -69,6 +69,19 @@ export function subscriberExportHref(query: SubscriberListQuery): string {
   return `${routes.adminNewsletterExport()}${listHref.slice(SUBSCRIBER_LIST.path.length)}`;
 }
 
+/**
+ * What the audit trail keeps of an export's filters (`data.exported`): the status and source as set,
+ * and `search: "yes"` when a search narrowed the list. Never the search text: it is usually an email
+ * address, and an audit row's details hold no one's email, so erasing a person reaches every copy.
+ */
+export function subscriberExportFilters(query: SubscriberListQuery): Record<string, string> {
+  const filters: Record<string, string> = {};
+  if (query.q) filters.search = "yes";
+  if (query.filters.status) filters.status = query.filters.status;
+  if (query.filters.source) filters.source = query.filters.source;
+  return filters;
+}
+
 /** A record id from a client: the shape of a cuid, so junk never reaches a query. */
 function recordIdSchema(record: string) {
   return z.string(`This ${record} does not exist.`).trim().refine(isValidEntityId, `This ${record} does not exist.`);

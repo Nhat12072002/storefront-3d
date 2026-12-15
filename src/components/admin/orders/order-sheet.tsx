@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { AdminPageHeader, AdminPageHeaderSkeleton, Panel } from "@/components/admin/kit";
 import { formatItemCount } from "@/components/orders";
 import { Skeleton } from "@/components/ui/skeleton";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { ORDER_FIELD_LIMITS } from "@/lib/validation/admin/orders";
@@ -34,9 +34,11 @@ const SHIP_LIMITS = { carrier: ORDER_FIELD_LIMITS.carrier, trackingNumber: ORDER
  * statuses, the steps the order can take now, what it holds and what it cost, who ordered and where
  * it goes, the payment, and the history with the internal notes. Reads the session, the id and the
  * order, so it renders under the page's <Suspense>; an unknown id is the admin's not-found page.
+ * Everyone with orders.view reads the whole sheet; the steps, the note form and the links into other
+ * areas show as the role allows (`sheet.allowed`, decided by the service).
  */
 export async function OrderSheet({ params }: { params: Promise<{ orderId: string }> }) {
-  await requireAdmin();
+  await requirePermission("orders.view");
   const { orderId } = await params;
   const sheet = await getAdminOrderSheet(orderId);
   if (!sheet) notFound();
@@ -80,12 +82,13 @@ export async function OrderSheet({ params }: { params: Promise<{ orderId: string
             standing={orderStanding(order.status, order.fulfillmentStatus)}
             customerNote={order.customerNote}
             steps={orderSteps(sheet)}
+            withheldStepsNote={sheet.withheldStepsNote}
             carriers={sheet.carriers}
             shipLimits={SHIP_LIMITS}
           />
         </Panel>
         <Panel title="Items" id={`${idPrefix}-items`} index={2} className={cn(MAIN_CLASSES, "lg:row-start-2")}>
-          <OrderSheetItems order={order} productIds={sheet.productIds} />
+          <OrderSheetItems order={order} productIds={sheet.productIds} canOpenProducts={sheet.allowed.openProducts} />
         </Panel>
         <div className={ASIDE_CLASSES}>
           <OrderCustomerPanel sheet={sheet} id={`${idPrefix}-customer`} index={3} />
@@ -100,7 +103,7 @@ export async function OrderSheet({ params }: { params: Promise<{ orderId: string
           className={cn(MAIN_CLASSES, "lg:row-start-3")}
           bodyClassName="flex flex-col gap-8"
         >
-          <OrderNoteForm orderId={order.id} maxLength={ORDER_FIELD_LIMITS.note} />
+          {sheet.allowed.addNote ? <OrderNoteForm orderId={order.id} maxLength={ORDER_FIELD_LIMITS.note} /> : null}
           <OrderActivity events={sheet.events} />
         </Panel>
       </div>

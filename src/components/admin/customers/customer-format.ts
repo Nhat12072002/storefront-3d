@@ -1,24 +1,14 @@
 /**
- * How the customer pages word an account: names, roles, review states and the devices behind
- * sessions. Pure, safe on the server and the client.
+ * How the customer pages word an account: names, review states and the devices behind sessions.
+ * Pure, safe on the server and the client. There are no role words here: the area shows customers
+ * only, and staff roles are worded where staff are managed (Users).
  */
 import type { StatusTone } from "@/components/admin/kit";
-import { Role, ReviewStatus } from "@/generated/prisma/enums";
+import { ReviewStatus } from "@/generated/prisma/enums";
 
 export function customerName(person: { firstName: string; lastName: string }): string {
   return `${person.firstName} ${person.lastName}`;
 }
-
-export const ROLE_LABELS: Readonly<Record<Role, string>> = {
-  [Role.CUSTOMER]: "Customer",
-  [Role.ADMIN]: "Admin",
-};
-
-/** Staff stand out in blueprint; customers are the quiet default. */
-export const ROLE_TONES: Readonly<Record<Role, StatusTone>> = {
-  [Role.CUSTOMER]: "neutral",
-  [Role.ADMIN]: "accent",
-};
 
 /** The words and tones of the review moderation list, so a review reads the same on both pages. */
 export const REVIEW_STATUS_WORDS: Readonly<Record<ReviewStatus, { label: string; tone: StatusTone }>> = {

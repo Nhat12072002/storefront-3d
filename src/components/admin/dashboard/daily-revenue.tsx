@@ -2,7 +2,6 @@ import { EmptyState, Panel } from "@/components/admin/kit";
 import { Skeleton } from "@/components/ui/skeleton";
 import { VisuallyHidden } from "@/components/ui/visually-hidden";
 import { STORE } from "@/config/store";
-import { requireAdmin } from "@/lib/auth";
 import { formatMoney } from "@/lib/money";
 import { getDailyRevenue, type DailyRevenuePoint } from "@/server/admin";
 
@@ -14,7 +13,6 @@ import { RevenueChart, type RevenueChartPoint } from "./revenue-chart";
 const PANEL_ID = "overview-daily-revenue";
 const SUMMARY_ID = "overview-daily-revenue-summary";
 const PANEL_TITLE = "Daily revenue";
-const PANEL_INDEX = 2;
 /** The gridlines drawn while the chart loads, the baseline last. */
 const SKELETON_GRIDLINES = ["top", "upper", "lower", "base"] as const;
 
@@ -42,14 +40,16 @@ function summarize(points: readonly DailyRevenuePoint[], range: string): string 
 
 export interface DailyRevenueProps {
   searchParams: Promise<RawSearchParams>;
+  /** The panel's number on the overview, by what shows. */
+  index: number;
 }
 
 /**
- * The period's revenue day by day, in a numbered panel with the dates it covers. Reads the session,
- * the URL and the orders, so it streams in under its own <Suspense>.
+ * The period's revenue day by day, in a numbered panel with the dates it covers. Needs
+ * reports.view, which the read checks. Reads the session, the URL and the orders, so it streams in
+ * under its own <Suspense>.
  */
-export async function DailyRevenue({ searchParams }: DailyRevenueProps) {
-  await requireAdmin();
+export async function DailyRevenue({ searchParams, index }: DailyRevenueProps) {
   const period = parseDashboardPeriod(await searchParams);
   const { points } = await getDailyRevenue(period);
   const range = formatDayRange(points[0].day, points[points.length - 1].day);
@@ -58,7 +58,7 @@ export async function DailyRevenue({ searchParams }: DailyRevenueProps) {
   const rangeLabel = <p className="mr-2 type-label text-fg-muted max-sm:hidden">{range}</p>;
 
   return (
-    <Panel id={PANEL_ID} index={PANEL_INDEX} title={PANEL_TITLE} actions={rangeLabel}>
+    <Panel id={PANEL_ID} index={index} title={PANEL_TITLE} actions={rangeLabel}>
       {hasSales ? (
         <div className="flex flex-col gap-4">
           <RevenueChart points={toChartPoints(points)} currency={STORE.currency} summaryId={SUMMARY_ID} />
@@ -102,9 +102,9 @@ export async function DailyRevenue({ searchParams }: DailyRevenueProps) {
 }
 
 /** The panel, the axis and its gridlines while the days stream in. */
-export function DailyRevenueSkeleton() {
+export function DailyRevenueSkeleton({ index }: Pick<DailyRevenueProps, "index">) {
   return (
-    <Panel index={PANEL_INDEX} title={PANEL_TITLE}>
+    <Panel index={index} title={PANEL_TITLE}>
       <div role="status" className="flex flex-col gap-4">
         <VisuallyHidden>Loading the daily revenue</VisuallyHidden>
         <div aria-hidden="true" className="grid grid-cols-[3.75rem_minmax(0,1fr)] pb-8">

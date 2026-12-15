@@ -117,9 +117,10 @@ const COLUMNS: ReadonlyArray<DataTableColumn<AdminProductRow>> = [
   },
 ];
 
-/** Why the list is empty, and the way forward: the first product, or every product again. */
-function ProductListEmpty({ query }: { query: ProductListQuery }) {
+/** Why the list is empty, and the way forward: the first product (for a role that may create one), or every product again. */
+function ProductListEmpty({ query, canCreate }: { query: ProductListQuery; canCreate: boolean }) {
   if (!PRODUCT_LIST.isFiltered(query)) {
+    if (!canCreate) return <EmptyState title="No products yet" description="The catalogue has no product in any status yet." />;
     return (
       <EmptyState
         title="No products yet"
@@ -157,10 +158,12 @@ export interface ProductListViewProps {
   query: ProductListQuery;
   result: AdminListResult<AdminProductRow>;
   filterOptions: ProductListFilterOptions;
+  /** The role may create products (products.create): the empty list offers the first one. */
+  canCreate: boolean;
 }
 
 /** The product list under the page header: the filter bar, the table and its pages. */
-export function ProductListView({ query, result, filterOptions }: ProductListViewProps) {
+export function ProductListView({ query, result, filterOptions, canCreate }: ProductListViewProps) {
   return (
     <>
       <FilterBar
@@ -179,7 +182,7 @@ export function ProductListView({ query, result, filterOptions }: ProductListVie
         rowKey={(row) => row.id}
         rowHref={(row) => routes.adminProduct(row.id)}
         sort={PRODUCT_LIST.tableSort(query)}
-        empty={<ProductListEmpty query={query} />}
+        empty={<ProductListEmpty query={query} canCreate={canCreate} />}
       />
       <ListFooter list={PRODUCT_LIST} query={query} result={result} noun={PRODUCT_NOUN} />
     </>
@@ -193,7 +196,7 @@ export function ProductListSkeleton() {
   return <AdminListSkeleton columns={COLUMNS} label="Loading products" selects={FILTER_SELECT_COUNT} />;
 }
 
-/** The page header's action: products start here. */
+/** The page header's action: products start here. Render it only for a role that may create them. */
 export function NewProductLink() {
   return (
     <ButtonLink

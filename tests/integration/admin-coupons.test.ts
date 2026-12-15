@@ -14,37 +14,55 @@ import {
   disableCouponAction,
   updateCouponAction,
 } from "@/actions/admin/coupons";
-import { DiscountType, OrderStatus, Role } from "@/generated/prisma/enums";
+import { CouponForm, CouponFormView } from "@/components/admin/coupons/coupon-form";
+import { CouponList, NewCouponLink } from "@/components/admin/coupons/coupon-list";
+import { CouponSheet, NewCouponForm } from "@/components/admin/coupons/coupon-sheet";
+import { AdminPageHeader } from "@/components/admin/kit";
+import { DiscountType, OrderStatus } from "@/generated/prisma/enums";
 import { createSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import {
   COUPON_FIELDS,
   COUPON_LIST,
+  couponFormSchema,
   NEW_COUPON_VALUES,
+  readCouponForm,
   type CouponFieldName,
   type CouponState,
 } from "@/lib/validation/admin/coupons";
-import { getAdminCoupon, listAdminCoupons } from "@/server/admin";
+import {
+  createCoupon,
+  deleteCoupon,
+  disableCoupon,
+  getAdminCoupon,
+  listAdminCoupons,
+  updateCoupon,
+} from "@/server/admin";
 import { IDLE_FORM_STATE, type FormState } from "@/types/action";
 
 import { hasSeededDatabase } from "../setup/test-db";
 import { cacheCalls, resetCacheCalls } from "../stubs/next-cache";
+import { describeGuardRows, findElements, textsOf } from "./support/guard-rows";
 import { CookieJar, runInRequest } from "./support/request-context";
+import { asAccount, createStaff, destroyStaff, grantOwner } from "./support/staff";
 
 /**
  * The admin's coupons: the list (states judged against a fixed clock, kinds, search, sorts), one
- * coupon with what it has given, and the actions with the rules the form and the service keep (admins
- * only, unique codes, value bounds per kind, dates and limits, no limit below the uses made, a used
- * coupon disabled but never deleted). Every code starts with this run's prefix, and every list query
- * searches for it, so the seeded coupons neither show up nor change.
+ * coupon with what it has given, and the actions with the rules the form and the service keep (unique
+ * codes, value bounds per kind, dates and limits, no limit below the uses made, a used coupon
+ * disabled but never deleted). Then who may do what: every action, service and page needs its key
+ * (coupons.view to look, coupons.manage to change), and a role that may only look gets the sheet view
+ * only. Every code starts with this run's prefix, and every list query searches for it, so the seeded
+ * coupons neither show up nor change.
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const NOT_FOUND_DIGEST = "NEXT_HTTP_ERROR_FALLBACK;404";
 const REDIRECT_TO_COUPON = /^NEXT_REDIRECT;(push|replace);\/admin\/coupons\/(c[a-z0-9]+);307;/;
 /** Well-formed, but no row has it. */
 const UNKNOWN_ID = "cpeopleunknowncoupon000000";
 const MALFORMED_ID = "../../etc/passwd";
+const VIEWER_ROLE_ID = "role-viewer";
+const MANAGER_ROLE_ID = "role-manager";
 /** The list's clock: every state below is judged at this moment. */
 const NOW = new Date("2026-12-10T12:00:00.000Z");
 const ADDRESS = {
@@ -76,11 +94,9 @@ describe.skipIf(!hasSeededDatabase)("admin coupons", () => {
   const prefix = `IP${run}`;
   const domain = `itest-people-coupons-${run.toLowerCase()}.example`;
   const adminJar = new CookieJar();
-  const customerJar = new CookieJar();
+  const people = { customer: "" };
 
   const asAdmin = <T>(work: () => Promise<T>) => runInRequest(adminJar, work);
-  const asCustomer = <T>(work: () => Promise<T>) => runInRequest(customerJar, work);
-  const signedOut = <T>(work: () => Promise<T>) => runInRequest(new CookieJar(), work);
   const code = (suffix: string) => `${prefix}${suffix}`;
   const list = (params: Record<string, string> = {}) =>
     asAdmin(() => listAdminCoupons(COUPON_LIST.parse({ q: prefix, ...params }), NOW));
@@ -122,27 +138,28 @@ describe.skipIf(!hasSeededDatabase)("admin coupons", () => {
 
   beforeAll(async () => {
     const [admin, customer] = await Promise.all(
-      [Role.ADMIN, Role.CUSTOMER].map((role) =>
+      ["Owner", "Customer"].map((label) =>
         db.user.create({
           data: {
-            email: `${role.toLowerCase()}@${domain}`,
+            email: `${label.toLowerCase()}@${domain}`,
             passwordHash: "not-a-real-hash",
             firstName: "Test",
-            lastName: role,
-            role,
+            lastName: label,
           },
           select: { id: true },
         }),
       ),
     );
+    await grantOwner(admin.id);
     await runInRequest(adminJar, () => createSession(admin.id));
-    await runInRequest(customerJar, () => createSession(customer.id));
+    people.customer = customer.id;
   });
 
   afterAll(async () => {
     await db.order.deleteMany({ where: { email: { endsWith: `@${domain}` } } });
     await db.coupon.deleteMany({ where: { code: { startsWith: prefix } } });
     await db.user.deleteMany({ where: { email: { endsWith: `@${domain}` } } });
+    await destroyStaff();
   });
 
   beforeEach(() => {
@@ -193,14 +210,6 @@ describe.skipIf(!hasSeededDatabase)("admin coupons", () => {
         states.disabled,
         states.scheduled,
       ]);
-    });
-
-    it("is for admins only", async () => {
-      const query = COUPON_LIST.parse({ q: prefix });
-      await expect(asCustomer(() => listAdminCoupons(query))).rejects.toMatchObject({ digest: NOT_FOUND_DIGEST });
-      await expect(signedOut(() => listAdminCoupons(query))).rejects.toMatchObject({
-        digest: expect.stringMatching(/^NEXT_REDIRECT;/),
-      });
     });
   });
 
@@ -326,16 +335,6 @@ describe.skipIf(!hasSeededDatabase)("admin coupons", () => {
       });
     });
 
-    it("is for admins only", async () => {
-      const form = couponForm({ code: code("GATE"), "discount.value": "10" });
-      await expect(asCustomer(() => createCouponAction(IDLE_FORM_STATE, form))).rejects.toMatchObject({
-        digest: NOT_FOUND_DIGEST,
-      });
-      await expect(signedOut(() => createCouponAction(IDLE_FORM_STATE, form))).rejects.toMatchObject({
-        digest: expect.stringMatching(/^NEXT_REDIRECT;/),
-      });
-      expect(await db.coupon.count({ where: { code: code("GATE") } })).toBe(0);
-    });
   });
 
   describe("changing, disabling and deleting", () => {
@@ -422,22 +421,133 @@ describe.skipIf(!hasSeededDatabase)("admin coupons", () => {
       });
       expect(await asAdmin(() => getAdminCoupon(UNKNOWN_ID))).toBeNull();
     });
+  });
 
-    it("is for admins only", async () => {
-      const id = await createThroughAction({ code: code("GUARD"), "discount.value": "10" });
-      const form = couponForm({ code: code("GUARD"), "discount.value": "50" });
-      for (const attempt of [
-        () => updateCouponAction(id, IDLE_FORM_STATE, form),
-        () => disableCouponAction(id),
-        () => deleteCouponAction(id),
-        () => getAdminCoupon(id),
-      ]) {
-        await expect(asCustomer<unknown>(attempt)).rejects.toMatchObject({ digest: NOT_FOUND_DIGEST });
+  describe("who may see and change coupons", () => {
+    /** One coupon per row that changes one, so a row's allowed try never moves another row's target. */
+    const targets = { update: "", disable: "", disableService: "", remove: "", removeService: "" };
+    const couponState = (id: string) =>
+      db.coupon.findUnique({ where: { id }, select: { code: true, value: true, isActive: true } });
+    const codeCount = (suffix: string) => db.coupon.count({ where: { code: code(suffix) } });
+    const serviceInput = (suffix: string, value: string) =>
+      couponFormSchema.parse(readCouponForm(couponForm({ code: code(suffix), "discount.value": value })).input);
+
+    beforeAll(async () => {
+      for (const key of Object.keys(targets) as (keyof typeof targets)[]) {
+        const coupon = await db.coupon.create({
+          data: { code: code(`G${key.toUpperCase()}`), type: DiscountType.PERCENTAGE, value: 10 },
+          select: { id: true },
+        });
+        targets[key] = coupon.id;
       }
-      expect(await db.coupon.findUniqueOrThrow({ where: { id }, select: { value: true, isActive: true } })).toEqual({
-        value: 10,
-        isActive: true,
-      });
+    });
+
+    describeGuardRows(
+      [
+        {
+          name: "createCouponAction",
+          kind: "action",
+          needs: "coupons.manage",
+          run: () => createCouponAction(IDLE_FORM_STATE, couponForm({ code: code("GNEW"), "discount.value": "10" })),
+          // A valid form would end in the redirect to the new coupon: an invalid one answers.
+          allowedRun: () => createCouponAction(IDLE_FORM_STATE, couponForm({ code: "", "discount.value": "10" })),
+          state: () => codeCount("GNEW"),
+        },
+        {
+          name: "updateCouponAction",
+          kind: "action",
+          needs: "coupons.manage",
+          run: () =>
+            updateCouponAction(targets.update, IDLE_FORM_STATE, couponForm({ code: code("GUPDATE"), "discount.value": "50" })),
+          state: () => couponState(targets.update),
+        },
+        {
+          name: "disableCouponAction",
+          kind: "action",
+          needs: "coupons.manage",
+          run: () => disableCouponAction(targets.disable),
+          state: () => couponState(targets.disable),
+        },
+        {
+          name: "deleteCouponAction",
+          kind: "action",
+          needs: "coupons.manage",
+          run: () => deleteCouponAction(targets.remove),
+          state: () => couponState(targets.remove),
+        },
+        {
+          name: "createCoupon",
+          kind: "service",
+          needs: "coupons.manage",
+          run: () => createCoupon(serviceInput("GSERVICE", "10")),
+          state: () => codeCount("GSERVICE"),
+        },
+        {
+          name: "updateCoupon",
+          kind: "service",
+          needs: "coupons.manage",
+          run: () => updateCoupon(targets.update, serviceInput("GUPDATE", "60")),
+          state: () => couponState(targets.update),
+        },
+        {
+          name: "disableCoupon",
+          kind: "service",
+          needs: "coupons.manage",
+          run: () => disableCoupon(targets.disableService),
+          state: () => couponState(targets.disableService),
+        },
+        {
+          name: "deleteCoupon",
+          kind: "service",
+          needs: "coupons.manage",
+          run: () => deleteCoupon(targets.removeService),
+          state: () => couponState(targets.removeService),
+        },
+        { name: "listAdminCoupons", kind: "read", needs: "coupons.view", run: () => listAdminCoupons(COUPON_LIST.parse({ q: prefix })) },
+        { name: "getAdminCoupon", kind: "read", needs: "coupons.view", run: () => getAdminCoupon(targets.update) },
+        {
+          name: "CouponList",
+          kind: "read",
+          needs: "coupons.view",
+          run: () => CouponList({ searchParams: Promise.resolve({ q: prefix }) }),
+        },
+        {
+          name: "CouponSheet",
+          kind: "read",
+          needs: "coupons.view",
+          run: () => CouponSheet({ params: Promise.resolve({ couponId: targets.update }) }),
+        },
+        { name: "NewCouponForm", kind: "read", needs: "coupons.manage", run: () => NewCouponForm() },
+      ],
+      () => ({ id: people.customer }),
+    );
+
+    it("shows a role that may only look the coupon view only: a note, disabled fields, no save, disable or delete", async () => {
+      const viewer = await createStaff(VIEWER_ROLE_ID);
+      const tree = await asAccount(viewer, () => CouponSheet({ params: Promise.resolve({ couponId: targets.update }) }));
+
+      expect(findElements(tree, CouponForm)).toHaveLength(0);
+      expect(findElements(tree, CouponFormView)).toHaveLength(1);
+      expect(findElements(tree, AdminPageHeader)[0]?.props.actions).toBeNull();
+      expect(textsOf(tree)).toContain("View only. Your role, Viewer, can't change coupons.");
+    });
+
+    it("gives a role that may change coupons the form and the header's actions", async () => {
+      const manager = await createStaff(MANAGER_ROLE_ID);
+      const tree = await asAccount(manager, () => CouponSheet({ params: Promise.resolve({ couponId: targets.update }) }));
+
+      expect(findElements(tree, CouponForm)).toHaveLength(1);
+      expect(findElements(tree, CouponFormView)).toHaveLength(0);
+      expect(findElements(tree, AdminPageHeader)[0]?.props.actions).not.toBeNull();
+      expect(textsOf(tree).some((text) => text.startsWith("View only."))).toBe(false);
+    });
+
+    it("offers New coupon only to a role that may create one", async () => {
+      const viewer = await createStaff(VIEWER_ROLE_ID);
+      const manager = await createStaff(MANAGER_ROLE_ID);
+      expect(await asAccount(viewer, () => NewCouponLink())).toBeNull();
+      expect(await asAccount(manager, () => NewCouponLink())).not.toBeNull();
+      expect(await asAccount(null, () => NewCouponLink())).toBeNull();
     });
   });
 });

@@ -57,13 +57,14 @@ export function compareLockOrder(a: string, b: string): number {
 }
 
 /** Tables whose rows a transaction locks before it reads what it is about to change. */
-export type LockableTable = "Coupon" | "Product" | "ProductCategory" | "User";
+export type LockableTable = "Coupon" | "Product" | "ProductCategory" | "StaffRole" | "User";
 
 /**
  * Lock rows until the transaction ends, so a read-then-write on what they guard (a product's rating or
- * pictures, a coupon's per-customer uses, an address book's defaults) cannot interleave with another
- * transaction doing the same. Ids are locked in compareLockOrder's order (COLLATE "C" is the same byte order), so
- * two transactions never deadlock on them.
+ * pictures, a coupon's per-customer uses, an address book's defaults, and, through the Owner role's
+ * row, every access write) cannot interleave with another transaction doing the same. Ids are locked
+ * in compareLockOrder's order (COLLATE "C" is the same byte order), so two transactions never
+ * deadlock on them.
  *
  * PostgreSQL runs transactions side by side (READ COMMITTED): `SELECT ... FOR NO KEY UPDATE` makes the
  * second one wait for the first to commit, and its later reads then see what the first wrote. (Unlike

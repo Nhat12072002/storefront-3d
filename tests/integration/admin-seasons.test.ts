@@ -9,12 +9,12 @@ vi.mock("next/headers", () => import("./support/request-context"));
 import { randomBytes } from "node:crypto";
 
 import { saveSeasonsAction } from "@/actions/admin/seasons";
+import type { Permission } from "@/domain/access";
 import { contrastRatio } from "@/domain/appearance";
 import { DEFAULT_SEASONS, sameSeasonSettings, SEASON_IDS, type SeasonSettings } from "@/domain/seasons";
-import { Role } from "@/generated/prisma/enums";
 import { createSession } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { getAdminSeasons } from "@/server/admin";
+import { getAdminSeasons, saveSeasons } from "@/server/admin";
 import { getStoreAppearance } from "@/server/appearance";
 import { CacheTags } from "@/server/cache-tags";
 import { getSeasonSettings, getStoreSeason, SEASONS_SETTING_KEY } from "@/server/seasons";
@@ -22,15 +22,45 @@ import { getSeasonSettings, getStoreSeason, SEASONS_SETTING_KEY } from "@/server
 import { hasSeededDatabase } from "../setup/test-db";
 import { cacheCalls, resetCacheCalls } from "../stubs/next-cache";
 import { CookieJar, runInRequest } from "./support/request-context";
+import {
+  asAccount,
+  createStaff,
+  destroyStaff,
+  everythingBut,
+  exactly,
+  expectForbidden,
+  expectNotFoundDigest,
+  grantOwner,
+} from "./support/staff";
 
 /**
- * The seasonal effects below the browser: only administrators reach them; a save replaces the
- * whole document, expires the store's cached reads and is refused when a season does not fit the
- * schema; the store then shows the season the settings choose, fitted to the saved appearance.
- * The store's setting is put back as it was afterwards.
+ * The seasonal effects below the browser: `seasons.view` opens them and `seasons.edit` saves,
+ * checked by the action and again by the service; a save replaces the whole document, expires the
+ * store's cached reads and is refused when a season does not fit the schema; the store then shows
+ * the season the settings choose, fitted to the saved appearance. The store's setting is put back
+ * as it was afterwards.
  */
 
-const NOT_FOUND_DIGEST = "NEXT_HTTP_ERROR_FALLBACK;404";
+const SIGN_IN = { digest: expect.stringMatching(/^NEXT_REDIRECT;/) };
+
+/** What a refused call must leave alone. */
+async function seasonsRecord() {
+  return db.storeSetting.findUnique({ where: { key: SEASONS_SETTING_KEY }, select: { value: true, updatedAt: true, updatedById: true } });
+}
+
+interface GuardCase {
+  name: string;
+  /** An action answers a refused staff member with FORBIDDEN and a refresh; a write service with FORBIDDEN; a read with not found. */
+  kind: "action" | "write" | "read";
+  needs: Permission;
+  run: () => Promise<unknown>;
+}
+
+const GUARDS: GuardCase[] = [
+  { name: "saveSeasonsAction", kind: "action", needs: "seasons.edit", run: () => saveSeasonsAction(JSON.stringify(DEFAULT_SEASONS)) },
+  { name: "saveSeasons", kind: "write", needs: "seasons.edit", run: () => saveSeasons(DEFAULT_SEASONS) },
+  { name: "getAdminSeasons", kind: "read", needs: "seasons.view", run: () => getAdminSeasons() },
+];
 
 /** Every season off but `forced`, which is switched on with a ribbon. */
 function forcedValentine(): SeasonSettings {
@@ -51,24 +81,23 @@ describe.skipIf(!hasSeededDatabase)("admin seasons", () => {
   const run = randomBytes(3).toString("hex");
   const domain = `itest-seasons-${run}.example`;
   const adminJar = new CookieJar();
-  const customerJar = new CookieJar();
   const asAdmin = <T>(work: () => Promise<T>) => runInRequest(adminJar, work);
-  const asCustomer = <T>(work: () => Promise<T>) => runInRequest(customerJar, work);
-  const signedOut = <T>(work: () => Promise<T>) => runInRequest(new CookieJar(), work);
+  let customer: { id: string };
   let previousSetting: { value: unknown } | null = null;
 
   beforeAll(async () => {
     previousSetting = await db.storeSetting.findUnique({ where: { key: SEASONS_SETTING_KEY }, select: { value: true } });
-    const [admin, customer] = await Promise.all(
-      [Role.ADMIN, Role.CUSTOMER].map((role) =>
+    const [admin, customerAccount] = await Promise.all(
+      ["Owner", "Customer"].map((label) =>
         db.user.create({
-          data: { email: `${role.toLowerCase()}@${domain}`, passwordHash: "not-a-real-hash", firstName: "Test", lastName: role, role },
+          data: { email: `${label.toLowerCase()}@${domain}`, passwordHash: "not-a-real-hash", firstName: "Test", lastName: label },
           select: { id: true },
         }),
       ),
     );
+    await grantOwner(admin.id);
+    customer = customerAccount;
     await runInRequest(adminJar, () => createSession(admin.id));
-    await runInRequest(customerJar, () => createSession(customer.id));
   });
 
   afterAll(async () => {
@@ -78,19 +107,69 @@ describe.skipIf(!hasSeededDatabase)("admin seasons", () => {
       await db.storeSetting.deleteMany({ where: { key: SEASONS_SETTING_KEY } });
     }
     await db.user.deleteMany({ where: { email: { endsWith: `@${domain}` } } });
+    await destroyStaff();
   });
 
   beforeEach(() => {
     resetCacheCalls();
   });
 
-  describe("access", () => {
-    it("answers customers with not found and sends visitors to sign in", async () => {
-      const save = () => saveSeasonsAction(JSON.stringify(DEFAULT_SEASONS));
-      await expect(asCustomer(save)).rejects.toMatchObject({ digest: NOT_FOUND_DIGEST });
-      await expect(signedOut(save)).rejects.toMatchObject({ digest: expect.stringMatching(/^NEXT_REDIRECT;/) });
-      await expect(asCustomer(() => getAdminSeasons())).rejects.toMatchObject({ digest: NOT_FOUND_DIGEST });
-      expect(cacheCalls.filter((call) => call.fn === "updateTag")).toEqual([]);
+  describe.each(GUARDS)("$name needs $needs", (guard) => {
+    const updateTags = () => cacheCalls.filter((call) => call.fn === "updateTag");
+
+    it("sends a signed-out visitor to sign in and changes nothing", async () => {
+      const before = await seasonsRecord();
+      await expect(asAccount(null, guard.run)).rejects.toMatchObject(SIGN_IN);
+      expect(await seasonsRecord()).toEqual(before);
+    });
+
+    it("answers a customer with not found and changes nothing", async () => {
+      const before = await seasonsRecord();
+      await expectNotFoundDigest(asAccount(customer, guard.run));
+      expect(await seasonsRecord()).toEqual(before);
+      expect(updateTags()).toEqual([]);
+    });
+
+    it("refuses staff holding everything but what it needs, and changes nothing", async () => {
+      const lacking = await createStaff(everythingBut(guard.needs));
+      const before = await seasonsRecord();
+      if (guard.kind === "read") {
+        await expectNotFoundDigest(asAccount(lacking, guard.run));
+      } else {
+        const result = (await asAccount(lacking, guard.run)) as Parameters<typeof expectForbidden>[0];
+        expectForbidden(result);
+        // An action re-renders the page, so the control the role lacks disappears.
+        if (guard.kind === "action") expect(cacheCalls).toContainEqual({ fn: "refresh", args: [] });
+      }
+      expect(await seasonsRecord()).toEqual(before);
+      expect(updateTags()).toEqual([]);
+    });
+
+    it("lets staff holding exactly what it needs past the guard", async () => {
+      const holder = await createStaff(exactly(guard.needs));
+      const result = await asAccount(holder, guard.run);
+      expect(result).not.toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
+    });
+  });
+
+  describe("roles", () => {
+    it("opens the editor view only without seasons.edit, and refuses a save", async () => {
+      const viewer = await createStaff("role-viewer");
+      expect((await asAccount(viewer, () => getAdminSeasons())).readOnlyReason).toBe("View only. Your role, Viewer, can't change the seasons.");
+      const before = await seasonsRecord();
+      expect(await asAccount(viewer, () => saveSeasonsAction(JSON.stringify(DEFAULT_SEASONS)))).toMatchObject({
+        ok: false,
+        error: { code: "FORBIDDEN", message: "Your role, Viewer, can't change the seasons. Ask an Owner or someone who manages staff if you need it." },
+      });
+      expect(await seasonsRecord()).toEqual(before);
+    });
+
+    it("lets a Manager save the seasons, with the editor fully open", async () => {
+      const manager = await createStaff("role-manager");
+      expect((await asAccount(manager, () => getAdminSeasons())).readOnlyReason).toBeNull();
+      const result = await asAccount(manager, () => saveSeasonsAction(JSON.stringify(forcedValentine())));
+      expect(result).toMatchObject({ ok: true });
+      expect((await asAdmin(() => getAdminSeasons())).updatedBy).toBe(`${manager.firstName} ${manager.lastName}`);
     });
   });
 
@@ -104,7 +183,7 @@ describe.skipIf(!hasSeededDatabase)("admin seasons", () => {
       expect(sameSeasonSettings(await getSeasonSettings(), settings)).toBe(true);
       const admin = await asAdmin(() => getAdminSeasons());
       expect(sameSeasonSettings(admin.settings, settings)).toBe(true);
-      expect(admin.updatedBy).toBe("Test ADMIN");
+      expect(admin.updatedBy).toBe("Test Owner");
       expect(admin.updatedAt).not.toBeNull();
 
       const season = await getStoreSeason();

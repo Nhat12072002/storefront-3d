@@ -38,10 +38,12 @@ export function AdminBrand({ onNavigate, className }: AdminBrandProps) {
   );
 }
 
-/** Who is signed in to the admin: the name and email the session belongs to. */
+/** Who is signed in to the admin: the name and email the session belongs to, and the role they hold. */
 export interface AdminIdentity {
   name: string;
   email: string;
+  /** The staff role's name ("Support"): the role, never what it holds. */
+  roleName: string;
 }
 
 const FOOT_LINK_CLASSES =
@@ -53,13 +55,21 @@ export interface AdminShellFootProps {
   className?: string;
 }
 
-/** The foot of the navigation: who is signed in, the way back to the store, and sign out. */
+/**
+ * The foot of the navigation: who is signed in and with which role ("Lan Tran · Support"), the way
+ * back to the store, and sign out. The role is named here because it decides what the index above
+ * lists: someone missing a section can see why.
+ */
 export function AdminShellFoot({ identity, onNavigate, className }: AdminShellFootProps) {
+  const line = `${identity.name} · ${identity.roleName}`;
   return (
     <div className={cn("flex flex-col gap-4", className)}>
       <div className="flex min-w-0 flex-col gap-1">
         <p className="type-label text-fg-muted">Signed in as</p>
-        <p className="truncate text-small font-medium text-fg">{identity.name}</p>
+        <p className="truncate text-small font-medium text-fg" title={line}>
+          {identity.name}
+          <span className="font-normal text-fg-muted"> · {identity.roleName}</span>
+        </p>
         <p className="truncate text-caption text-fg-muted" title={identity.email}>
           {identity.email}
         </p>

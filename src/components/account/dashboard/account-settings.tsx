@@ -4,6 +4,7 @@ import type { AccountProfileDTO, AccountSecurityDTO } from "@/types/account";
 
 import { DevicesPanel } from "./devices-panel";
 import { FreshOnReturn } from "./fresh-on-return";
+import { PasswordDueNotice } from "./password-due-notice";
 import { PasswordForm } from "./password-form";
 import { ProfileForm } from "./profile-form";
 import { SheetSection } from "./sheet-section";
@@ -15,10 +16,15 @@ export interface AccountSettingsProps {
   security: AccountSecurityDTO;
   /** Limits of the account schemas, read on the server. */
   limits: { nameMaxLength: number; passwordMinLength: number; passwordMaxLength: number };
+  /** Opened with `?password=required`: focus moves to the notice that asks for a new password. */
+  isPasswordRequested?: boolean;
 }
 
-/** The three parts of the settings sheet: profile, password, and the devices signed in. */
-export function AccountSettings({ profile, security, limits }: AccountSettingsProps) {
+/**
+ * The three parts of the settings sheet: profile, password, and the devices signed in. While the
+ * current password was set by staff, a notice above the password form asks for a new one.
+ */
+export function AccountSettings({ profile, security, limits, isPasswordRequested = false }: AccountSettingsProps) {
   return (
     <FreshOnReturn>
       <div className="flex flex-col gap-16 md:gap-20">
@@ -36,6 +42,9 @@ export function AccountSettings({ profile, security, limits }: AccountSettingsPr
           title="Password"
           description="Changing it signs you out everywhere else; this browser stays signed in."
         >
+          {security.passwordChangeRequired ? (
+            <PasswordDueNotice shouldFocus={isPasswordRequested} className="mb-8" />
+          ) : null}
           <PasswordForm
             email={profile.email}
             minLength={limits.passwordMinLength}

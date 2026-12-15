@@ -9,7 +9,6 @@ import {
 import { formatOrderDate, OrderStatusBadge } from "@/components/orders";
 import { TextLink } from "@/components/ui/text-link";
 import { routes } from "@/config/routes";
-import { requireAdmin } from "@/lib/auth";
 import { formatMoney } from "@/lib/money";
 import { getRecentOrders, RECENT_ORDER_LIMIT, type RecentOrder } from "@/server/admin";
 
@@ -17,7 +16,6 @@ import { formatTimeOfDay } from "./format";
 
 const PANEL_ID = "overview-recent-orders";
 const PANEL_TITLE = "Recent orders";
-const PANEL_INDEX = 5;
 
 /**
  * Phones keep the order, its state and its total, which fit without scrolling; the customer joins
@@ -65,15 +63,20 @@ function AllOrdersLink() {
   );
 }
 
+export interface RecentOrdersProps {
+  /** The panel's number on the overview, by what shows. */
+  index: number;
+}
+
 /**
- * The last orders placed, whatever their state, each row opening the order. Reads the session and
- * the orders, so it streams in under its own <Suspense>.
+ * The last orders placed, whatever their state, each row opening the order. Needs orders.view, which
+ * the read checks, and which opens every link here. Reads the session and the orders, so it streams
+ * in under its own <Suspense>.
  */
-export async function RecentOrders() {
-  await requireAdmin();
+export async function RecentOrders({ index }: RecentOrdersProps) {
   const orders = await getRecentOrders();
   return (
-    <Panel id={PANEL_ID} index={PANEL_INDEX} title={PANEL_TITLE} actions={<AllOrdersLink />}>
+    <Panel id={PANEL_ID} index={index} title={PANEL_TITLE} actions={<AllOrdersLink />}>
       <DataTable
         caption={`The ${RECENT_ORDER_LIMIT} most recent orders`}
         columns={COLUMNS}
@@ -93,9 +96,9 @@ export async function RecentOrders() {
 }
 
 /** The panel and its rows while the orders stream in. */
-export function RecentOrdersSkeleton() {
+export function RecentOrdersSkeleton({ index }: RecentOrdersProps) {
   return (
-    <Panel index={PANEL_INDEX} title={PANEL_TITLE} actions={<AllOrdersLink />}>
+    <Panel index={index} title={PANEL_TITLE} actions={<AllOrdersLink />}>
       <DataTableSkeleton columns={SKELETON_COLUMNS} label="Loading the recent orders" rows={RECENT_ORDER_LIMIT} />
     </Panel>
   );

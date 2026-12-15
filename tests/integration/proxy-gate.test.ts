@@ -9,21 +9,60 @@ import {
 } from "next/experimental/testing/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { Role } from "@/generated/prisma/enums";
-import { hashToken } from "@/lib/auth/tokens";
+import { ALL_PERMISSIONS, can, effectivePermissions, OWNER_ROLE_ID, PRESET_ROLE_IDS } from "@/domain/access";
 import { COOKIE_NAMES } from "@/lib/cookies";
 import { db } from "@/lib/db";
 import { config, proxy } from "@/proxy";
+import type { AccessRequirement, StaffAccess } from "@/types/access";
 
 import { hasSeededDatabase } from "../setup/test-db";
+import { createStaff, destroyStaff, startSession } from "./support/staff";
 
 /**
- * src/proxy.ts against the real Session table: who is sent to sign in, who gets the not-found page with
- * a 404, and who goes through. Every account is made for this run (its email domain carries the run id).
+ * src/proxy.ts against the real Session and staff tables: who is sent to sign in, who is sent to choose
+ * a new password, who gets the not-found page with a 404, and who goes through. Every account is made
+ * for this run (its email domain carries the run id).
  */
 
 const ORIGIN = "https://sotto.test";
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Every path rule of the admin (spec 4.6), written out rather than read from admin-sections.ts, so the
+ * proxy is held to the table and not to itself. Ids are placeholders: the proxy never looks them up.
+ */
+const PATH_RULES: ReadonlyArray<readonly [path: string, needs: AccessRequirement]> = [
+  ["/admin", "staff"],
+  ["/admin/orders", "orders.view"],
+  ["/admin/orders/sample-id", "orders.view"],
+  ["/admin/products", "products.view"],
+  ["/admin/products/sample-id", "products.view"],
+  ["/admin/products/new", "products.create"],
+  ["/admin/categories", "categories.view"],
+  ["/admin/coupons", "coupons.view"],
+  ["/admin/coupons/sample-id", "coupons.view"],
+  ["/admin/coupons/new", "coupons.manage"],
+  ["/admin/customers", "customers.view"],
+  ["/admin/customers/sample-id", "customers.view"],
+  ["/admin/reviews", "reviews.view"],
+  ["/admin/messages", "messages.view"],
+  ["/admin/messages/sample-id", "messages.view"],
+  ["/admin/newsletter", "newsletter.view"],
+  ["/admin/newsletter/export", "newsletter.export"],
+  ["/admin/settings", { anyOf: ["appearance.view", "seasons.view"] }],
+  ["/admin/settings/appearance", "appearance.view"],
+  ["/admin/settings/seasons", "seasons.view"],
+  ["/admin/users", "users.view"],
+  ["/admin/users/sample-id", "users.view"],
+  ["/admin/users/new", "users.create"],
+  ["/admin/roles", "roles.view"],
+  ["/admin/roles/sample-id", "roles.view"],
+  ["/admin/roles/new", "roles.manage"],
+  ["/admin/audit", "audit.view"],
+  // Outside every section, a near miss of one included: deny by default, Owners only.
+  ["/admin/unlisted", "owner"],
+  ["/admin/orders-archive", "owner"],
+];
 
 function newToken(): string {
   return randomBytes(32).toString("base64url");
@@ -61,36 +100,36 @@ describe("proxy matcher", () => {
       expect(runsOn(path), path).toBe(false);
     }
   });
+
+  // The admin's route handlers under /api answer their own 404 (authorizeRequest), so the proxy's
+  // session read is not spent on them.
+  it("stays off the admin's API", () => {
+    for (const path of ["/api/admin/upload", "/api/admin/products/sample-id/pictures"]) {
+      expect(runsOn(path), path).toBe(false);
+    }
+  });
 });
 
 describe.skipIf(!hasSeededDatabase)("proxy gate", () => {
   const run = randomBytes(4).toString("hex");
   const domain = `proxy-${run}.test`;
-  const tokens = { admin: newToken(), customer: newToken(), expired: newToken(), unknown: newToken() };
-
-  async function createUserWithSession(label: string, role: Role, token: string, expiresAt: Date) {
-    await db.user.create({
-      data: {
-        email: `${label}@${domain}`,
-        passwordHash: "not-a-real-hash",
-        firstName: label,
-        lastName: `proxy-${run}`,
-        role,
-        sessions: { create: { tokenHash: hashToken(token), expiresAt, lastSeenAt: new Date() } },
-      },
-    });
-  }
+  const tokens = { owner: "", customer: "", expired: "", unknown: newToken() };
 
   beforeAll(async () => {
-    const tomorrow = new Date(Date.now() + DAY_MS);
-    await createUserWithSession("admin", Role.ADMIN, tokens.admin, tomorrow);
-    await createUserWithSession("customer", Role.CUSTOMER, tokens.customer, tomorrow);
-    await createUserWithSession("lapsed", Role.ADMIN, tokens.expired, new Date(Date.now() - DAY_MS));
+    const owner = await createStaff(OWNER_ROLE_ID);
+    tokens.owner = await startSession(owner.id);
+    tokens.expired = await startSession(owner.id, new Date(Date.now() - DAY_MS));
+    const customer = await db.user.create({
+      data: { email: `customer@${domain}`, passwordHash: "not-a-real-hash", firstName: "customer", lastName: `proxy-${run}` },
+      select: { id: true },
+    });
+    tokens.customer = await startSession(customer.id);
   });
 
   afterAll(async () => {
-    // Sessions go with their users.
+    // Sessions and memberships go with their users.
     await db.user.deleteMany({ where: { email: { endsWith: `@${domain}` } } });
+    await destroyStaff();
   });
 
   it("sends a visitor without a session cookie to sign in, keeping the path and query", async () => {
@@ -107,9 +146,9 @@ describe.skipIf(!hasSeededDatabase)("proxy gate", () => {
     expect(wentThrough(await proxy(request("/admin/orders", { method: "POST" })))).toBe(true);
   });
 
-  it("lets an administrator into the admin", async () => {
-    expect(wentThrough(await proxy(request("/admin", { token: tokens.admin })))).toBe(true);
-    expect(wentThrough(await proxy(request("/admin/products/new", { token: tokens.admin })))).toBe(true);
+  it("lets an Owner into the admin", async () => {
+    expect(wentThrough(await proxy(request("/admin", { token: tokens.owner })))).toBe(true);
+    expect(wentThrough(await proxy(request("/admin/products/new", { token: tokens.owner })))).toBe(true);
   });
 
   // A browser shows a stored document again on Back without asking the server, so after signing out
@@ -118,7 +157,7 @@ describe.skipIf(!hasSeededDatabase)("proxy gate", () => {
     const throughs = [
       await proxy(request("/account", { token: tokens.customer })),
       await proxy(request("/account/orders/SOT-7K4P2Q", { token: tokens.customer })),
-      await proxy(request("/admin/customers", { token: tokens.admin })),
+      await proxy(request("/admin/customers", { token: tokens.owner })),
     ];
     for (const response of throughs) {
       expect(wentThrough(response)).toBe(true);
@@ -190,6 +229,24 @@ describe.skipIf(!hasSeededDatabase)("proxy gate", () => {
     }
   });
 
+  // Next.js runs Proxy for an escaped path and then serves the page of the decoded one.
+  it("judges an escaped admin path as the page it opens", async () => {
+    for (const path of ["/%61dmin", "/%61dmin/users", "/admin/%75sers/new"]) {
+      const response = await proxy(request(path, { token: tokens.customer }));
+      expect(response.status, path).toBe(404);
+      expect(getRewrittenUrl(response), path).toBe(`${ORIGIN}/_proxy/not-found`);
+    }
+    expect(wentThrough(await proxy(request("/%61dmin/users", { token: tokens.owner })))).toBe(true);
+  });
+
+  it("answers a path that does not decode with the not-found page", async () => {
+    for (const token of [tokens.owner, tokens.customer]) {
+      const response = await proxy(request("/admin/%E0%A4%A", { token }));
+      expect(response.status).toBe(404);
+      expect(getRewrittenUrl(response)).toBe(`${ORIGIN}/_proxy/not-found`);
+    }
+  });
+
   it("sends an expired, unknown or malformed session to sign in on admin pages", async () => {
     for (const token of [tokens.expired, tokens.unknown, "not-a-token"]) {
       const response = await proxy(request("/admin/customers", { token }));
@@ -216,6 +273,101 @@ describe.skipIf(!hasSeededDatabase)("proxy gate", () => {
     } finally {
       lookup.mockRestore();
       logged.mockRestore();
+    }
+  });
+
+  // A disabled account is signed out everywhere at once: the same answer as a dead session, so the
+  // sign-in page (which agrees) does not send the visitor back.
+  it("sends a disabled account to sign in, Owner or not", async () => {
+    const disabled = await createStaff(OWNER_ROLE_ID, { disabled: true });
+    const token = await startSession(disabled.id);
+    for (const path of ["/admin", "/admin/orders"]) {
+      expect(getRedirectUrl(await proxy(request(path, { token })))).toBe(signInUrl(path));
+    }
+  });
+
+  it("sends staff whose password was set for them to choose a new one, whatever the path", async () => {
+    const support = await createStaff("role-support", { mustChangePassword: true });
+    const token = await startSession(support.id);
+    // The overview, a path the role opens and one it does not: the password comes first.
+    for (const path of ["/admin", "/admin/orders", "/admin/users", "/admin/unlisted"]) {
+      expect(getRedirectUrl(await proxy(request(path, { token }))), path).toBe(`${ORIGIN}/account/settings?password=required`);
+    }
+  });
+});
+
+/**
+ * Every preset against every path rule: a role reaches exactly the paths its keys open, and gets a
+ * real 404 everywhere else. The keys are the role's as stored in the test database.
+ */
+describe.skipIf(!hasSeededDatabase)("proxy gate per role", () => {
+  const presets: Array<{ name: string; access: StaffAccess; token: string }> = [];
+
+  beforeAll(async () => {
+    const roles = await db.staffRole.findMany({
+      where: { id: { in: [...PRESET_ROLE_IDS] } },
+      select: { id: true, name: true, permissions: true },
+    });
+    expect(roles.map((role) => role.id).sort()).toEqual([...PRESET_ROLE_IDS].sort());
+    for (const role of roles) {
+      const member = await createStaff(role.id);
+      presets.push({
+        name: role.name,
+        access: {
+          roleId: role.id,
+          roleName: role.name,
+          isOwner: role.id === OWNER_ROLE_ID,
+          permissions: effectivePermissions(role.id, role.permissions),
+          mustChangePassword: false,
+        },
+        token: await startSession(member.id),
+      });
+    }
+  });
+
+  afterAll(async () => {
+    await destroyStaff();
+  });
+
+  it("lets each preset open exactly the paths its keys allow", async () => {
+    const wrong: string[] = [];
+    for (const preset of presets) {
+      for (const [path, needs] of PATH_RULES) {
+        const response = await proxy(request(path, { token: preset.token }));
+        const expected = can(preset.access, needs) ? "through" : "404";
+        const actual = wentThrough(response) ? "through" : response.status === 404 && isRewrite(response) ? "404" : "other";
+        if (actual !== expected) wrong.push(`${preset.name} ${path}: ${actual}, expected ${expected}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  // The same rules for the paths written with escapes: the first letter of the last segment (the
+  // "a" of /admin itself, the "n" of new) as %XX, which Next.js decodes before it picks the page.
+  it("holds every path rule when the path is written with escapes", async () => {
+    const escaped = (path: string) =>
+      path.replace(/\/(\w)([^/]*)$/, (_match, letter: string, rest: string) => `/%${letter.charCodeAt(0).toString(16)}${rest}`);
+    expect(escaped("/admin/products/new")).toBe("/admin/products/%6eew");
+    expect(escaped("/admin")).toBe("/%61dmin");
+    const wrong: string[] = [];
+    for (const preset of presets) {
+      for (const [path, needs] of PATH_RULES) {
+        const response = await proxy(request(escaped(path), { token: preset.token }));
+        const expected = can(preset.access, needs) ? "through" : "404";
+        const actual = wentThrough(response) ? "through" : response.status === 404 && isRewrite(response) ? "404" : "other";
+        if (actual !== expected) wrong.push(`${preset.name} ${escaped(path)}: ${actual}, expected ${expected}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it("keeps a path outside every section for Owners, even from an Admin holding every key", async () => {
+    const admin = presets.find((preset) => preset.access.roleId === "role-admin");
+    const owner = presets.find((preset) => preset.access.isOwner);
+    expect(admin?.access.permissions).toEqual(ALL_PERMISSIONS);
+    for (const path of ["/admin/unlisted", "/admin/staff", "/admin/orders-archive/2024"]) {
+      expect((await proxy(request(path, { token: admin?.token }))).status, path).toBe(404);
+      expect(wentThrough(await proxy(request(path, { token: owner?.token }))), path).toBe(true);
     }
   });
 });

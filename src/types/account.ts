@@ -41,6 +41,11 @@ export interface AccountSecurityDTO {
   activeSessionCount: number;
   /** When the account last signed in (ISO-8601), or null when it never has. */
   lastSignInAt: string | null;
+  /**
+   * The current password was set by staff (at creation or an admin reset) and the holder has not
+   * replaced it yet. Only ever the holder's own flag, in their own settings.
+   */
+  passwordChangeRequired: boolean;
 }
 
 /** Row in the admin customer table. */

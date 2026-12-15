@@ -10,19 +10,22 @@ import {
   StatGrid,
   StatGridSkeleton,
   StatTile,
+  ViewOnlyNote,
   type CountNoun,
 } from "@/components/admin/kit";
 import { formatOrderDate } from "@/components/orders/format";
 import { ICON_PROPS } from "@/components/ui/icon";
 import { Skeleton } from "@/components/ui/skeleton";
 import { routes } from "@/config/routes";
-import { requireAdmin } from "@/lib/auth";
+import { can } from "@/domain/access/can";
+import { viewOnlyMessage } from "@/domain/access/messages";
+import { requirePermission } from "@/lib/auth";
 import { formatMoney } from "@/lib/money";
 import { couponFormValues, NEW_COUPON_VALUES } from "@/lib/validation/admin/coupons";
 import { getAdminCoupon, type AdminCouponDetail } from "@/server/admin";
 
 import { formatCouponTerms, formatCouponUses, formatCouponWindow } from "./coupon-format";
-import { CouponForm } from "./coupon-form";
+import { CouponForm, CouponFormView } from "./coupon-form";
 import { CouponStateBadge } from "./coupon-state-badge";
 
 const USE_NOUN: CountNoun = { one: "use", other: "uses" };
@@ -94,15 +97,19 @@ function availabilityNote({ usage }: AdminCouponDetail): string {
 /**
  * One coupon: its terms and state in the header with the disable and delete actions, what it has
  * done so far, then the form. Reads the session, the id and the coupon, so it renders under the
- * page's <Suspense>; an unknown id is the admin's not-found page.
+ * page's <Suspense>; an unknown id is the admin's not-found page. It needs `coupons.view`; without
+ * `coupons.manage` the sheet is view only: a note says so, the form's controls are disabled, and
+ * there is no save bar, no disable and no delete.
  */
 export async function CouponSheet({ params }: { params: Promise<{ couponId: string }> }) {
-  await requireAdmin();
+  const staff = await requirePermission("coupons.view");
   const { couponId } = await params;
   const coupon = await getAdminCoupon(couponId);
   if (!coupon) notFound();
 
-  const hasActions = coupon.isActive || coupon.usage.orderCount === 0;
+  const canManage = can(staff.access, "coupons.manage");
+  const hasActions = canManage && (coupon.isActive || coupon.usage.orderCount === 0);
+  const idPrefix = `coupon-${coupon.id}`;
   return (
     <>
       <AdminPageHeader
@@ -114,24 +121,34 @@ export async function CouponSheet({ params }: { params: Promise<{ couponId: stri
         actions={hasActions ? <CouponActions coupon={coupon} /> : null}
       />
       <div className="flex flex-col gap-10 lg:gap-12">
+        {canManage ? null : <ViewOnlyNote>{viewOnlyMessage(staff.access, "coupons.manage")}</ViewOnlyNote>}
         <CouponFigures coupon={coupon} />
-        <CouponForm
-          action={updateCouponAction.bind(null, coupon.id)}
-          defaults={couponFormValues(coupon)}
-          version={coupon.updatedAt}
-          idPrefix={`coupon-${coupon.id}`}
-          usageCount={coupon.usageCount}
-          availabilityNote={availabilityNote(coupon)}
-          saveLabel="Save coupon"
-        />
+        {canManage ? (
+          <CouponForm
+            action={updateCouponAction.bind(null, coupon.id)}
+            defaults={couponFormValues(coupon)}
+            version={coupon.updatedAt}
+            idPrefix={idPrefix}
+            usageCount={coupon.usageCount}
+            availabilityNote={availabilityNote(coupon)}
+            saveLabel="Save coupon"
+          />
+        ) : (
+          <CouponFormView
+            defaults={couponFormValues(coupon)}
+            idPrefix={idPrefix}
+            usageCount={coupon.usageCount}
+            availabilityNote={availabilityNote(coupon)}
+          />
+        )}
       </div>
     </>
   );
 }
 
-/** The form for a new code. Reads the session only; the page's header is static. */
+/** The form for a new code (`coupons.manage`). Reads the session only; the page's header is static. */
 export async function NewCouponForm() {
-  await requireAdmin();
+  await requirePermission("coupons.manage");
   return (
     <CouponForm
       action={createCouponAction}

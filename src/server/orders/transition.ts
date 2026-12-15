@@ -296,7 +296,7 @@ async function attemptTransition(run: TransitionRun): Promise<Attempt> {
  * - A request that changes nothing succeeds with `changed: false`, so repeated webhooks are harmless.
  * - It does not expire caches: the caller does (`CacheTags.orders`, and `productTags(slug)` for every
  *   slug in `restockedProductSlugs`), with `updateTag` in an action or `revalidateTag(tag, "max")` in a
- *   Route Handler. It does not check who is asking: the caller must (requireAdmin, order ownership).
+ *   Route Handler. It does not check who is asking: the caller must (the step's permission, order ownership).
  */
 export async function applyOrderTransition(
   request: OrderTransitionRequest,

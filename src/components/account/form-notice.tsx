@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle, Check } from "lucide-react";
+import { AlertCircle, Check, TriangleAlert } from "lucide-react";
 import {
   startTransition,
   useActionState,
@@ -21,31 +21,44 @@ import { cn } from "@/lib/utils";
 import { CHECK_FIELDS_MESSAGE } from "@/lib/validation/messages";
 import { IDLE_FORM_STATE, type FormState } from "@/types/action";
 
+export type FormNoticeTone = "error" | "success" | "warning";
+
 export interface FormNoticeProps {
-  /** error: what stopped the form (read out at once); success: what the form did (read out politely). */
-  tone: "error" | "success";
+  /**
+   * error: what stopped the form (read out at once); success: what the form did (read out politely);
+   * warning: what the form is there for right now, shown before any attempt ("Choose a new password").
+   */
+  tone: FormNoticeTone;
   children: ReactNode;
   /** Lets the form move focus here after an attempt, so the message is the next thing read. */
   ref?: Ref<HTMLDivElement>;
   className?: string;
 }
 
-/** The one message a form has about itself, above its submit button: a rule on the left, an icon, the text. */
+const TONES = {
+  error: { Icon: AlertCircle, rule: "border-error", icon: "text-error" },
+  success: { Icon: Check, rule: "border-accent-line", icon: "text-accent" },
+  warning: { Icon: TriangleAlert, rule: "border-warning", icon: "text-warning" },
+} as const satisfies Record<FormNoticeTone, { Icon: typeof Check; rule: string; icon: string }>;
+
+/**
+ * The one message a form has about itself: a rule on the left, an icon, the text. Answers sit above
+ * the submit button; a warning sits above the form it explains.
+ */
 export function FormNotice({ tone, children, ref, className }: FormNoticeProps) {
-  const isError = tone === "error";
-  const Icon = isError ? AlertCircle : Check;
+  const { Icon, rule, icon } = TONES[tone];
   return (
     <div
       ref={ref}
       tabIndex={-1}
-      role={isError ? "alert" : "status"}
+      role={tone === "error" ? "alert" : "status"}
       className={cn(
         "flex items-start gap-3 border-l-2 py-1 pl-4 text-small text-fg focus-visible:outline-offset-4",
-        isError ? "border-error" : "border-accent-line",
+        rule,
         className,
       )}
     >
-      <Icon {...ICON_PROPS} className={cn("mt-0.5 size-4 shrink-0", isError ? "text-error" : "text-accent")} />
+      <Icon {...ICON_PROPS} className={cn("mt-0.5 size-4 shrink-0", icon)} />
       <div className="min-w-0 wrap-anywhere">{children}</div>
     </div>
   );
