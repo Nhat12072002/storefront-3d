@@ -3,7 +3,7 @@ import { Suspense } from "react";
 
 import { AdminPageHeader } from "@/components/admin/kit";
 import { OrderListSkeleton, OrderListView } from "@/components/admin/orders/order-list";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { ORDER_LIST } from "@/lib/validation/admin/orders";
 import { listAdminOrders } from "@/server/admin";
 
@@ -15,7 +15,7 @@ type AdminOrdersPageProps = PageProps<"/admin/orders">;
 
 /** Reads the session, the list's URL state and one page of orders: request data, under Suspense. */
 async function OrderList({ searchParams }: Pick<AdminOrdersPageProps, "searchParams">) {
-  await requireAdmin();
+  await requirePermission("orders.view");
   const query = ORDER_LIST.parse(await searchParams);
   const result = await listAdminOrders(query);
   return <OrderListView query={query} result={result} />;
@@ -28,7 +28,7 @@ export default function AdminOrdersPage({ searchParams }: AdminOrdersPageProps) 
       <AdminPageHeader
         section="orders"
         title="Orders"
-        lead="Every order placed in the store, newest first. Open one to pack it, ship it, or settle a return."
+        lead="Every order placed in the store, newest first. Open one to see where it stands and what happened to it."
       />
       <Suspense fallback={<OrderListSkeleton />}>
         <OrderList searchParams={searchParams} />

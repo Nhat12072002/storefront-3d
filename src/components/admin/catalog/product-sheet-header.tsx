@@ -35,6 +35,7 @@ function visibilityLine(sheet: AdminProductSheet): string {
   return "Active, but out of the store until it has a variant.";
 }
 
+/** The product's name, status and place in the store, with View in store and, for a role that may archive, Archive. */
 export function ProductSheetHeader({ sheet }: { sheet: AdminProductSheet }) {
   const actions = (
     <>
@@ -52,7 +53,7 @@ export function ProductSheetHeader({ sheet }: { sheet: AdminProductSheet }) {
           <VisuallyHidden> (opens in a new tab)</VisuallyHidden>
         </ButtonLink>
       ) : null}
-      {sheet.status === "ARCHIVED" ? null : (
+      {sheet.status === "ARCHIVED" || !sheet.access.canArchive ? null : (
         <ConfirmDialog
           triggerLabel="Archive"
           triggerIcon={<Archive {...ICON_PROPS} className="size-4" />}

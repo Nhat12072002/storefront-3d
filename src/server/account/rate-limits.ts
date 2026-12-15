@@ -11,6 +11,10 @@ const MINUTE_MS = 60_000;
  * src/lib/rate-limit/client-ip.ts). The per-email budgets apply to every address alike, registered or not, so
  * hitting one reveals nothing about an account. They fail closed: when the limiter's database fails, the
  * attempt fails too.
+ *
+ * The staff budgets count per acting account: every access write (before its password check), the
+ * password checks that confirm the risky ones, and bulk exports of personal data. They also bound the
+ * refusals the audit trail records, so that trail needs no limit of its own.
  */
 export const ACCOUNT_RATE_LIMITS = {
   signInPerIp: { limit: 20, windowMs: 15 * MINUTE_MS },
@@ -20,9 +24,18 @@ export const ACCOUNT_RATE_LIMITS = {
   resetRequestPerEmail: { limit: 3, windowMs: 60 * MINUTE_MS },
   resetPerIp: { limit: 10, windowMs: 15 * MINUTE_MS },
   passwordChangePerUser: { limit: 5, windowMs: 15 * MINUTE_MS },
+  accessWritesPerActor: { limit: 30, windowMs: 15 * MINUTE_MS },
+  accessReauthPerUser: { limit: 10, windowMs: 15 * MINUTE_MS },
+  newsletterExportPerActor: { limit: 10, windowMs: 60 * MINUTE_MS },
 } as const;
 
 export type AccountRateLimit = keyof typeof ACCOUNT_RATE_LIMITS;
+
+/** Budgets whose refusal says what was limited; the rest say when to try again. */
+const LIMIT_MESSAGES: Readonly<Partial<Record<AccountRateLimit, string>>> = {
+  accessWritesPerActor: "Too many access changes. Wait a few minutes.",
+  newsletterExportPerActor: "Too many exports. Try again later.",
+};
 
 export interface RateLimitCheck {
   limit: AccountRateLimit;
@@ -44,7 +57,7 @@ export async function checkRateLimits(checks: readonly RateLimitCheck[]): Promis
   for (const check of checks) {
     const subject = check.subject === "ip" ? clientIp : check.subject;
     const result = await rateLimit(`account:${check.limit}:${subject}`, ACCOUNT_RATE_LIMITS[check.limit]);
-    if (!result.ok) return fail("RATE_LIMITED", retryMessage(result.retryAfterMs));
+    if (!result.ok) return fail("RATE_LIMITED", LIMIT_MESSAGES[check.limit] ?? retryMessage(result.retryAfterMs));
   }
   return null;
 }

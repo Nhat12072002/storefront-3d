@@ -38,17 +38,24 @@ function badgeLabel(value: number): string {
 export interface AdminNavListProps {
   /** The current path, or null while it is not known (nothing is marked). */
   pathname: string | null;
+  /** The sections the signed-in role may open (visibleAdminSections): only these are listed. */
+  sections: readonly AdminSectionKey[];
   badges?: AdminNavBadges;
   /** Called when a link is followed: the drawer closes. */
   onNavigate?: () => void;
   className?: string;
 }
 
-/** The numbered sections of the admin, marked from the path, with their waiting-work counts. */
-export function AdminNavList({ pathname, badges, onNavigate, className }: AdminNavListProps) {
+/**
+ * The numbered sections of the admin the role may open, marked from the path, with their
+ * waiting-work counts. A section keeps its own number wherever it is listed ("06 Customers" after
+ * "02 Orders"), so a number means one sheet for everyone and the page headers agree with the index.
+ */
+export function AdminNavList({ pathname, sections, badges, onNavigate, className }: AdminNavListProps) {
+  const listed = ADMIN_SECTIONS.filter((section) => sections.includes(section.key));
   return (
     <ul className={cn("flex flex-col", className)}>
-      {ADMIN_SECTIONS.map((section) => {
+      {listed.map((section) => {
         const match = pathname ? matchAdminSection(section, pathname) : null;
         const badge = badges?.[section.key];
         const hasBadge = badge !== undefined && badge.value > 0;

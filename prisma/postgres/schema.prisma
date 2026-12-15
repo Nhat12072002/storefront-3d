@@ -96,11 +96,18 @@ model User {
   firstName      String
   lastName       String
   phone          String?
+  /// The 0.3 admin flag, kept as a mirror so a rollback to 0.3.2 fails closed: ADMIN only for active
+  /// Owners (src/domain/access/legacy-role.ts). Never authorize on it; it is dropped in 0.5.0.
   role           Role      @default(CUSTOMER)
   marketingOptIn Boolean   @default(false)
   lastLoginAt    DateTime?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
+
+  /// Set while the account may not sign in. Null: active.
+  disabledAt             DateTime?
+  /// True while the current password was chosen by staff, not by the holder.
+  passwordChangeRequired Boolean   @default(false)
 
   sessions            Session[]
   passwordResetTokens PasswordResetToken[]
@@ -109,6 +116,7 @@ model User {
   reviews             Review[]
   cart                Cart?
   wishlist            Wishlist?
+  staffMembership     StaffMember?
 
   @@index([role])
   @@index([createdAt])
@@ -163,6 +171,70 @@ model Address {
   updatedAt         DateTime @updatedAt
 
   @@index([userId])
+}
+
+// ───────────────────────────── Staff access ─────────────────────────────
+// Permission keys are code (src/domain/access/permissions.ts); roles are data. The staff_access
+// migration inserts the preset roles and makes every 0.3 admin an Owner, with the SQL that
+// scripts/db/access-migration-sql.ts prints.
+
+/// A staff role: a named set of permission keys, edited in the admin. Customers hold none.
+model StaffRole {
+  id          String        @id @default(cuid())
+  name        String
+  /// `name` trimmed, inner whitespace collapsed, lower-cased: the uniqueness key.
+  nameKey     String        @unique
+  description String        @default("")
+  /// Sorted JSON array of keys from src/domain/access/permissions.ts, implied keys included.
+  /// The Owner role stores [] and is every key in code.
+  permissions Json
+  /// Bumped on every save; edits compare-and-set against the version the form opened with.
+  version     Int           @default(1)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  members     StaffMember[]
+}
+
+/// The staff role an account holds. No row: a customer. One role per account.
+model StaffMember {
+  userId       String    @id
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roleId       String
+  staffRole    StaffRole @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  assignedAt   DateTime  @default(now())
+  /// No foreign key, like OrderEvent.actorId: the record outlives the account.
+  assignedById String?
+
+  @@index([roleId])
+}
+
+/// The access audit trail. Append-only: triggers refuse UPDATE, DELETE and TRUNCATE.
+/// Written in the same transaction as the change it records. No foreign keys: snapshots.
+model AccessEvent {
+  id          String   @id @default(cuid())
+  createdAt   DateTime @default(now())
+  /// "user.role_changed", "role.updated", ... (src/domain/access/events.ts)
+  action      String
+  /// "done" | "refused"
+  outcome     String
+  actorId     String?
+  /// Snapshot: "Freja Holm", or "Migration staff_access", "Seed script", "Command line".
+  actorName   String
+  actorEmail  String?
+  /// The actor's role name at the time.
+  actorRole   String?
+  /// "user" | "role" | "export"
+  targetType  String
+  targetId    String?
+  targetName  String
+  targetEmail String?
+  /// Typed per action (AccessEventDetails). Never a password, hash, token or session id.
+  details     Json
+  ipAddress   String?
+
+  @@index([createdAt])
+  @@index([targetType, targetId, createdAt])
+  @@index([actorId, createdAt])
 }
 
 // ───────────────────────────── Catalog ─────────────────────────────

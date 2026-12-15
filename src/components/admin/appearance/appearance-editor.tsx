@@ -2,7 +2,7 @@
 
 import { Eye, FileDown, FileUp, Redo2, RotateCcw, Undo2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState, useTransition, type ChangeEvent, type KeyboardEvent } from "react";
+import { useId, useMemo, useRef, useState, useTransition, type ChangeEvent, type KeyboardEvent, type ReactNode } from "react";
 
 import { FormNotice } from "@/components/account/form-notice";
 import {
@@ -10,7 +10,7 @@ import {
   saveAppearanceAction,
   startAppearancePreviewAction,
 } from "@/actions/admin/appearance";
-import { AdminSaveBar } from "@/components/admin/kit";
+import { AdminSaveBar, ViewOnlyNote } from "@/components/admin/kit";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { ICON_PROPS } from "@/components/ui/icon";
@@ -78,15 +78,26 @@ export interface AppearanceEditorProps {
   revisions: readonly AppearanceRevisionRow[];
   revisionLimit: number;
   products: readonly ProductCardDTO[];
+  /**
+   * Why this staff member may look but not change ("View only. Your role, Viewer, can't change the
+   * appearance."), or null when they can save, restore and preview.
+   */
+  readOnlyReason: string | null;
 }
 
 /**
  * The appearance editor: templates, the six basics and every token, with the live preview and the
  * contrast report beside them. Edits stay in the browser (with undo and redo) until Save; Preview
- * on store opens the real pages with the edits, for this administrator only. Save is refused while
+ * on store opens the real pages with the edits, for this staff member only. Save is refused while
  * a pair is below AA, here and again on the server.
+ *
+ * View only (no `appearance.edit`), every token can still be read and the saved look exported, but
+ * the controls are disabled and saving, restoring, importing and previewing are not offered: the
+ * server would refuse each of them anyway.
  */
-export function AppearanceEditor({ saved, draft, updatedAt, updatedBy, revisions, revisionLimit, products }: AppearanceEditorProps) {
+export function AppearanceEditor({ saved, draft, updatedAt, updatedBy, revisions, revisionLimit, products, readOnlyReason }: AppearanceEditorProps) {
+  const isReadOnly = readOnlyReason !== null;
+  const noteId = useId();
   const router = useRouter();
   const working = useAppearanceDraft(draft ?? saved);
   const { appearance, update, replace } = working;
@@ -206,7 +217,8 @@ export function AppearanceEditor({ saved, draft, updatedAt, updatedBy, revisions
     <div onKeyDown={handleKeyDown} className="flex flex-col gap-12">
       <div className="grid gap-x-12 gap-y-10 xl:grid-cols-[minmax(0,1fr)_minmax(23rem,29rem)]">
         <div className="flex min-w-0 flex-col gap-8">
-          {draft ? (
+          {readOnlyReason !== null ? <ViewOnlyNote id={noteId}>{readOnlyReason}</ViewOnlyNote> : null}
+          {draft && !isReadOnly ? (
             <FormNotice tone="success">
               <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 <span>You are editing the draft you previewed on the store. Save it, or let it go.</span>
@@ -218,47 +230,55 @@ export function AppearanceEditor({ saved, draft, updatedAt, updatedBy, revisions
           ) : null}
 
           <div role="group" aria-label="Appearance tools" className="flex flex-wrap items-center gap-1 border-y border-line py-1.5">
-            <IconButton
-              label="Undo"
-              title="Undo (Ctrl+Z)"
-              icon={<Undo2 {...ICON_PROPS} className="size-4" />}
-              disabled={!working.canUndo}
-              onClick={working.undo}
-            />
-            <IconButton
-              label="Redo"
-              title="Redo (Ctrl+Shift+Z)"
-              icon={<Redo2 {...ICON_PROPS} className="size-4" />}
-              disabled={!working.canRedo}
-              onClick={working.redo}
-            />
-            <span aria-hidden="true" className="mx-1.5 h-6 w-px bg-line" />
-            <Button
-              variant="ghost"
-              size="sm"
-              isMagnetic={false}
-              iconStart={<RotateCcw {...ICON_PROPS} className="size-4" />}
-              disabled={isAtBase}
-              title={`Every token back to ${templateLabel(appearance)} as it ships`}
-              onClick={() => replace(base)}
-              className="px-3"
-            >
-              Reset<span className="sr-only"> to {templateLabel(appearance)}</span>
-            </Button>
-            <Button variant="ghost" size="sm" isMagnetic={false} disabled={!isDirty} onClick={() => replace(saved)} className="px-3">
-              Discard<span className="sr-only"> changes</span>
-            </Button>
+            {isReadOnly ? (
+              <span className="px-1 text-small text-fg-muted">{savedStatus}</span>
+            ) : (
+              <>
+                <IconButton
+                  label="Undo"
+                  title="Undo (Ctrl+Z)"
+                  icon={<Undo2 {...ICON_PROPS} className="size-4" />}
+                  disabled={!working.canUndo}
+                  onClick={working.undo}
+                />
+                <IconButton
+                  label="Redo"
+                  title="Redo (Ctrl+Shift+Z)"
+                  icon={<Redo2 {...ICON_PROPS} className="size-4" />}
+                  disabled={!working.canRedo}
+                  onClick={working.redo}
+                />
+                <span aria-hidden="true" className="mx-1.5 h-6 w-px bg-line" />
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  isMagnetic={false}
+                  iconStart={<RotateCcw {...ICON_PROPS} className="size-4" />}
+                  disabled={isAtBase}
+                  title={`Every token back to ${templateLabel(appearance)} as it ships`}
+                  onClick={() => replace(base)}
+                  className="px-3"
+                >
+                  Reset<span className="sr-only"> to {templateLabel(appearance)}</span>
+                </Button>
+                <Button variant="ghost" size="sm" isMagnetic={false} disabled={!isDirty} onClick={() => replace(saved)} className="px-3">
+                  Discard<span className="sr-only"> changes</span>
+                </Button>
+              </>
+            )}
             <span className="flex gap-1 sm:ml-auto">
-              <Button
-                variant="ghost"
-                size="sm"
-                isMagnetic={false}
-                iconStart={<FileUp {...ICON_PROPS} className="size-4" />}
-                onClick={() => fileRef.current?.click()}
-                className="px-3"
-              >
-                Import
-              </Button>
+              {isReadOnly ? null : (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  isMagnetic={false}
+                  iconStart={<FileUp {...ICON_PROPS} className="size-4" />}
+                  onClick={() => fileRef.current?.click()}
+                  className="px-3"
+                >
+                  Import
+                </Button>
+              )}
               <Button
                 variant="ghost"
                 size="sm"
@@ -270,15 +290,17 @@ export function AppearanceEditor({ saved, draft, updatedAt, updatedBy, revisions
                 Export
               </Button>
             </span>
-            <input
-              ref={fileRef}
-              type="file"
-              accept="application/json,.json"
-              aria-label="Theme file to import"
-              tabIndex={-1}
-              className="sr-only"
-              onChange={(event) => void importFile(event)}
-            />
+            {isReadOnly ? null : (
+              <input
+                ref={fileRef}
+                type="file"
+                accept="application/json,.json"
+                aria-label="Theme file to import"
+                tabIndex={-1}
+                className="sr-only"
+                onChange={(event) => void importFile(event)}
+              />
+            )}
           </div>
 
           {notice ? (
@@ -307,21 +329,41 @@ export function AppearanceEditor({ saved, draft, updatedAt, updatedBy, revisions
                 value: "templates",
                 label: "Templates",
                 content: (
-                  <TemplateGallery
-                    selected={appearance.template}
-                    liveTemplate={liveTemplate}
-                    onSelect={(template) => replace(template.appearance)}
-                  />
+                  <Locked isLocked={isReadOnly} noteId={noteId}>
+                    <TemplateGallery
+                      selected={appearance.template}
+                      liveTemplate={liveTemplate}
+                      onSelect={(template) => replace(template.appearance)}
+                    />
+                  </Locked>
                 ),
               },
-              { value: "basics", label: "Basics", content: <BasicsPanel appearance={appearance} update={update} /> },
-              { value: "advanced", label: "Advanced", content: <AdvancedPanel appearance={appearance} update={update} /> },
+              {
+                value: "basics",
+                label: "Basics",
+                content: (
+                  <Locked isLocked={isReadOnly} noteId={noteId}>
+                    <BasicsPanel appearance={appearance} update={update} />
+                  </Locked>
+                ),
+              },
+              {
+                value: "advanced",
+                label: "Advanced",
+                content: (
+                  <Locked isLocked={isReadOnly} noteId={noteId}>
+                    <AdvancedPanel appearance={appearance} update={update} />
+                  </Locked>
+                ),
+              },
             ]}
           />
 
-          <Field label="Note for the history" isOptional hint="What changed and why, for whoever looks at the history next.">
-            <Input value={note} maxLength={APPEARANCE_NOTE_MAX_LENGTH} onChange={(event) => setNote(event.target.value)} />
-          </Field>
+          {isReadOnly ? null : (
+            <Field label="Note for the history" isOptional hint="What changed and why, for whoever looks at the history next.">
+              <Input value={note} maxLength={APPEARANCE_NOTE_MAX_LENGTH} onChange={(event) => setNote(event.target.value)} />
+            </Field>
+          )}
         </div>
 
         <aside
@@ -340,40 +382,54 @@ export function AppearanceEditor({ saved, draft, updatedAt, updatedBy, revisions
         </aside>
       </div>
 
-      <RevisionHistory revisions={revisions} limit={revisionLimit} />
+      <RevisionHistory revisions={revisions} limit={revisionLimit} canRestore={!isReadOnly} />
 
-      <AdminSaveBar
-        saveLabel="Save appearance"
-        isPending={isSaving}
-        onSave={save}
-        status={
-          isSaving ? (
-            "Saving"
-          ) : failing > 0 ? (
-            <span className="text-error">{failing === 1 ? "1 pair below AA" : `${failing} pairs below AA`}</span>
-          ) : isDirty ? (
-            <span className="inline-flex items-center gap-2">
-              <span aria-hidden="true" className="size-1.5 rounded-full bg-accent-line" />
-              Unsaved changes
-            </span>
-          ) : (
-            savedStatus
-          )
-        }
-        extraActions={
-          <Button
-            variant="secondary"
-            size="sm"
-            isMagnetic={false}
-            isLoading={isPreviewing}
-            iconStart={<Eye {...ICON_PROPS} className="size-4" />}
-            onClick={preview}
-          >
-            Preview on store
-          </Button>
-        }
-      />
+      {isReadOnly ? null : (
+        <AdminSaveBar
+          saveLabel="Save appearance"
+          isPending={isSaving}
+          onSave={save}
+          status={
+            isSaving ? (
+              "Saving"
+            ) : failing > 0 ? (
+              <span className="text-error">{failing === 1 ? "1 pair below AA" : `${failing} pairs below AA`}</span>
+            ) : isDirty ? (
+              <span className="inline-flex items-center gap-2">
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-accent-line" />
+                Unsaved changes
+              </span>
+            ) : (
+              savedStatus
+            )
+          }
+          extraActions={
+            <Button
+              variant="secondary"
+              size="sm"
+              isMagnetic={false}
+              isLoading={isPreviewing}
+              iconStart={<Eye {...ICON_PROPS} className="size-4" />}
+              onClick={preview}
+            >
+              Preview on store
+            </Button>
+          }
+        />
+      )}
     </div>
+  );
+}
+
+/**
+ * A tab's controls, disabled as one while the editor is view only: they still show every value, and
+ * point to the note that says why they do not move.
+ */
+function Locked({ isLocked, noteId, children }: { isLocked: boolean; noteId: string; children: ReactNode }) {
+  return (
+    <fieldset disabled={isLocked} aria-describedby={isLocked ? noteId : undefined} className="min-w-0">
+      {children}
+    </fieldset>
   );
 }
 

@@ -25,6 +25,13 @@ export {
   resetPassword,
   resetRequestedMessage,
 } from "./password-reset";
-export { changePassword, getAccountProfile, getAccountSecurity, signOutOtherDevices, updateProfile } from "./profile";
+export {
+  PASSWORD_CHANGED_ELSEWHERE_MESSAGE,
+  changePassword,
+  getAccountProfile,
+  getAccountSecurity,
+  signOutOtherDevices,
+  updateProfile,
+} from "./profile";
 export { MAX_SAVED_ADDRESSES, deleteAddress, getAddressBook, saveAddress, setDefaultAddress } from "./addresses";
 export { ACCOUNT_RATE_LIMITS } from "./rate-limits";

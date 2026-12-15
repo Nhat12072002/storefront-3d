@@ -8,9 +8,10 @@ import { AppearanceEditor } from "./appearance-editor";
 const PREVIEW_PRODUCT_COUNT = 2;
 
 /**
- * The editor with what it starts from: the saved appearance, this administrator's preview draft,
- * the history, and two real product cards for the preview. Checks the admin (getAdminAppearance)
- * and reads the session and the database, so it renders under the page's <Suspense>.
+ * The editor with what it starts from: the saved appearance, this staff member's preview draft,
+ * the history, and two real product cards for the preview. Checks `appearance.view`
+ * (getAdminAppearance), which also says whether the editor is view only, and reads the session and
+ * the database, so it renders under the page's <Suspense>.
  */
 export async function AppearanceSheet() {
   const [data, products] = await Promise.all([getAdminAppearance(), getFeaturedProducts(PREVIEW_PRODUCT_COUNT)]);
@@ -23,6 +24,7 @@ export async function AppearanceSheet() {
       revisions={data.revisions}
       revisionLimit={APPEARANCE_REVISION_LIMIT}
       products={products}
+      readOnlyReason={data.readOnlyReason}
     />
   );
 }

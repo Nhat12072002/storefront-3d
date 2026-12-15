@@ -10,8 +10,9 @@ export const metadata: Metadata = {
 
 /**
  * The store's seasons: what shows today, the year ahead, a date to check, and each holiday's
- * schedule, pages, effect, ribbon and accent, with a preview on the store. The header is static;
- * the editor reads the session and the database under <Suspense>.
+ * schedule, pages, effect, ribbon and accent, with a preview on the store. The header is static
+ * and worded for anyone who may open the page; the editor reads the session and the database under
+ * <Suspense> (`seasons.view`), and is view only without `seasons.edit`.
  */
 export default function AdminSeasonsPage() {
   return (

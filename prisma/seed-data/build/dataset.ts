@@ -5,9 +5,10 @@
  * Every random choice comes from one stream named SEED_STREAM, forked per concern, and every date is an
  * offset from `now`, so the same day always gives the same rows.
  */
+import { OWNER_ROLE_ID } from "@/domain/access/presets";
 import type { Prisma } from "@/generated/prisma/client";
-import { Role } from "@/generated/prisma/enums";
 
+import { staffTestProfile } from "../people/accounts";
 import { SEED_PRODUCTS } from "../products";
 import { createRng } from "../support/random";
 
@@ -22,12 +23,14 @@ import { ACCOUNT_PROFILES, PersonFactory, createAccountPerson, createGeneratedCu
 import { buildProductRows, type ProductStats } from "./product-rows";
 import { buildReviewRows, planReviews, ratingsByProduct } from "./reviews";
 import { buildBrandRows, buildCategoryRows, buildCollectionProductRows, buildCollectionRows } from "./taxonomy";
-import { buildAddressRows, buildUserRows, type SeedAccount } from "./user-rows";
+import { buildAddressRows, buildStaffMemberRows, buildUserRows, type SeedAccount } from "./user-rows";
 
 const SEED_STREAM = "sotto-seed";
 
 export interface SeedDataset {
   users: Prisma.UserCreateManyInput[];
+  /** Staff accounts and their roles. The roles themselves are the presets, written from code. */
+  staffMembers: Prisma.StaffMemberCreateManyInput[];
   addresses: Prisma.AddressCreateManyInput[];
   brands: Prisma.BrandCreateManyInput[];
   categories: Prisma.ProductCategoryCreateManyInput[];
@@ -51,7 +54,7 @@ export interface SeedDataset {
 export interface SeedDatasetInput {
   /** Midnight UTC of the day of seeding (startOfUtcDay). */
   now: Date;
-  /** Emails (lowercase) and bcrypt hashes of the two accounts people sign in with. */
+  /** Emails (lowercase) and bcrypt hashes of the accounts people sign in with, staff included. */
   accounts: SeedAccounts;
 }
 
@@ -74,16 +77,26 @@ function simulateShop({ now, accounts }: SeedDatasetInput) {
   const catalog = buildCatalog(SEED_PRODUCTS, now);
   const methods = buildShippingMethodRecords();
   const coupons = buildCouponRecords(now);
-  const factory = new PersonFactory([accounts.admin.email, accounts.customer.email]);
+  // Every address an account is seeded with is reserved, so no generated customer, guest or subscriber
+  // is given one of them.
+  const factory = new PersonFactory([accounts.admin.email, accounts.customer.email, ...accounts.staff.map((staff) => staff.email)]);
   const admin = createAccountPerson(ACCOUNT_PROFILES.admin, accounts.admin.email, now);
   const demoCustomer = createAccountPerson(ACCOUNT_PROFILES.customer, accounts.customer.email, now);
   const customers = createGeneratedCustomers(factory, rng.fork("customers"), now);
   const orders = generateOrderHistory({ now, catalog, methods, coupons, customers, demoCustomer, factory }, rng.fork("orders"));
   const reviews = planReviews({ orders, catalog, demoCustomer, now }, rng.fork("reviews"));
+  // Staff come last and draw nothing from the random streams (they place no orders and are not on the
+  // mailing list), so adding them changes no other row, unless a generated customer would have had a
+  // staff address: that customer gets the next free one instead.
+  const staff = accounts.staff.map((account): SeedAccount => {
+    const profile = staffTestProfile(account.roleId);
+    return { person: createAccountPerson(profile, account.email, now), roleId: account.roleId, passwordHash: account.passwordHash, profile };
+  });
   const seedAccounts: SeedAccount[] = [
-    { person: admin, role: Role.ADMIN, passwordHash: accounts.admin.passwordHash, profile: ACCOUNT_PROFILES.admin },
-    { person: demoCustomer, role: Role.CUSTOMER, passwordHash: accounts.customer.passwordHash, profile: ACCOUNT_PROFILES.customer },
-    ...customers.map((person) => ({ person, role: Role.CUSTOMER })),
+    { person: admin, roleId: OWNER_ROLE_ID, passwordHash: accounts.admin.passwordHash, profile: ACCOUNT_PROFILES.admin },
+    { person: demoCustomer, roleId: null, passwordHash: accounts.customer.passwordHash, profile: ACCOUNT_PROFILES.customer },
+    ...customers.map((person) => ({ person, roleId: null })),
+    ...staff,
   ];
   return { rng, catalog, methods, coupons, factory, admin, demoCustomer, orders, reviews, seedAccounts };
 }
@@ -102,6 +115,7 @@ export function buildSeedDataset(input: SeedDatasetInput): SeedDataset {
   const engagement = { accounts: seedAccounts.map((account) => account.person), orders, factory: shop.factory, demoCustomer: shop.demoCustomer, now };
   return {
     users: buildUserRows(seedAccounts, orders, now),
+    staffMembers: buildStaffMemberRows(seedAccounts),
     addresses: buildAddressRows(seedAccounts),
     brands: buildBrandRows(now),
     categories: buildCategoryRows(now),

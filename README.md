@@ -45,7 +45,7 @@ SOTTO sells headphones, earbuds, speakers, hi-fi and accessories from five ficti
 
 - **Storefront**: a home page with a live 3D hero, shop and category listings with filters, collections, search, product pages with a live 3D viewer, cart, checkout, order confirmation and tracking, a wishlist, a customer account, and help and content pages.
 - **Commerce**: carts and wishlists for guests and signed-in customers (merged at sign-in), coupons, shipping methods, tax, checkout through Stripe (test mode) or a demo payment flow, order tracking and cancellation, and transactional email.
-- **Admin**: a dashboard with sales figures and a daily revenue chart, and the work of running the store: orders from payment to delivery (cancellations and refunds included), products and stock with pictures rendered on the product's own sheet, categories, coupons, customers, review moderation, the contact inbox and the newsletter list. In Settings, the store's whole appearance can change, from six ready templates down to a single colour or type size, and the store can dress up for seven holidays.
+- **Admin**: a dashboard with sales figures and a daily revenue chart, and the work of running the store: orders from payment to delivery (cancellations and refunds included), products and stock with pictures rendered on the product's own sheet, categories, coupons, customers, review moderation, the contact inbox and the newsletter list. In Settings, the store's whole appearance can change, from six ready templates down to a single colour or type size, and the store can dress up for seven holidays. Each staff account holds a role, one of seven presets or one built from 42 permissions, and sees only the areas and controls that role allows; every change to accounts and roles is kept in an audit log.
 - **Seasons**: Tết, Mid-Autumn, Christmas, New Year, Valentine's Day, Halloween and Black Friday, each with an effect drawn over the page, a line in the announcement bar and an optional accent colour. The lunar holidays follow the Vietnamese calendar.
 - **3D**: a studio stage with physically based materials and procedural models for nine product families, driven by a typed descriptor. A headless render route produces every catalogue image from the same models, and the admin renders a new product's pictures in the browser.
 - **Data**: SQLite for local development or PostgreSQL for hosting, chosen by `DATABASE_URL`, with rate limits shared by every server instance.
@@ -91,7 +91,8 @@ SOTTO sells headphones, earbuds, speakers, hi-fi and accessories from five ficti
 | Account | Sign in, sign up, password reset; overview, order history and order detail with cancellation, address book, profile, password and signed-in devices |
 | Help and content | Order tracking, contact form, questions and answers, store policies, the studio (about) page, sitemap and robots rules |
 | Admin | Dashboard (sales against the previous period, daily revenue, best sellers, work waiting, recent orders); orders with search, filters and every step from packing to delivery, plus cancellations, refunds, returns and internal notes; products with variants, prices, stock and publishing, a 3D family and shape that can change after creation, and pictures rendered and saved from the product's sheet; categories; coupons; customers with sign-out from every device; review moderation with undo; the contact inbox; the newsletter list with CSV export |
-| Admin settings | The store's appearance: six templates (Measured sound, Dark studio, Bright gallery, Warm analog, Signal, Cyanotype); quick choices for light or dark, page tone, accent, type, corners and spacing; and every token under Advanced (colours, rules, type scale and sizes, weights, shape, spacing, motion, and the light and shadow of the live 3D stage). An unsaved look can be previewed on the store, seen only by the administrator. A save is refused while a colour pair is below WCAG AA. The last 20 saves can be restored, and an appearance can be exported and imported as a JSON file. The admin itself keeps the shipped design, so a bad theme can never make the page that fixes it hard to read |
+| Staff and access | Users: every account, customers and staff, with search and filters by role, status and last sign-in; new accounts with a role and a password, generated and shown once or typed, which a staff member replaces at the first sign-in; role changes, disable and enable, password resets, sign-out from every device, and deletion. Roles: 42 permissions in 14 areas and seven presets (Owner, Admin, Manager, Catalog editor, Warehouse, Support, Viewer); new, duplicated and edited roles, set per area (None, View, Edit, Full) or permission by permission; a comparison of roles; and each role's members, who can be added and removed there. Audit log: every change to accounts, roles and passwords, refused attempts and exports, with filters. Each role sees only its sections and controls, and an admin page it may not open answers 404. Nobody can grant more than they hold, act on their own account from the admin or remove the last Owner, and changes that raise access ask for the actor's own password |
+| Admin settings | The store's appearance: six templates (Measured sound, Dark studio, Bright gallery, Warm analog, Signal, Cyanotype); quick choices for light or dark, page tone, accent, type, corners and spacing; and every token under Advanced (colours, rules, type scale and sizes, weights, shape, spacing, motion, and the light and shadow of the live 3D stage). An unsaved look can be previewed on the store, seen only by the staff member who made it. A save is refused while a colour pair is below WCAG AA. The last 20 saves can be restored, and an appearance can be exported and imported as a JSON file. The admin itself keeps the shipped design, so a bad theme can never make the page that fixes it hard to read |
 | Seasonal effects | Seven seasons: Tết Nguyên Đán and Tết Trung Thu on the lunar calendar (Vietnam, UTC+7), Christmas, New Year, Valentine's Day, Halloween and Black Friday. Each season runs every year from a set number of days before its holiday to a set number after, or is switched on or off by hand. It has an effect (blossom petals, paper lanterns, snow, confetti, hearts, bats or price tags) at three strengths, a ribbon with a link in the announcement bar, and an accent colour rebuilt to keep AA contrast. It also chooses its pages; checkout and the admin show it only when chosen. In Settings, Seasonal effects, the admin plans the year on a timeline, checks what shows on any date and previews a season on the store in that tab. Visitors can switch effects off |
 | Design system | Tokens, typography, UI kit, motion primitives and drawing pieces, shown at `/dev/design` |
 
@@ -137,16 +138,19 @@ The store runs on a local SQLite file by default. To run it on PostgreSQL (Neon,
 | `/account/sign-in`, `/account` | Sign in, then the account overview, orders, addresses and settings |
 | `/track-order` | Order tracking by order number and email |
 | `/about`, `/faq`, `/contact`, `/policies/shipping` | Studio, help and policy pages |
-| `/admin` | The admin; sign in with the seeded admin account first |
+| `/admin` | The admin; sign in first with the seeded Owner, or with a preset's test account to see what that role sees |
 | `/admin/settings/appearance` | The store's appearance: templates, tokens, preview on the store and history |
 | `/admin/settings/seasons` | Seasonal effects: the year's timeline, each season's effect, ribbon, accent and pages, and a preview on the store |
+| `/admin/users` | Every account, customers and staff: create, change a role, disable, reset a password, sign out, delete |
+| `/admin/roles` | Roles and their permissions, Basic (a level per area) or Detailed (each permission), and each role's members |
+| `/admin/audit` | The audit log of access changes, refusals and exports |
 | `/dev/design` | Design system playground |
 | `/dev/three/calibration` | Studio lighting and material calibration (development only) |
 | `/api/health`, `/api/search/suggest?q=one` | Health check and search suggestions as JSON |
 
 ### Demo data
 
-- **Accounts:** `npm run db:seed` creates one admin and one customer account from the `SEED_ADMIN_*` and `SEED_CUSTOMER_*` values in `.env`. Change them before you deploy anywhere. You can also create your own account at `/account/sign-up`.
+- **Accounts:** `npm run db:seed` creates the Owner and one customer account from the `SEED_ADMIN_*` and `SEED_CUSTOMER_*` values in `.env`. With `SEED_STAFF_PASSWORD` set, as in `.env.example`, it also creates one test account per preset role: `staff-admin@`, `manager@`, `catalog@`, `warehouse@`, `support@` and `viewer@` at the Owner's domain, all with that one password, which is for a local database. Change all of them before you deploy anywhere: on a database that is not local the seed refuses the demo passwords, and `npm run db:seed:staff -- --remote` needs a different `SEED_STAFF_<ROLE>_PASSWORD` for each role. You can also create your own account at `/account/sign-up`.
 - **Coupons:** `WELCOME10`, `WINTER20`, `FIFTYOFF` and `FREESHIP` are valid. `EXPIRED15` and `MAXEDOUT` exist to show the error states.
 - **Payments:** with empty Stripe keys, checkout uses a clearly labelled demo flow and no money moves. With Stripe test keys (`sk_test_…`), checkout redirects to Stripe Checkout. To receive webhooks locally, run `stripe listen --forward-to localhost:3000/api/webhooks/stripe`.
 - **Email:** with `EMAIL_PROVIDER=console`, password reset links and order emails are printed to the server log.
@@ -166,6 +170,8 @@ The store runs on a local SQLite file by default. To run it on PostgreSQL (Neon,
 | `npm run db:reset` | Drop, migrate and reseed the database |
 | `npm run db:generate` | Generate the Prisma client for the database `DATABASE_URL` names (run it after switching between SQLite and PostgreSQL) |
 | `npm run db:schema:postgres` | Write the PostgreSQL schema from `prisma/schema.prisma` (after a schema change) |
+| `npm run db:seed:staff` | Add the staff test accounts and any missing preset role to a database that is kept, without the seed's wipe (`-- --remote` for a database on another machine) |
+| `npm run db:grant-owner` | Break-glass: make an account an Owner and enable it, with `-- --email <address>` (`--reset-password` asks for a new password at a hidden prompt) |
 | `npm run db:studio` | Browse the data in Prisma Studio |
 | `npm run assets:render` | Render product images from the 3D models (needs `npm run dev`) |
 
@@ -180,8 +186,11 @@ Copy `.env.example` to `.env`. Never commit `.env`.
 | `DATABASE_AUTH_TOKEN` | Hosted libSQL (Turso) only; untested |
 | `NEXT_PUBLIC_SITE_URL` | Public URL for canonical links, the sitemap, Open Graph and Stripe redirects |
 | `AUTH_SECRET` | Secret that signs sessions and short-lived tokens |
-| `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | Admin account created by the seed |
+| `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | The Owner account created by the seed |
 | `SEED_CUSTOMER_EMAIL`, `SEED_CUSTOMER_PASSWORD` | Customer account created by the seed |
+| `SEED_STAFF_PASSWORD` | Optional, for a local database: one password for the test account of every preset role, created by the seed and `npm run db:seed:staff`. With `--remote`, set a different `SEED_STAFF_<ROLE>_PASSWORD` for each role instead |
+| `SEED_STAFF_<ROLE>_EMAIL`, `SEED_STAFF_<ROLE>_PASSWORD` | Optional, per preset (`ADMIN`, `MANAGER`, `CATALOG`, `WAREHOUSE`, `SUPPORT`, `VIEWER`): another address, or a password of its own |
+| `SEED_FORCE`, `SEED_WIPE_STAFF` | Leave unset. `1` lets the seed, which empties the database, run on one that is not local: see [docs/DATABASES.md](docs/DATABASES.md) |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Stripe test keys; leave empty for the demo payment flow |
 | `EMAIL_PROVIDER` | `console` prints emails to the server log; `resend` sends them |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Resend settings, used only when `EMAIL_PROVIDER=resend` |
@@ -246,12 +255,12 @@ src/
 │   └── …          Home, shop, product, cart, checkout, orders, account, support and content sections
 ├── config/        Store settings, routes, navigation, regions, tax
 ├── content/       Copy and facts for the help, policy and studio pages
-├── domain/        Pure business rules: pricing, tax, shipping, coupons, orders, appearance tokens, seasons and the lunar calendar
+├── domain/        Pure business rules: pricing, tax, shipping, coupons, orders, staff permissions and roles, appearance tokens, seasons and the lunar calendar
 ├── lib/           Database, auth, payments, email, validation, money
 ├── server/        Data access and services: catalogue, cart, checkout, orders, account, admin
 └── stores/        Client state (Zustand)
 prisma/            Schema, migrations, seed script and seed data; postgres/ holds the PostgreSQL schema and migrations
-scripts/           Render pipeline, the PostgreSQL schema generator and development helpers
+scripts/           Render pipeline, the PostgreSQL schema generator, the staff account scripts and development helpers
 tests/             Unit, integration and end-to-end tests
 docs/              Conventions, Next.js 16 notes, the database guide, the catalogue plan and screenshots
 ```
@@ -259,9 +268,9 @@ docs/              Conventions, Next.js 16 notes, the database guide, the catalo
 Further reading:
 
 - [CHANGELOG.md](CHANGELOG.md): what changed in each release
-- [docs/CONVENTIONS.md](docs/CONVENTIONS.md): code conventions and file ownership
+- [docs/CONVENTIONS.md](docs/CONVENTIONS.md): code conventions, file ownership and the staff access checks
 - [docs/NEXT16-NOTES.md](docs/NEXT16-NOTES.md): Next.js 16 rules this codebase follows (Cache Components, `proxy.ts`, caching)
-- [docs/DATABASES.md](docs/DATABASES.md): running on SQLite or PostgreSQL, tests on each, migrations and how concurrent writes stay correct
+- [docs/DATABASES.md](docs/DATABASES.md): running on SQLite or PostgreSQL, tests on each, migrations and how concurrent writes stay correct, staff accounts from the command line, the audit trail, and the upgrade to 0.4.0
 - [docs/CATALOG-PLAN.md](docs/CATALOG-PLAN.md): products, colourways, coupons and shipping scenarios
 
 ## Branches, commits and releases
@@ -459,13 +468,13 @@ npm run test:e2e   # end-to-end tests in Chrome, desktop and mobile
 
 | Suite | Files | Tests | What it covers |
 | --- | --- | --- | --- |
-| Unit | 34 | 833 | Money, pricing, tax, shipping, coupons, inventory, catalogue rules and search text, the order state machine, rate limits, product pictures and share cards, appearance tokens and colour contrast, the lunar calendar and the seasons, and the PostgreSQL schema |
-| Integration | 23 | 288 | Seed, catalogue, cart, wishlist, checkout, the Stripe webhook, orders and rate limits on a copy of the seeded database, and every admin area, appearance and seasons included: access, lists, writes, cache tags and races |
-| End to end | 12 | 44 | Browsing, search, cart, checkout and tracking, the account, wishlist, support pages, 3D, phones, the admin from sign-in to a delivered order, appearance templates and preview, and seasonal effects |
+| Unit | 54 | 1,172 | Money, pricing, tax, shipping, coupons, inventory, catalogue rules and search text, the order state machine, rate limits, product pictures and share cards, appearance tokens and colour contrast, the lunar calendar and the seasons, and the PostgreSQL schema; for staff access, the permissions, presets, role levels and access rules, the admin's path rules, the staff migration's SQL, and static guards against authorizing on the legacy role or editing an audit row |
+| Integration | 38 | 1,750 | Seed, catalogue, cart, wishlist, checkout, the Stripe webhook, orders and rate limits on a copy of the seeded database, and every admin area, appearance and seasons included: access, lists, writes, cache tags and races. Staff access: the permission matrix (every admin action, service and admin route against every kind of caller), users, roles, the audit log, disabled accounts and forced password changes, races between access changes, the staff migration on a 0.3.2 database, and the staff scripts |
+| End to end | 14 | 64 | Browsing, search, cart, checkout and tracking, the account, wishlist, support pages, 3D, phones, the admin from sign-in to a delivered order, appearance templates and preview, and seasonal effects; for each preset role, its sections, the pages that answer it 404 and the controls it lacks; and an Owner who creates a staff account, widens its role and disables it |
 
-All 1,121 unit and integration tests and all 44 end-to-end tests pass. The integration tests also pass on PostgreSQL (288 tests, run with `TEST_DATABASE_URL` as [docs/DATABASES.md](docs/DATABASES.md) describes). The end-to-end run for this release used a production build (`npm run build`, then `npm start`) with its own copy of the database, because the tests place orders and create accounts.
+On SQLite, 2,912 of the 2,922 unit and integration tests pass and the other 10 are skipped: they run only on PostgreSQL. All 64 end-to-end tests pass. The whole suite also runs on PostgreSQL (with `TEST_DATABASE_URL`, as [docs/DATABASES.md](docs/DATABASES.md) describes), where 2,900 tests pass and the 22 that apply only to SQLite are skipped. The end-to-end run used a production build (`npm run build`, then `npm start`) with its own copy of the database, because the tests place orders and create accounts.
 
-The admin tests sign in as the seeded admin. They read `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` from `.env` (or `E2E_ADMIN_EMAIL` and `E2E_ADMIN_PASSWORD`) and are skipped when neither is set.
+The admin tests sign in as the seeded Owner. They read `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` from `.env` (or `E2E_ADMIN_EMAIL` and `E2E_ADMIN_PASSWORD`) and are skipped when neither is set. The tests by role (`tests/e2e/access-roles.spec.ts`) also sign in with one test account per preset: `E2E_STAFF_<ROLE>_EMAIL` and `E2E_STAFF_<ROLE>_PASSWORD`, or else the address and password the seed gives that account (`SEED_STAFF_<ROLE>_EMAIL` or the default address, and `SEED_STAFF_<ROLE>_PASSWORD` or `SEED_STAFF_PASSWORD`). Seed the end-to-end database with those variables set, and run the tests with the same ones; a role without them is skipped, with a message that names what to set. Sign-in allows 8 attempts per address every 15 minutes, so each role signs in once per run and keeps its session in `tests/e2e/.auth/` (git-ignored).
 
 ## Known issues
 
@@ -474,13 +483,15 @@ The admin tests sign in as the seeded admin. They read `SEED_ADMIN_EMAIL` and `S
 - **Pictures rendered in the admin live in the database.** The store serves them itself, with a one-year cache. That suits a catalogue of this size; a large one would keep them in object storage behind a CDN.
 - **Rendering pictures needs WebGL 2** in the admin's browser, and the tab has to stay open in front while it renders: browsers stop drawing in background tabs, and the render then stops with a message.
 - **Back after signing out can still show a first name and a cart.** Pages that hold an account (the account, the admin, the cart, wishlist, contact form and checkout of a signed-in customer, and every order confirmation) are never stored by the browser, and a copy it keeps in its back/forward cache reloads. Other store pages the browser stored while someone was signed in can still show their first name in the header, their cart and their wishlist when Back reaches them after the sign-out.
+- **Nobody is emailed about access changes.** The store sends no email when an account's role, status or password changes; the audit log is the record. Staff accounts start with a password handed over in person, not an emailed invitation. With the console mail provider a reset link only reaches the server log, so an Owner who is locked out uses `npm run db:grant-owner`.
+- **The audit trail keeps personal data.** Its rows keep names, email addresses and IP addresses indefinitely. Erasing a person is a database procedure ([docs/DATABASES.md](docs/DATABASES.md), "The audit trail"), and someone with the database's credentials could drop the triggers that keep the rows unchanged.
 - **Seasonal effects cost some main-thread time on slow phones.** In lab runs with the CPU slowed four times, a few taps answered later while an effect drew. The effect pauses for each tap and draws at most 30 frames a second. Visitors can switch it off, and a season can use the subtle strength or no effect at all. The effects were tested in Chrome only.
 
 ## Roadmap
 
 1. **Continuous integration:** lint, type check, unit and integration tests on SQLite and PostgreSQL and a production build on every pull request, then the end-to-end suite against a preview deployment.
 2. **Deployment:** a deployment guide (hosting, a managed PostgreSQL database, the proxy settings) and a public demo.
-3. **Admin:** keep an audit log of staff actions, and add staff roles with narrower rights.
+3. **Staff:** email invitations once a real mail provider replaces the console one, and two-step sign-in for staff.
 4. **3D in the room:** export the procedural models as glTF and USDZ, so phones can place a product in the room with AR.
 5. **Performance budgets:** Lighthouse checks in CI and real-user Core Web Vitals.
 

@@ -3,10 +3,11 @@ import "server-only";
 import { io } from "next/cache";
 
 import { STORE } from "@/config/store";
+import { can } from "@/domain/access/can";
 import { buildProductSearchText } from "@/domain/catalog/search";
 import type { Prisma } from "@/generated/prisma/client";
 import { ProductStatus } from "@/generated/prisma/enums";
-import { requireAdmin } from "@/lib/auth";
+import { authorize } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { modelDescriptorSchema, parseModelDescriptor, type ModelDescriptor } from "@/lib/three/model-descriptor";
 import {
@@ -86,7 +87,8 @@ async function takenFieldErrors(slug: string | null, sku: string): Promise<Field
  * published, and renders its pictures.
  */
 export async function createProduct(input: ProductCreateInput): Promise<ActionResult<{ productId: string }>> {
-  await requireAdmin();
+  const auth = await authorize("products.create");
+  if (!auth.ok) return auth;
   await io();
   const [brand, category, color, fieldErrors] = await Promise.all([
     db.brand.findUnique({ where: { id: input.brandId }, select: { name: true } }),
@@ -182,12 +184,23 @@ function nextPosition(product: AddVariantProduct): number {
  * its 3D model, and the search text learns the colour's name. Its pictures then lack that colour:
  * the message says to render them again, and pictures without a fingerprint get the one they were
  * drawn from (see stampPicturesBefore).
+ *
+ * Adding a variant is a details change (products.edit). Its own price needs products.price and its
+ * first units products.stock: without them the variant sells at the product's price and starts with
+ * none on the shelf, whatever was posted.
  */
 export async function addProductVariant(
   productId: string,
-  input: VariantCreateInput,
+  posted: VariantCreateInput,
 ): Promise<ActionResult<CatalogWrite>> {
-  await requireAdmin();
+  const auth = await authorize("products.edit");
+  if (!auth.ok) return auth;
+  const { access } = auth.data;
+  const input: VariantCreateInput = {
+    ...posted,
+    price: can(access, "products.price") ? posted.price : null,
+    stock: can(access, "products.stock") ? posted.stock : 0,
+  };
   if (!isValidEntityId(productId)) return fail("NOT_FOUND", PRODUCT_MISSING_MESSAGE);
   await io();
   const [product, color, fieldErrors] = await Promise.all([

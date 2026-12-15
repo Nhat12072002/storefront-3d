@@ -17,7 +17,7 @@ import type {
 } from "@/server/admin";
 import type { AddressDTO } from "@/types/account";
 
-import { customerName, describeDevice, REVIEW_STATUS_WORDS, ROLE_LABELS } from "./customer-format";
+import { customerName, describeDevice, REVIEW_STATUS_WORDS } from "./customer-format";
 
 /** A fact that links out (the email): blueprint, underlined, like the links in the other sheets' facts. */
 const INLINE_LINK_CLASSES =
@@ -76,7 +76,6 @@ export function ProfilePanel({ profile, id, index }: SheetPanelProps & { profile
             ),
           },
           { term: "Phone", value: profile.phone ?? <Muted>Not given</Muted>, isFigure: profile.phone !== null },
-          { term: "Role", value: ROLE_LABELS[profile.role] },
           { term: "Joined", value: <DateTime iso={profile.createdAt} isDateOnly />, isFigure: true },
           {
             term: "Last sign-in",
@@ -113,7 +112,13 @@ function ordersByEmailHref(email: string): string {
   return `${routes.adminOrders()}?${new URLSearchParams({ [LIST_PARAMS.q]: email })}`;
 }
 
-export function OrdersPanel({ customer, id, index }: SheetPanelProps & { customer: AdminCustomerDetail }) {
+export interface OrdersPanelProps extends SheetPanelProps {
+  customer: AdminCustomerDetail;
+  /** The role may open orders (`orders.view`): rows link to the order sheets and the order search. */
+  canOpenOrders: boolean;
+}
+
+export function OrdersPanel({ customer, canOpenOrders, id, index }: OrdersPanelProps) {
   const { orders, profile } = customer;
   return (
     <Panel
@@ -121,9 +126,11 @@ export function OrdersPanel({ customer, id, index }: SheetPanelProps & { custome
       id={id}
       index={index}
       actions={
-        <TextLink href={ordersByEmailHref(profile.email)} variant="quiet" className="px-2 text-small">
-          Search by email
-        </TextLink>
+        canOpenOrders ? (
+          <TextLink href={ordersByEmailHref(profile.email)} variant="quiet" className="px-2 text-small">
+            Search by email
+          </TextLink>
+        ) : null
       }
     >
       <DataTable
@@ -131,7 +138,7 @@ export function OrdersPanel({ customer, id, index }: SheetPanelProps & { custome
         columns={ORDER_COLUMNS}
         rows={orders.items}
         rowKey={(order) => order.id}
-        rowHref={(order) => routes.adminOrder(order.id)}
+        rowHref={canOpenOrders ? (order) => routes.adminOrder(order.id) : undefined}
         empty={<NothingYet>No orders on this account yet. Guest checkouts with the same email are not linked to it.</NothingYet>}
       />
       <LatestNote shown={orders.items.length} total={orders.total} noun="orders" />
@@ -173,14 +180,19 @@ export function AddressesPanel({ addresses, id, index }: SheetPanelProps & { add
   );
 }
 
-function ReviewItem({ review }: { review: AdminCustomerReview }) {
+/** `canOpenProducts`: the role may open products (`products.view`), so the product name links to its sheet. */
+function ReviewItem({ review, canOpenProducts }: { review: AdminCustomerReview; canOpenProducts: boolean }) {
   const status = REVIEW_STATUS_WORDS[review.status];
   return (
     <li className="flex flex-col gap-2 border-t border-line py-4 first:border-t-0 first:pt-0 last:pb-0">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <Link href={routes.adminProduct(review.product.id)} className={`text-small ${INK_LINK_CLASSES}`}>
-          {review.product.name}
-        </Link>
+        {canOpenProducts ? (
+          <Link href={routes.adminProduct(review.product.id)} className={`text-small ${INK_LINK_CLASSES}`}>
+            {review.product.name}
+          </Link>
+        ) : (
+          <span className="text-small font-medium text-fg">{review.product.name}</span>
+        )}
         <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
       </div>
       <p className="text-small text-fg">{review.title}</p>
@@ -194,7 +206,13 @@ function ReviewItem({ review }: { review: AdminCustomerReview }) {
   );
 }
 
-export function ReviewsPanel({ reviews, id, index }: SheetPanelProps & { reviews: AdminCustomerDetail["reviews"] }) {
+export interface ReviewsPanelProps extends SheetPanelProps {
+  reviews: AdminCustomerDetail["reviews"];
+  /** The role may open products (`products.view`): each review links to its product's sheet. */
+  canOpenProducts: boolean;
+}
+
+export function ReviewsPanel({ reviews, canOpenProducts, id, index }: ReviewsPanelProps) {
   return (
     <Panel title="Reviews" id={id} index={index}>
       {reviews.items.length === 0 ? (
@@ -202,7 +220,7 @@ export function ReviewsPanel({ reviews, id, index }: SheetPanelProps & { reviews
       ) : (
         <ul>
           {reviews.items.map((review) => (
-            <ReviewItem key={review.id} review={review} />
+            <ReviewItem key={review.id} review={review} canOpenProducts={canOpenProducts} />
           ))}
         </ul>
       )}
@@ -233,18 +251,14 @@ const SESSION_COLUMNS: readonly DataTableColumn<AdminCustomerSession>[] = [
 export interface SessionsPanelProps extends SheetPanelProps {
   sessions: AdminCustomerDetail["sessions"];
   name: string;
-  /** The account is the admin's own: it cannot be signed out from here. */
-  isSelf: boolean;
 }
 
-export function SessionsPanel({ sessions, name, isSelf, id, index }: SessionsPanelProps) {
+export function SessionsPanel({ sessions, name, id, index }: SessionsPanelProps) {
   return (
     <Panel title="Signed-in devices" id={id} index={index}>
       <div className="flex flex-col gap-4">
         <p className="max-w-[64ch] text-small text-fg-muted">
-          {isSelf
-            ? "This is your own account. To end a session, sign out from the account menu."
-            : "A device stays signed in for 30 days after it was last used. “Last active” moves at most once a day."}
+          A device stays signed in for 30 days after it was last used. “Last active” moves at most once a day.
         </p>
         <DataTable
           caption={`Devices ${name} is signed in on`}

@@ -7,7 +7,7 @@ import { pageWindow, type AdminListResult, type SortDirection } from "@/componen
 import { normalizeCouponCode } from "@/domain/coupons";
 import type { Prisma } from "@/generated/prisma/client";
 import { OrderStatus, type DiscountType } from "@/generated/prisma/enums";
-import { requireAdmin } from "@/lib/auth";
+import { authorize, requirePermission } from "@/lib/auth";
 import { db } from "@/lib/db";
 import {
   COUPON_FIELDS,
@@ -30,6 +30,9 @@ import { fail, ok, type ActionResult } from "@/types/action";
  * change, disable, delete). The rules a shopper meets stay in src/domain/coupons.ts; this module only
  * stores what the form checked (src/lib/validation/admin/coupons.ts) and keeps the records orders
  * point to. Reads are request-time: render the callers under <Suspense>.
+ *
+ * Each function checks for itself, on top of the page and the action that call it: reads need
+ * `coupons.view`, writes `coupons.manage` (a refusal is returned, as the action would answer it).
  *
  * `now` exists for tests; pages leave it out and the reads take the clock after `io()`.
  */
@@ -108,9 +111,9 @@ function toCouponRow(row: CouponRowRecord, now: Date): AdminCouponRow {
   };
 }
 
-/** Every read: the admin first, then out of the prerender (the SQLite driver is synchronous). */
+/** Every read: `coupons.view` first, then out of the prerender (the SQLite driver is synchronous). */
 async function readClock(now: Date | undefined): Promise<Date> {
-  await requireAdmin();
+  await requirePermission("coupons.view");
   await io();
   return now ?? new Date();
 }
@@ -269,7 +272,8 @@ async function isCodeTaken(code: string, exceptId?: string): Promise<boolean> {
 
 /** Store a new coupon. Its code must be free. */
 export async function createCoupon(input: CouponInput): Promise<ActionResult<SavedCoupon>> {
-  await requireAdmin();
+  const auth = await authorize("coupons.manage");
+  if (!auth.ok) return auth;
   if (await isCodeTaken(input.code)) return codeTaken(input.code);
   try {
     const coupon = await db.coupon.create({ data: couponData(input, NO_STORED_WINDOW), select: { id: true, code: true } });
@@ -290,7 +294,8 @@ function usesSoFar(count: number): string {
  * not go below the uses already made. Orders keep the code and discount they were placed with.
  */
 export async function updateCoupon(couponId: string, input: CouponInput): Promise<ActionResult<SavedCoupon>> {
-  await requireAdmin();
+  const auth = await authorize("coupons.manage");
+  if (!auth.ok) return auth;
   const stored = await db.coupon.findUnique({
     where: { id: couponId },
     select: { usageCount: true, startsAt: true, expiresAt: true },
@@ -320,7 +325,8 @@ export async function updateCoupon(couponId: string, input: CouponInput): Promis
 
 /** Switch a coupon off: shoppers can no longer apply it, and carts holding it are told it is gone. */
 export async function disableCoupon(couponId: string): Promise<ActionResult<SavedCoupon>> {
-  await requireAdmin();
+  const auth = await authorize("coupons.manage");
+  if (!auth.ok) return auth;
   const coupon = await db.coupon.findUnique({ where: { id: couponId }, select: { id: true, code: true, isActive: true } });
   if (!coupon) return fail("NOT_FOUND", COUPON_NOT_FOUND_MESSAGE);
   if (coupon.isActive) await db.coupon.update({ where: { id: couponId }, data: { isActive: false } });
@@ -337,7 +343,8 @@ function usedByOrders(code: string, orderCount: number): ActionResult<never> {
  * would unlink them) and can only be disabled.
  */
 export async function deleteCoupon(couponId: string): Promise<ActionResult<SavedCoupon>> {
-  await requireAdmin();
+  const auth = await authorize("coupons.manage");
+  if (!auth.ok) return auth;
   const coupon = await db.coupon.findUnique({
     where: { id: couponId },
     select: { id: true, code: true, usageCount: true, _count: { select: { orders: true } } },

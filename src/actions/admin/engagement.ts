@@ -2,8 +2,9 @@
 
 import { refresh, updateTag } from "next/cache";
 
+import { refused } from "@/actions/admin/refused";
 import type { ContactStatus, ReviewStatus } from "@/generated/prisma/enums";
-import { requireAdmin } from "@/lib/auth";
+import { authorize } from "@/lib/auth";
 import {
   firstIssueMessage,
   messageIdSchema,
@@ -22,9 +23,10 @@ import { CacheTags, productTags } from "@/server/cache-tags";
 import { fail, ok, type ActionResult } from "@/types/action";
 
 /*
- * The engagement actions: review moderation, the inbox and the newsletter list. Each one checks the
- * admin before it reads its input, validates the ids and statuses it is sent, and never trusts them
- * further than the service's own lookup.
+ * The engagement actions: review moderation, the inbox and the newsletter list. Each one checks its
+ * permission before it reads its input (`reviews.moderate`, `messages.manage`, `newsletter.manage`;
+ * a role without it is refused and its page re-rendered without the control), validates the ids and
+ * statuses it is sent, and never trusts them further than the service's own lookup.
  *
  * The inbox, the subscriber list and the navigation's counts (new messages, reviews to moderate) are
  * request-time reads, never cached: re-rendering the route is what brings them up to date. `updateTag`
@@ -42,7 +44,8 @@ export async function setReviewStatusAction(input: {
   status: ReviewStatus;
   from?: ReviewStatus;
 }): Promise<ActionResult<{ status: ReviewStatus; previous: ReviewStatus; changed: boolean }>> {
-  await requireAdmin();
+  const auth = await authorize("reviews.moderate");
+  if (!auth.ok) return refused(auth);
   const parsed = reviewStatusChangeSchema.safeParse(input);
   if (!parsed.success) return fail("VALIDATION", firstIssueMessage(parsed.error));
 
@@ -68,7 +71,8 @@ export async function setMessageStatusAction(input: {
   messageId: string;
   status: ContactStatus;
 }): Promise<ActionResult<MessageStatusResult>> {
-  await requireAdmin();
+  const auth = await authorize("messages.manage");
+  if (!auth.ok) return refused(auth);
   const parsed = messageStatusChangeSchema.safeParse(input);
   if (!parsed.success) return fail("VALIDATION", firstIssueMessage(parsed.error));
 
@@ -79,10 +83,13 @@ export async function setMessageStatusAction(input: {
 
 /**
  * Called by the message page once it has rendered in the browser: opening a message marks it read,
- * while the GET that rendered it writes nothing. Only a NEW message changes.
+ * while the GET that rendered it writes nothing. Only a NEW message changes, and only for someone
+ * who handles messages: the page does not call it for a role that may only read them, so a Viewer's
+ * visit leaves the message new for whoever answers it.
  */
 export async function markMessageReadAction(messageId: string): Promise<ActionResult<{ changed: boolean }>> {
-  await requireAdmin();
+  const auth = await authorize("messages.manage");
+  if (!auth.ok) return refused(auth);
   const parsed = messageIdSchema.safeParse(messageId);
   if (!parsed.success) return fail("VALIDATION", firstIssueMessage(parsed.error));
 
@@ -93,7 +100,8 @@ export async function markMessageReadAction(messageId: string): Promise<ActionRe
 
 /** Take an address off the newsletter list for good. */
 export async function removeNewsletterSubscriberAction(subscriberId: string): Promise<ActionResult<{ email: string }>> {
-  await requireAdmin();
+  const auth = await authorize("newsletter.manage");
+  if (!auth.ok) return refused(auth);
   const parsed = subscriberIdSchema.safeParse(subscriberId);
   if (!parsed.success) return fail("VALIDATION", firstIssueMessage(parsed.error));
 

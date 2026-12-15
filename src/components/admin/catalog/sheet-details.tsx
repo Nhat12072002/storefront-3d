@@ -4,7 +4,7 @@ import { AlertCircle, Plus, Trash2 } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
-import { AdminFormSection } from "@/components/admin/kit";
+import { AdminFormSection, LOCKED_CONTROL_CLASSES } from "@/components/admin/kit";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { ICON_PROPS } from "@/components/ui/icon";
@@ -13,7 +13,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn, padFigure } from "@/lib/utils";
 
-import type { FieldErrorOf, SheetSectionProps } from "./sheet-context";
+import { lockedTextProps, useSectionLock, type FieldErrorOf, type SectionLock, type SheetSectionProps } from "./sheet-context";
+import { SectionLockNote } from "./sheet-sections";
 
 interface RowField {
   name: string;
@@ -39,17 +40,21 @@ interface RowCellProps {
   error: string | undefined;
   /** Columns layout: the heads name the fields from md, so the label is for screen readers there. */
   isLabelHiddenFromMd: boolean;
+  lock: SectionLock | null;
 }
 
-function RowCell({ id, field, name, defaultValue, error, isLabelHiddenFromMd }: RowCellProps) {
+function RowCell({ id, field, name, defaultValue, error, isLabelHiddenFromMd, lock }: RowCellProps) {
   const errorId = `${id}-error`;
+  const describedBy = [error ? errorId : undefined, lock?.id].filter(Boolean).join(" ");
   const control = {
     id,
     name,
     defaultValue,
     maxLength: field.maxLength,
+    readOnly: lock !== null,
+    className: lock ? LOCKED_CONTROL_CLASSES : undefined,
     "aria-invalid": error ? true : undefined,
-    "aria-describedby": error ? errorId : undefined,
+    "aria-describedby": describedBy === "" ? undefined : describedBy,
   };
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
@@ -82,14 +87,17 @@ interface RowEditorProps {
    * it the fields stack, each with its label (questions and answers).
    */
   columnsClassName?: string;
+  /** The role may not change the list: the rows are read only and nothing is added or removed. */
+  lock: SectionLock | null;
 }
 
 /**
  * Rows of a list the page prints, added and removed in place. Every row posts its fields under the
  * table's names in order; a row left blank is dropped by the save. A new row takes the focus;
- * removing one hands it to the add button, so the keyboard never lands on nothing.
+ * removing one hands it to the add button, so the keyboard never lands on nothing. Under a lock the
+ * rows still post as they are, and the add and remove buttons are gone.
  */
-function RowEditor({ table, legend, rowNoun, fields, initialRows, maxRows, fieldError, columnsClassName }: RowEditorProps) {
+function RowEditor({ table, legend, rowNoun, fields, initialRows, maxRows, fieldError, columnsClassName, lock }: RowEditorProps) {
   const baseId = useId();
   const [rows, setRows] = useState<EditorRow[]>(() => initialRows.map((values, key) => ({ key, values })));
   const nextKeyRef = useRef(initialRows.length);
@@ -141,38 +149,44 @@ function RowEditor({ table, legend, rowNoun, fields, initialRows, maxRows, field
                     defaultValue={row.values[field.name] ?? ""}
                     error={fieldError(`${table}.${position}.${field.name}`)}
                     isLabelHiddenFromMd={isColumns}
+                    lock={lock}
                   />
                 ))}
               </div>
-              <IconButton
-                label={`Remove ${noun} ${padFigure(position + 1)}`}
-                icon={<Trash2 {...ICON_PROPS} className="size-4" />}
-                onClick={() => removeRow(row.key)}
-                className={cn("mt-7", isColumns && "md:mt-1")}
-              />
+              {lock ? null : (
+                <IconButton
+                  label={`Remove ${noun} ${padFigure(position + 1)}`}
+                  icon={<Trash2 {...ICON_PROPS} className="size-4" />}
+                  onClick={() => removeRow(row.key)}
+                  className={cn("mt-7", isColumns && "md:mt-1")}
+                />
+              )}
             </fieldset>
           </li>
         ))}
       </ol>
-      <div>
-        <Button
-          ref={addRef}
-          type="button"
-          variant="ghost"
-          size="sm"
-          isMagnetic={false}
-          iconStart={<Plus {...ICON_PROPS} className="size-4" />}
-          disabled={rows.length >= maxRows}
-          onClick={addRow}
-        >
-          {`Add a ${noun}`}
-        </Button>
-      </div>
+      {lock ? null : (
+        <div>
+          <Button
+            ref={addRef}
+            type="button"
+            variant="ghost"
+            size="sm"
+            isMagnetic={false}
+            iconStart={<Plus {...ICON_PROPS} className="size-4" />}
+            disabled={rows.length >= maxRows}
+            onClick={addRow}
+          >
+            {`Add a ${noun}`}
+          </Button>
+        </div>
+      )}
     </fieldset>
   );
 }
 
 export function DetailsSection({ index, sheet, limits, fieldError }: SheetSectionProps) {
+  const lock = useSectionLock(sheet.access.locks.content);
   const specRows = sheet.specs.map((spec) => ({ group: spec.group, label: spec.label, value: spec.value }));
   return (
     <AdminFormSection
@@ -181,13 +195,14 @@ export function DetailsSection({ index, sheet, limits, fieldError }: SheetSectio
       title="Details"
       description="The numbered highlights beside the profile view, and the specification table, grouped by its first column."
     >
+      <SectionLockNote lock={lock} />
       <Field
         label="Highlights"
         hint={`One per line, up to ${limits.maxHighlights}.`}
         error={fieldError("highlights")}
         isOptional
       >
-        <Textarea name="highlights" defaultValue={sheet.highlights.join("\n")} rows={6} />
+        <Textarea name="highlights" defaultValue={sheet.highlights.join("\n")} rows={6} {...lockedTextProps(lock)} />
       </Field>
       <RowEditor
         table="specs"
@@ -202,12 +217,14 @@ export function DetailsSection({ index, sheet, limits, fieldError }: SheetSectio
         maxRows={limits.maxSpecs}
         fieldError={fieldError}
         columnsClassName="md:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1.8fr)]"
+        lock={lock}
       />
     </AdminFormSection>
   );
 }
 
 export function QuestionsSection({ index, sheet, limits, fieldError }: SheetSectionProps) {
+  const lock = useSectionLock(sheet.access.locks.content);
   const faqRows = sheet.faqs.map((faq) => ({ question: faq.question, answer: faq.answer }));
   return (
     <AdminFormSection
@@ -216,6 +233,7 @@ export function QuestionsSection({ index, sheet, limits, fieldError }: SheetSect
       title="Questions"
       description="Answers to what people ask before buying it, printed on its page."
     >
+      <SectionLockNote lock={lock} />
       <RowEditor
         table="faqs"
         legend="Questions and answers"
@@ -227,6 +245,7 @@ export function QuestionsSection({ index, sheet, limits, fieldError }: SheetSect
         initialRows={faqRows}
         maxRows={limits.maxFaqs}
         fieldError={fieldError}
+        lock={lock}
       />
     </AdminFormSection>
   );

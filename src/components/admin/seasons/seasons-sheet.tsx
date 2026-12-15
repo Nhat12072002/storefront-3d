@@ -5,12 +5,22 @@ import { SeasonsEditor } from "./seasons-editor";
 
 /**
  * The seasons editor with what it starts from: the saved seasons, the saved appearance (each
- * season's ink and accent are fitted to it) and the server's clock. Checks the admin
- * (getAdminSeasons) and reads the database, so it renders under the page's <Suspense>.
+ * season's ink and accent are fitted to it) and the server's clock. Checks `seasons.view`
+ * (getAdminSeasons), which also says whether the editor is view only, and reads the database, so
+ * it renders under the page's <Suspense>.
  */
 export async function SeasonsSheet() {
   const data = await getAdminSeasons();
-  return <SeasonsEditor saved={data.settings} appearance={data.appearance} updatedAt={data.updatedAt} updatedBy={data.updatedBy} now={data.now} />;
+  return (
+    <SeasonsEditor
+      saved={data.settings}
+      appearance={data.appearance}
+      updatedAt={data.updatedAt}
+      updatedBy={data.updatedBy}
+      now={data.now}
+      readOnlyReason={data.readOnlyReason}
+    />
+  );
 }
 
 /** The editor's frame while the session and the saved seasons load. */

@@ -275,20 +275,25 @@ function rowList<TRow extends z.ZodType>(row: TRow, max: number, noun: string) {
     .transform((rows) => rows.filter((entry): entry is NonNullable<typeof entry> => entry !== null));
 }
 
+/** A count below zero may stay as it was drawn (backorders owed), but nobody types a new one. */
+function checkOwedStock(row: { stock?: unknown; stockWas?: unknown }, context: z.core.$RefinementCtx): void {
+  if (typeof row.stock === "number" && row.stock < 0 && row.stock !== row.stockWas) {
+    context.addIssue({ code: "custom", path: ["stock"], message: STOCK_MESSAGE });
+  }
+}
+
+const variantIdSchema = idSchema("Reload the page and try again");
+
 const variantRowSchema = z
   .object({
-    id: idSchema("Reload the page and try again"),
+    id: variantIdSchema,
     sku: skuSchema,
     price: moneyText,
     compareAtPrice: moneyText,
     stock: sheetStockSchema,
     stockWas: stockWasSchema,
   })
-  .superRefine((variant, context) => {
-    if (typeof variant.stock === "number" && variant.stock < 0 && variant.stock !== variant.stockWas) {
-      context.addIssue({ code: "custom", path: ["stock"], message: STOCK_MESSAGE });
-    }
-  });
+  .superRefine(checkOwedStock);
 export type VariantRowInput = z.infer<typeof variantRowSchema>;
 
 const familySchema = z.enum(PROCEDURAL_FAMILIES, { error: "Choose the shape of its 3D model" });
@@ -331,6 +336,21 @@ const PUBLISH_REQUIREMENTS = [
   ["dimensions", "Enter the dimensions before publishing"],
 ] as const;
 
+type PublishCopy = Partial<Record<(typeof PUBLISH_REQUIREMENTS)[number][0], unknown>>;
+
+/**
+ * The copy an active product must have, under each empty field. The sheet checks it against the
+ * status it posts; the save checks it again against the status it keeps, which is the stored one when
+ * the actor may not change the status (src/domain/access/product-groups.ts).
+ */
+export function publishRequirementErrors(copy: PublishCopy): Record<string, string[]> {
+  const fieldErrors: Record<string, string[]> = {};
+  for (const [field, message] of PUBLISH_REQUIREMENTS) {
+    if (copy[field] === "") fieldErrors[field] = [message];
+  }
+  return fieldErrors;
+}
+
 /** The product sheet. Ids are checked against the database by the service. */
 export const productSheetSchema = z
   .object({
@@ -370,8 +390,8 @@ export const productSheetSchema = z
     // Every check runs even when a field above failed, so all problems show at once: guard the types.
     checkParams(sheet, context);
     if (sheet.status === ProductStatus.ACTIVE) {
-      for (const [field, message] of PUBLISH_REQUIREMENTS) {
-        if (sheet[field] === "") context.addIssue({ code: "custom", path: [field], message });
+      for (const [field, [message = ""]] of Object.entries(publishRequirementErrors(sheet))) {
+        context.addIssue({ code: "custom", path: [field], message });
       }
     }
     const basePrice = typeof sheet.basePrice === "number" ? sheet.basePrice : null;
@@ -397,6 +417,19 @@ export const productSheetSchema = z
     model: family ? ({ family, params: typedParams(family, params) } satisfies ModelChoice) : null,
   }));
 export type ProductSheetInput = z.infer<typeof productSheetSchema>;
+
+/**
+ * The stock form of a role that may count stock and change nothing else on the sheet: each variant's
+ * units on the shelf, with the count the form was drawn with (see writeStock in
+ * src/server/admin/catalog/stock.ts). Posted like the sheet's variant rows ("variants.stock").
+ */
+export const productStockSchema = z.object({
+  variants: z
+    .array(z.object({ id: variantIdSchema, stock: sheetStockSchema, stockWas: stockWasSchema }).superRefine(checkOwedStock))
+    .min(1, "Reload the page and try again")
+    .max(CATALOG_LIMITS.maxVariants),
+});
+export type ProductStockInput = z.infer<typeof productStockSchema>;
 
 /** A new product: what it needs to exist as a draft with one variant and a 3D model. */
 export const productCreateSchema = z

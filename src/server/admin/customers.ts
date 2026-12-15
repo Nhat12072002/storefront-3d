@@ -1,23 +1,33 @@
 import "server-only";
 
-import { io } from "next/cache";
 import { z } from "zod";
 
 import { formatCountNoun, type CountNoun } from "@/components/admin/kit/format";
 import { pageWindow, type AdminListResult } from "@/components/admin/kit/list-query";
+import { routes } from "@/config/routes";
+import { can } from "@/domain/access/can";
 import { Prisma } from "@/generated/prisma/client";
 import { OrderStatus, Role, type ReviewStatus } from "@/generated/prisma/enums";
-import { requireAdmin } from "@/lib/auth";
+import { authorize } from "@/lib/auth";
 import { db } from "@/lib/db";
 import type { CustomerListQuery, CustomerSort } from "@/lib/validation/admin/customers";
 import { addressOrderBy, addressSelect } from "@/server/account/mappers";
+import { userTarget } from "@/server/admin/access/audit";
+import { endSessions } from "@/server/admin/access/cleanup";
+import { NOT_ALLOWED_MESSAGE, withAccessChange, type AccessChange } from "@/server/admin/access/lock";
+import { beginRead } from "@/server/admin/access/read-guard";
+import { isStaffAccount } from "@/server/admin/access/users-read";
 import type { AddressDTO, CustomerSummaryDTO } from "@/types/account";
 import { fail, ok, type ActionResult } from "@/types/action";
 
 /**
  * The customers of the admin: the list with each account's orders aggregated in the database, the
  * customer sheet, and signing a customer out of every device. Reads are request-time: render the
- * callers under <Suspense>.
+ * callers under <Suspense>. Reads need `customers.view`, the sign-out `customers.manage`.
+ *
+ * A customer is an account without a staff role. Staff accounts never show here, whoever looks: a
+ * role that may open customers (Support, say) would otherwise read the Owners' and Admins' profiles
+ * and sign them out. They are managed under Users, with the rank rules that come with it.
  *
  * What a customer spent: the grand totals of their orders whose money the store has and keeps (paid,
  * being packed, shipped, delivered). Unpaid, cancelled and refunded orders count as orders placed but
@@ -36,11 +46,9 @@ export const SPEND_STATUSES: readonly OrderStatus[] = [
 /** The customer sheet shows the latest of each, with the total beside them. */
 export const CUSTOMER_SHEET_LIMITS = { orders: 20, reviews: 20, sessions: 10 } as const;
 
-/** Every read: the admin first, then out of the prerender (the SQLite driver is synchronous). */
-async function beginRead(): Promise<void> {
-  await requireAdmin();
-  await io();
-}
+/** Accounts without a staff role: the only ones this area lists, opens or signs out. */
+const IS_CUSTOMER = Prisma.sql`NOT EXISTS (SELECT 1 FROM "StaffMember" sm WHERE sm."userId" = u."id")`;
+const CUSTOMER_WHERE = { staffMembership: { is: null } } satisfies Prisma.UserWhereInput;
 
 // ───────────────────────────── List ─────────────────────────────
 
@@ -71,13 +79,12 @@ function containsPattern(text: string): string {
 }
 
 function customerConditions({ q, filters }: CustomerListQuery): Prisma.Sql[] {
-  const conditions: Prisma.Sql[] = [];
+  const conditions: Prisma.Sql[] = [IS_CUSTOMER];
   if (q) {
     const pattern = containsPattern(q);
     conditions.push(Prisma.sql`(LOWER(u."email") LIKE ${pattern} ESCAPE '!'
       OR LOWER(u."firstName" || ' ' || u."lastName") LIKE ${pattern} ESCAPE '!')`);
   }
-  if (filters.role) conditions.push(Prisma.sql`u."role" = ${filters.role}`);
   if (filters.newsletter) conditions.push(Prisma.sql`u."marketingOptIn" = ${filters.newsletter === "yes"}`);
   if (filters.ordered === "yes") conditions.push(Prisma.sql`t."orderCount" IS NOT NULL`);
   if (filters.ordered === "no") conditions.push(Prisma.sql`t."orderCount" IS NULL`);
@@ -113,11 +120,13 @@ function toCustomerSummary(row: z.output<typeof customerRowSchema>): CustomerSum
   };
 }
 
-/** One page of the customer list, searched, filtered and sorted in the database. */
+/**
+ * One page of the customer list, searched, filtered and sorted in the database. `role` is still read
+ * for the row's contract; with staff left out it is always CUSTOMER.
+ */
 export async function listAdminCustomers(query: CustomerListQuery): Promise<AdminListResult<CustomerSummaryDTO>> {
-  await beginRead();
-  const conditions = customerConditions(query);
-  const where = conditions.length > 0 ? Prisma.sql`WHERE ${Prisma.join(conditions, " AND ")}` : Prisma.empty;
+  await beginRead("customers.view");
+  const where = Prisma.sql`WHERE ${Prisma.join(customerConditions(query), " AND ")}`;
   const from = Prisma.sql`FROM "User" u LEFT JOIN (${ORDER_TOTALS}) t ON t."userId" = u."id" ${where}`;
 
   const [countRow] = await db.$queryRaw<unknown[]>(Prisma.sql`SELECT COUNT(*) AS "total" ${from}`);
@@ -152,7 +161,6 @@ export interface AdminCustomerProfile {
   firstName: string;
   lastName: string;
   phone: string | null;
-  role: Role;
   /** Opted in to the monthly letter at sign-up or in the account settings. */
   marketingOptIn: boolean;
   /** ISO 8601. */
@@ -224,7 +232,6 @@ const profileSelect = {
   firstName: true,
   lastName: true,
   phone: true,
-  role: true,
   marketingOptIn: true,
   createdAt: true,
   lastLoginAt: true,
@@ -282,10 +289,13 @@ async function readCustomerRecords(userId: string, now: Date) {
   ]);
 }
 
-/** Everything the customer sheet shows about one account, or null when there is no such account. */
+/**
+ * Everything the customer sheet shows about one account, or null when there is no such customer: no
+ * account, or a staff account (findStaffAccountHref says where the sheet sends those).
+ */
 export async function getAdminCustomer(userId: string): Promise<AdminCustomerDetail | null> {
-  await beginRead();
-  const profile = await db.user.findUnique({ where: { id: userId }, select: profileSelect });
+  await beginRead("customers.view");
+  const profile = await db.user.findFirst({ where: { id: userId, ...CUSTOMER_WHERE }, select: profileSelect });
   if (!profile) return null;
 
   const [statusGroups, orders, addresses, reviews, reviewTotal, sessions, sessionTotal] = await readCustomerRecords(
@@ -321,31 +331,73 @@ export async function getAdminCustomer(userId: string): Promise<AdminCustomerDet
   };
 }
 
+/**
+ * Where the customer sheet sends the id of a staff account: that account's page under Users, for
+ * someone who may open it (`users.view`). Null for everyone else, and for every id that is not staff,
+ * so the sheet answers not found and tells a role without `users.view` nothing about the id.
+ */
+export async function findStaffAccountHref(userId: string): Promise<string | null> {
+  const staff = await beginRead("customers.view");
+  if (!can(staff.access, "users.view")) return null;
+  return (await isStaffAccount(userId)) ? routes.adminUser(userId) : null;
+}
+
 // ───────────────────────────── Sign-out ─────────────────────────────
 
 export const SIGN_OUT_SELF_MESSAGE =
   "This is your own account. Sign out from the account menu instead, so this page does not end your session.";
 
+const CUSTOMER_GONE_MESSAGE = "This customer no longer exists.";
+
 const DEVICE_NOUN: CountNoun = { one: "device", other: "devices" };
+
+interface SignedOutCustomer {
+  signedOut: number;
+  name: string;
+}
 
 /**
  * End every session of a customer (and so every device they are signed in on). Their account, cart,
- * orders and addresses stay as they are; they sign in again with their password. An admin cannot
- * end their own sessions this way. The caller expires the customer's cached session read.
+ * orders and addresses stay as they are; they sign in again with their password. The caller expires
+ * the customer's cached session read.
+ *
+ * Ending sessions is an access write: it runs through withAccessChange, which re-reads the actor
+ * inside the access-write lock and records `user.signed_out` (via "customers") with the change. A
+ * staff account is no customer, so it answers NOT_FOUND, as the customer sheet does: signing staff
+ * out is for `users.sign_out`, under the rank rules of the Users area. The actor's own account is
+ * staff too, and refused first, in words that say why.
  */
 export async function signOutCustomerEverywhere(userId: string): Promise<ActionResult<{ signedOut: number }>> {
-  const admin = await requireAdmin();
-  if (admin.id === userId) return fail("FORBIDDEN", SIGN_OUT_SELF_MESSAGE);
+  const auth = await authorize("customers.manage");
+  if (!auth.ok) return auth;
+  const actorId = auth.data.user.id;
+  if (actorId === userId) return fail("FORBIDDEN", SIGN_OUT_SELF_MESSAGE);
 
-  const customer = await db.user.findUnique({ where: { id: userId }, select: { firstName: true, lastName: true } });
-  if (!customer) return fail("NOT_FOUND", "This customer no longer exists.");
+  const result = await withAccessChange<SignedOutCustomer>(actorId, async (tx, actor) => {
+    // The actor as the lock sees them: a role that lost the key a moment ago is refused now.
+    if (!actor.permissions.includes("customers.manage")) return fail("FORBIDDEN", NOT_ALLOWED_MESSAGE);
+    const customer = await tx.user.findFirst({
+      where: { id: userId, ...CUSTOMER_WHERE },
+      select: { id: true, firstName: true, lastName: true, email: true },
+    });
+    if (!customer) return fail("NOT_FOUND", CUSTOMER_GONE_MESSAGE);
 
-  // Expired rows go too, but only the live sessions are devices that were signed in, as the sheet lists them.
-  const [signedOut] = await db.$transaction([
-    db.session.count({ where: { userId, expiresAt: { gt: new Date() } } }),
-    db.session.deleteMany({ where: { userId } }),
-  ]);
-  const name = `${customer.firstName} ${customer.lastName}`;
+    // Expired rows go too, but only the live sessions are devices that were signed in, as the sheet lists them.
+    const signedOut = await tx.session.count({ where: { userId, expiresAt: { gt: new Date() } } });
+    await endSessions(tx, userId);
+    const change: AccessChange<SignedOutCustomer> = {
+      value: { signedOut, name: `${customer.firstName} ${customer.lastName}` },
+      event: {
+        action: "user.signed_out",
+        target: userTarget(customer),
+        details: { sessionsEnded: signedOut, via: "customers" },
+      },
+    };
+    return ok(change);
+  });
+  if (!result.ok) return result;
+
+  const { signedOut, name } = result.data;
   const message =
     signedOut === 0
       ? `${name} was not signed in anywhere.`

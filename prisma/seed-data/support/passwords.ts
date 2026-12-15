@@ -1,9 +1,9 @@
 /**
- * Password hashes for seeded accounts.
+ * Password hashes for seeded accounts and for the db:* staff scripts.
  *
- * The app hashes with bcrypt in src/lib/auth/password.ts, which the seed cannot import (it is marked
- * "server-only"), so the cost factor is repeated here and an integration test signs in against the
- * seeded hashes with the app's own verifyPassword.
+ * The app hashes with bcrypt in src/lib/auth/password.ts, which the seed and the scripts cannot import
+ * (it is marked "server-only"), so the cost factor is repeated here and the tests sign in against the
+ * hashes with the app's own verifyPassword.
  *
  * Two departures from the app, both so that two seed runs write identical rows:
  * - Accounts people sign in with get a salt derived from their email address instead of a random one.
@@ -42,6 +42,15 @@ function bcryptPrefix(): string {
 export function hashSeedPassword(password: string, email: string): Promise<string> {
   const salt = `${bcryptPrefix()}${bcryptCharacters(`seed-salt:${email}`, SALT_LENGTH)}`;
   return bcrypt.hash(password, salt);
+}
+
+/**
+ * bcrypt hash of `password` with a random salt, as the app's hashPassword makes it: for the accounts
+ * `npm run db:seed:staff` and `npm run db:grant-owner` write into a database that is kept, where
+ * nothing has to come out the same twice.
+ */
+export function hashNewPassword(password: string): Promise<string> {
+  return bcrypt.hash(password, SEED_BCRYPT_COST);
 }
 
 /** A well-formed bcrypt hash that no password matches: the account exists but cannot be signed in to. */

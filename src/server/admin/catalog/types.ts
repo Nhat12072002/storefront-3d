@@ -4,6 +4,7 @@
  * them with `import type`.
  */
 import type { RenderCaptureOptions } from "@/components/three/render/render-capture";
+import type { ProductFieldGroup } from "@/domain/access/product-groups";
 import type { ProductRenderInput } from "@/components/three/render/render-input";
 import type { ProductStatus } from "@/generated/prisma/enums";
 import type { Money } from "@/lib/money";
@@ -149,6 +150,36 @@ export interface AdminPictures {
   missingColorNames: string[];
 }
 
+/**
+ * What the signed-in staff member may change on this sheet, decided on the server from their role
+ * (src/domain/access/product-groups.ts): modes, flags and the words of each lock, never the role's
+ * key set. A locked group still shows, and posts its values unchanged; the save ignores it.
+ */
+export interface AdminProductSheetAccess {
+  /**
+   * "edit": the sheet saves, its locked groups as they are. "stock": a role that may count stock and
+   * nothing else; the sheet is view only and the stock form saves the counts. "view": nothing saves.
+   */
+  mode: "edit" | "stock" | "view";
+  /** The note above a sheet that does not save ("View only. Your role, Viewer, can't change products."). */
+  viewOnlyNote: string | null;
+  /** The LockedNote of each locked group, null when the role may change it. */
+  locks: Readonly<Record<ProductFieldGroup, string | null>>;
+  /**
+   * The statuses the status choice offers: the current one and those the role may move it to. Empty
+   * when the status is locked; then `locks.status` says why, as it does when only some moves are.
+   */
+  statuses: ProductStatus[];
+  /** Archive in the header: products.archive. */
+  canArchive: boolean;
+  /** Add a variant: products.edit. The dialog asks for a price and first units only with the keys for them. */
+  canAddVariant: boolean;
+  canSetVariantPrice: boolean;
+  canSetVariantStock: boolean;
+  /** The LockedNote of the pictures' render and save buttons, null with products.pictures. */
+  picturesLock: string | null;
+}
+
 /** Everything the product sheet shows and edits. */
 export interface AdminProductSheet {
   id: string;
@@ -187,6 +218,8 @@ export interface AdminProductSheet {
   salesCount: number;
   ratingAverage: number;
   ratingCount: number;
+  /** What the signed-in staff member may change here. */
+  access: AdminProductSheetAccess;
 }
 
 /** One line of the category list. */

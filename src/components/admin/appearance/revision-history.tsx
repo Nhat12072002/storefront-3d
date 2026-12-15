@@ -31,6 +31,8 @@ export interface RevisionHistoryProps {
   revisions: readonly AppearanceRevisionRow[];
   /** How many versions are kept. */
   limit: number;
+  /** Offer Restore and Undo last save (`appearance.edit`); without it the history is only read. */
+  canRestore: boolean;
 }
 
 /**
@@ -38,9 +40,9 @@ export interface RevisionHistoryProps {
  * newest, so a restore can be undone like any other save. "Undo last save" restores the version
  * before the one the store shows.
  */
-export function RevisionHistory({ revisions, limit }: RevisionHistoryProps) {
+export function RevisionHistory({ revisions, limit, canRestore }: RevisionHistoryProps) {
   const [newest, previous] = revisions;
-  const canUndo = Boolean(newest?.isCurrent && previous);
+  const canUndo = canRestore && Boolean(newest?.isCurrent && previous);
 
   return (
     <Panel
@@ -83,7 +85,7 @@ export function RevisionHistory({ revisions, limit }: RevisionHistoryProps) {
                   {revision.authorName ? ` · ${revision.authorName}` : ""} · {templateName(revision.template)}, {revision.mode}
                 </span>
               </span>
-              {revision.isCurrent ? null : (
+              {revision.isCurrent || !canRestore ? null : (
                 <ConfirmDialog
                   triggerLabel="Restore"
                   triggerVariant="secondary"

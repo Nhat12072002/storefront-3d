@@ -4,8 +4,9 @@ import { useRef } from "react";
 
 import { removeNewsletterSubscriberAction } from "@/actions/admin/engagement";
 import { ConfirmDialog } from "@/components/admin/kit/confirm-dialog";
+import { focusWhenSettled } from "@/components/admin/kit/focus";
 
-import { focusWhenSettled, SUBSCRIBERS_EMPTY_ID } from "./focus-after-change";
+import { SUBSCRIBERS_EMPTY_ID } from "./subscriber-focus";
 
 /** Marks each row's action group, so the focus can find the row that took a removed one's place. */
 const GROUP_SELECTOR = "[data-subscriber-actions]";

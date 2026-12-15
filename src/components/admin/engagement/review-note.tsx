@@ -4,12 +4,11 @@ import { AlertCircle, Check } from "lucide-react";
 import { useEffect, useRef, useSyncExternalStore, useTransition } from "react";
 
 import { setReviewStatusAction } from "@/actions/admin/engagement";
+import { focusWhenSettled } from "@/components/admin/kit/focus";
 import { Button } from "@/components/ui/button";
 import { ICON_PROPS } from "@/components/ui/icon";
 import type { ReviewStatus } from "@/generated/prisma/enums";
 import { cn } from "@/lib/utils";
-
-import { focusWhenSettled } from "./focus-after-change";
 
 /*
  * The moderation note: one line above the reviews table that says what the last change did and, for

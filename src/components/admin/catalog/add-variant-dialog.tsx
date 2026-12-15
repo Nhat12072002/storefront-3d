@@ -11,6 +11,7 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Swatch } from "@/components/ui/swatch";
+import { cn } from "@/lib/utils";
 import type { CatalogLimits } from "@/lib/validation/admin/catalog";
 import type { AdminColorOption } from "@/server/admin";
 import { IDLE_FORM_STATE, type FormState } from "@/types/action";
@@ -19,6 +20,16 @@ import { MoneyInput } from "./sheet-sections";
 import { suggestSku } from "./sku";
 
 const ADDED_FALLBACK_MESSAGE = "The variant is added.";
+
+/** What the variant gets for the fields the role may not set: worded for the dialog, not as a refusal. */
+function lockedFieldsNote(canSetPrice: boolean, canSetStock: boolean): string {
+  if (!canSetPrice && !canSetStock) {
+    return "It sells at the product's price and starts with none on the shelf: someone who manages prices and stock sets those.";
+  }
+  return canSetPrice
+    ? "It starts with none on the shelf: someone who manages stock counts it."
+    : "It sells at the product's price: someone who manages prices can give it its own.";
+}
 
 export interface AddVariantDialogProps {
   open: boolean;
@@ -30,16 +41,21 @@ export interface AddVariantDialogProps {
   /** The colours the product already comes in, offered first. */
   ownColorKeys: readonly string[];
   limits: CatalogLimits;
+  /** The role may set prices (products.price): without it the field is left out and the variant sells at the product's price. */
+  canSetPrice: boolean;
+  /** The role may set stock (products.stock): without it the field is left out and the variant starts with none on the shelf. */
+  canSetStock: boolean;
   onAdded: (message: string) => void;
 }
 
 /**
  * Adds a variant to the product in a dialog: a colour of the catalogue, an optional finish and
  * size, a SKU (suggested from the slug, the colour and the finish until it is typed over), its own
- * price and its first units. Remounted for every opening, so each one starts clean.
+ * price and its first units, those two only for a role that may set them. Remounted for every
+ * opening, so each one starts clean.
  */
 export function AddVariantDialog(props: AddVariantDialogProps) {
-  const { open, onOpenChange, productId, productSlug, colors, ownColorKeys, limits, onAdded } = props;
+  const { open, onOpenChange, productId, productSlug, colors, ownColorKeys, limits, canSetPrice, canSetStock, onAdded } = props;
   const formId = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const colorRef = useRef<HTMLSelectElement>(null);
@@ -125,7 +141,7 @@ export function AddVariantDialog(props: AddVariantDialogProps) {
             <Input name="size" maxLength={limits.size} autoComplete="off" />
           </Field>
         </div>
-        <div className="grid gap-6 md:grid-cols-3">
+        <div className={cn("grid gap-6", canSetPrice && canSetStock ? "md:grid-cols-3" : "md:grid-cols-2")}>
           <Field label="SKU" error={fieldError("sku")} isRequired>
             <Input
               name="sku"
@@ -137,13 +153,20 @@ export function AddVariantDialog(props: AddVariantDialogProps) {
               className="type-figure uppercase"
             />
           </Field>
-          <Field label="Price" hint="Empty: the product's price." error={fieldError("price")} isOptional>
-            <MoneyInput name="price" defaultValue="" />
-          </Field>
-          <Field label="On the shelf" error={fieldError("stock")} isRequired>
-            <Input name="stock" defaultValue="0" inputMode="numeric" autoComplete="off" className="type-figure" />
-          </Field>
+          {canSetPrice ? (
+            <Field label="Price" hint="Empty: the product's price." error={fieldError("price")} isOptional>
+              <MoneyInput name="price" defaultValue="" />
+            </Field>
+          ) : null}
+          {canSetStock ? (
+            <Field label="On the shelf" error={fieldError("stock")} isRequired>
+              <Input name="stock" defaultValue="0" inputMode="numeric" autoComplete="off" className="type-figure" />
+            </Field>
+          ) : null}
         </div>
+        {canSetPrice && canSetStock ? null : (
+          <p className="text-caption text-fg-muted">{lockedFieldsNote(canSetPrice, canSetStock)}</p>
+        )}
         {notice ? (
           <FormNotice ref={noticeRef} tone="error">
             {notice}
