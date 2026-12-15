@@ -7,6 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-15
+
+Bolder 3D. The home page turns the Okuri TT-1 once round as you scroll and takes
+the Calder Drift apart, product pages turn all the way round, and every live 3D
+view starts without freezing the page.
+
+### Added
+
+- Home: One turn, a new section after Best sellers. Scrolling turns the Okuri
+  TT-1 once round. It stops at the platter, the arm, the plinth, the drive and
+  the output, each with figures from its spec sheet. The finish, the price and
+  Add to cart stay in view all the way. A ruler or the keyboard turns it stop by
+  stop, the platter spins at 33⅓ or 45 rpm when asked, and "Skip the turn" goes
+  straight to the next section. With reduced motion, or without scripts, the
+  turn rests as a sheet of its four views; without 3D, it turns through its
+  stills.
+- Home: Anatomy, in place of the Detail section. The Calder Drift comes apart as
+  it scrolls past, drawn as a parts drawing: a numbered dot on each part and a
+  parts list with its material or spec. Product pages of over-ear headphones
+  have the same section, "{name}, taken apart."
+- Product pages: the 3D view turns all the way round instead of stopping at
+  150°. It settles on the nearest 45° when let go. Chips glide to the front,
+  three-quarter, side, back and top views, "Turn once" makes one slow
+  revolution, and a Parts list turns it to face any part, taking it apart first
+  for a part inside. A ruler under the view shows the angle. On the keyboard,
+  Shift with an arrow turns 45°, Page Up and Page Down turn 90°, and End shows
+  the back.
+- Product pages: the 3D view opens from a "Turn in 3D" button on the main
+  picture or from a sideways drag on it, and its thumbnail reads "360°".
+- The products of a collection turn a quarter, one after another, when you
+  point at the collection or tab to it.
+- Pause motion on the home hero now holds for the rest of the visit: the
+  platter does not start on its own and the 3D view skips its opening swing.
+- Stills for the new views: the TT-1 from three more sides and every over-ear
+  product taken apart, with where each part sits
+  (`npm run assets:render -- --kind turn,anatomy`).
+
+### Changed
+
+- Live 3D views start much faster and without freezing the page. Textures are
+  made in the background, models are built ahead in short steps, every shader
+  is ready before the first frame, and only one view starts at a time.
+- At most two live 3D views run at once across the store. A view you can see
+  takes the place of one you cannot, and a view that is still draws nothing.
+- The home sections are numbered in their new order: One turn is 03,
+  Collections 04, Anatomy 05 and Featured 06.
+
+### Fixed
+
+- The best sellers on the home page no longer push the page down after it
+  loads, so a link to a later section lands on it.
+- Labels and figures in a mono typeface no longer rewrap when the typeface
+  arrives, which made the home page jump on phones.
+
 ## [0.4.0] - 2026-12-15
 
 Staff accounts with roles. The admin opens to staff by permission, each role
@@ -312,7 +366,8 @@ render pipeline. No storefront pages yet.
   a headless render route and script, rendered product images and Open Graph cards.
 - Documentation: the README, code conventions, Next.js 16 notes and the catalogue plan.
 
-[Unreleased]: https://github.com/Nhat12072002/storefront-3d/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Nhat12072002/storefront-3d/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Nhat12072002/storefront-3d/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Nhat12072002/storefront-3d/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/Nhat12072002/storefront-3d/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/Nhat12072002/storefront-3d/compare/v0.3.0...v0.3.1

@@ -2,6 +2,7 @@ import { LineCurve3, Matrix4, TorusGeometry, Vector3, type BufferGeometry } from
 
 import { buildLathe, roundedDiscProfile, type LathePoint } from "../../geometry/lathe";
 import { buildSweep, circleSection, superellipseSection, type Section } from "../../geometry/sweep";
+import { completeSteps } from "../shared/geometry-prebuild";
 import { buildKnob } from "../shared/knob-geometry";
 import { computeArmPath, HEADSHELL_REACH, tubeShareAtZ, type ArmPath } from "./arm-path";
 import { buildHeadshell } from "./headshell-geometry";
@@ -136,14 +137,27 @@ function antiSkate(set: PartSet, detachable: boolean) {
 
 /** The whole arm in its frame; `detachable` selects the S-shaped arm with a detachable headshell. */
 export function buildTonearm(arm: ArmLayout, detachable: boolean): { parts: PartSet; armPath: ArmPath } {
+  return completeSteps(tonearmSteps(arm, detachable));
+}
+
+/**
+ * The same build a few sub-assemblies at a time: it pauses (yields) between them, so the geometry
+ * prebuild spreads the arm over several short tasks (geometry-prebuild.ts) instead of one of up to
+ * 70 ms. The parts, their order and the result are those of buildTonearm, which runs it through.
+ */
+export function* tonearmSteps(arm: ArmLayout, detachable: boolean): Generator<void, { parts: PartSet; armPath: ArmPath }, undefined> {
   const set = emptyPartSet();
   const armPath = computeArmPath(arm, detachable);
   bearing(set, arm, detachable);
+  yield;
   tube(set, armPath, detachable);
+  yield;
   counterweight(set, arm, detachable);
   armRest(set, armPath, arm, detachable);
+  yield;
   cueLift(set, arm);
   antiSkate(set, detachable);
+  yield;
   const headshell = buildHeadshell({
     detachable,
     stylusZ: detachable ? HEADSHELL_REACH.detachable : HEADSHELL_REACH.fixed,

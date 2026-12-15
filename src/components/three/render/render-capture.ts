@@ -6,8 +6,10 @@
  * (ProductRenderScene's onReady). The render pages expose it to the script instead: they set
  * `window.__RENDER_STATE__` to "ready" once the scene has settled (or "error" with
  * `__RENDER_ERROR__`), and the script calls `window.__RENDER_CAPTURE__`, which returns the encoded
- * image as a data URL.
+ * image as a data URL. When the input names parts (`anchors`), `window.__RENDER_ANCHORS__` holds
+ * where each falls on the still by then.
  */
+import type { RenderAnchor } from "./render-input";
 
 export type RenderState = "loading" | "ready" | "error";
 
@@ -22,6 +24,7 @@ declare global {
     __RENDER_STATE__?: RenderState;
     __RENDER_ERROR__?: string;
     __RENDER_CAPTURE__?: (options: RenderCaptureOptions) => Promise<string>;
+    __RENDER_ANCHORS__?: readonly RenderAnchor[];
   }
 }
 
@@ -72,7 +75,8 @@ export function createStillCapture({ source, width, height, background }: Captur
   };
 }
 
-/** Registers `window.__RENDER_CAPTURE__` (data URLs) for the script. */
-export function installRenderCapture(capture: StillCapture) {
+/** Registers `window.__RENDER_CAPTURE__` (data URLs) and the parts' positions for the script. */
+export function installRenderCapture(capture: StillCapture, anchors: readonly RenderAnchor[]) {
   window.__RENDER_CAPTURE__ = async (options) => readAsDataUrl(await capture(options));
+  window.__RENDER_ANCHORS__ = anchors;
 }

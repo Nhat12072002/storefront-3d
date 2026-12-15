@@ -13,16 +13,21 @@ import { getTurntableMaterials, useLabelMaterial, useLabelPrintMaterial } from "
  * plinth (body finish) and carries strobe dots in the accent finish. Named parts: platter, mat,
  * record.
  */
-function usePlatterGeometries(layout: TurntableLayout): PlatterGeometries & { dispose(): void } {
-  return useDisposable(() => {
-    const parts = buildPlatterGeometries(layout);
-    const all = [parts.platter, parts.dots, parts.bearing, parts.mat, parts.spindle, parts.record?.vinyl, parts.record?.grooves, parts.record?.label];
-    return { ...parts, dispose: () => all.forEach((geometry) => geometry?.dispose()) };
-  }, `${turntableLayoutKey(layout)}:platter`);
+export type PlatterSet = PlatterGeometries & { dispose(): void };
+
+/** The platter's geometries with one dispose for them all (built ahead by geometry-plan.ts). */
+export function buildPlatterSet(layout: TurntableLayout): PlatterSet {
+  const parts = buildPlatterGeometries(layout);
+  const all = [parts.platter, parts.dots, parts.bearing, parts.mat, parts.spindle, parts.record?.vinyl, parts.record?.grooves, parts.record?.label];
+  return { ...parts, dispose: () => all.forEach((geometry) => geometry?.dispose()) };
+}
+
+export function platterGeometryKey(layout: TurntableLayout): string {
+  return `${turntableLayoutKey(layout)}:platter`;
 }
 
 export function Platter({ layout, materials }: { layout: TurntableLayout; materials: ColorwayMaterials }) {
-  const geometries = usePlatterGeometries(layout);
+  const geometries = useDisposable(() => buildPlatterSet(layout), platterGeometryKey(layout));
   const studio = getStudioMaterials();
   const vinyl = getTurntableMaterials();
   const label = useLabelMaterial(materials.detail);

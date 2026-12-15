@@ -1,5 +1,6 @@
 import { fbm, smoothstep, tileFbm, tileNoise, valueNoise, worley } from "./noise";
-import { heightToNormalData, sampleField, type TextureRecipe } from "./texture-cache";
+import { heightToNormalData, sampleField } from "./texture-fields";
+import type { TextureRecipe } from "./texture-recipe";
 
 /**
  * Texture recipes, all generated in code (no image downloads). Sizes and tile lengths are chosen

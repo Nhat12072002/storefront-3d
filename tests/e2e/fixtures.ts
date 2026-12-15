@@ -44,6 +44,10 @@ export const PRODUCTS = {
   sottoOne: { slug: "sotto-one", name: "Sotto One", category: "Headphones", categorySlug: "headphones" },
   /** One option per colour, so it adds to the cart straight away; above the free-shipping line. */
   calderCan: { slug: "calder-can", name: "Calder Can" },
+  /** A turntable: its front still stands at azimuth -28° (332°), 21° up; its side still at 90°, 9° up. */
+  okuriTt1: { slug: "okuri-tt1", name: "Okuri TT-1" },
+  /** Over-ear headphones whose cups come apart: the driver inside is only seen with them open. */
+  calderDrift: { slug: "calder-drift", name: "Calder Drift" },
 } as const;
 
 export interface ProductRef {
@@ -70,6 +74,20 @@ export async function openProduct(page: Page, product: ProductRef): Promise<Loca
   const top = productTop(page, product);
   await expect(top.getByRole("heading", { level: 1, name: product.name })).toBeVisible({ timeout: FIRST_VISIT_TIMEOUT_MS });
   return top;
+}
+
+/**
+ * Waits until React has hydrated `element`, the moment its handlers start to answer: a click or a
+ * drag before then is lost. Waiting for "networkidle" is not enough for that under the dev server,
+ * where hydration can still run after the network has gone quiet. React marks a node it has
+ * hydrated with its props (a `__reactProps$…` key), which is what this looks for.
+ */
+export async function waitForHydration(element: Locator): Promise<void> {
+  await expect
+    .poll(() => element.evaluate((node) => Object.keys(node).some((key) => key.startsWith("__reactProps$"))), {
+      timeout: FIRST_VISIT_TIMEOUT_MS,
+    })
+    .toBe(true);
 }
 
 /**

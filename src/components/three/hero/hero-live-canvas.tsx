@@ -23,7 +23,8 @@ const INITIAL_FOV = widenFov(DEFAULT_VIEW_PRESETS.hero.fov, HERO_LENS_WIDEN);
 /**
  * Entry of the lazy 3D chunk of the home hero: one managed canvas (budgeted, paused offscreen,
  * disposed on unmount) holding the hero scene. Like every managed canvas it draws nothing until
- * the scene's shaders have compiled, so the page never freezes for them. It never takes pointer
+ * the scene's shaders have compiled, so the page never freezes for them; a swatch change (the
+ * compile key) holds the last frame until the new colourway's programs have linked. It never takes pointer
  * events: the page under and around it (swatches, links) stays usable, and the motion reads the
  * pointer from the window.
  */
@@ -33,7 +34,15 @@ export function HeroLiveCanvas({ isActive, onFailure, onLost, ...scene }: HeroLi
   useEffect(() => () => reportLost(), []);
 
   return (
-    <ManagedCanvas isActive={isActive} quality={scene.quality} fov={INITIAL_FOV} onFailure={onFailure} className="pointer-events-none!">
+    <ManagedCanvas
+      isActive={isActive}
+      quality={scene.quality}
+      fov={INITIAL_FOV}
+      onFailure={onFailure}
+      compileKey={scene.colorKey}
+      stage="hero"
+      className="pointer-events-none!"
+    >
       <HeroScene {...scene} />
     </ManagedCanvas>
   );

@@ -5,14 +5,14 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo } from "react";
 
 import { installRenderCapture, setRenderState, type StillCapture } from "./render-capture";
-import { decodeRenderInput, productRenderInputSchema, RENDER_INPUT_PARAM } from "./render-input";
+import { decodeRenderInput, productRenderInputSchema, RENDER_INPUT_PARAM, type RenderAnchor } from "./render-input";
 
 const ProductRenderScene = dynamic(() => import("./product-render-scene").then((module) => module.ProductRenderScene), {
   ssr: false,
 });
 
-function handleReady(capture: StillCapture) {
-  installRenderCapture(capture);
+function handleReady(capture: StillCapture, anchors: readonly RenderAnchor[]) {
+  installRenderCapture(capture, anchors);
   setRenderState("ready");
 }
 

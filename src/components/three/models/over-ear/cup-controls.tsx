@@ -7,10 +7,11 @@ import { buildLathe, roundedDiscProfile, type LathePoint } from "../../geometry/
 import { buildSlab } from "../../geometry/rounded-slab";
 import { getStudioMaterials } from "../../materials/studio-materials";
 import type { ColorwayMaterials } from "../../materials/use-colorway-materials";
+import { completeSteps } from "../shared/geometry-prebuild";
 import { useDisposableRecord } from "../shared/use-disposable";
 import { useLedMaterial } from "../shared/use-synced-materials";
 import { localTheta, wallPlacement, type CupSide, type WallPlacement } from "./cup-frame";
-import type { OverEarLayout } from "./layout";
+import { layoutKey, type OverEarLayout } from "./layout";
 
 /**
  * Controls on the cup's side wall: a knurled volume dial and a button on the right cup; a mode
@@ -53,25 +54,47 @@ function buildKnurledDial(): BufferGeometry {
   return geometry;
 }
 
-function useControlGeometries() {
-  return useDisposableRecord(
-    () => ({
-      dial: buildKnurledDial(),
-      button: buildSlab({ shape: { ...BUTTON, n: 2.4 }, thickness: BUTTON.thickness, backRadius: 0.0003, frontRadius: 0.0006, frontDome: 0.0002 }, 48),
-      port: buildSlab({ shape: { ...PORT, n: 3.2 }, thickness: 0.0008, backRadius: 0.0002, frontRadius: 0.0003 }, 40),
-      led: buildLathe(roundedDiscProfile(LED.radius, 0.0004, 0.0002), 24),
-      socket: buildLathe(
-        [
-          [SOCKET.inner, SOCKET.depth * 0.2],
-          [SOCKET.inner, SOCKET.depth],
-          [SOCKET.outer, SOCKET.depth],
-          [SOCKET.outer, 0],
-        ],
-        40,
-      ),
-    }),
-    "cup-controls",
+export interface ControlGeometries {
+  dial: BufferGeometry;
+  button: BufferGeometry;
+  port: BufferGeometry;
+  led: BufferGeometry;
+  socket: BufferGeometry;
+}
+
+/**
+ * The controls' geometry, one piece a step (the knurled dial and the rounded slabs are each a few
+ * thousand vertices): the prebuild runs a step per task, a model that mounts without it runs them
+ * all (completeSteps).
+ */
+export function* controlGeometrySteps(): Generator<void, ControlGeometries, undefined> {
+  const dial = buildKnurledDial();
+  yield;
+  const button = buildSlab({ shape: { ...BUTTON, n: 2.4 }, thickness: BUTTON.thickness, backRadius: 0.0003, frontRadius: 0.0006, frontDome: 0.0002 }, 48);
+  yield;
+  const port = buildSlab({ shape: { ...PORT, n: 3.2 }, thickness: 0.0008, backRadius: 0.0002, frontRadius: 0.0003 }, 40);
+  yield;
+  const led = buildLathe(roundedDiscProfile(LED.radius, 0.0004, 0.0002), 24);
+  const socket = buildLathe(
+    [
+      [SOCKET.inner, SOCKET.depth * 0.2],
+      [SOCKET.inner, SOCKET.depth],
+      [SOCKET.outer, SOCKET.depth],
+      [SOCKET.outer, 0],
+    ],
+    40,
   );
+  return { dial, button, port, led, socket };
+}
+
+/** The controls' prebuild key: the same pieces for every layout, keyed by it so models never share one. */
+export function controlGeometryKey(layout: OverEarLayout): string {
+  return `${layoutKey(layout)}:controls`;
+}
+
+/** One build of the controls for both cups of a model. */
+export function useControlGeometries(layout: OverEarLayout): ControlGeometries {
+  return useDisposableRecord(() => completeSteps(controlGeometrySteps()), controlGeometryKey(layout));
 }
 
 function OnWall({ placement, children }: { placement: WallPlacement; children: ReactNode }) {
@@ -85,14 +108,14 @@ function OnWall({ placement, children }: { placement: WallPlacement; children: R
 interface CupControlsProps {
   side: CupSide;
   layout: OverEarLayout;
+  geometries: ControlGeometries;
   materials: ColorwayMaterials;
   /** Local z of the middle of the housing. */
   wallZ: number;
 }
 
 /** Controls of a wireless cup. */
-export function WirelessControls({ side, layout, materials, wallZ }: CupControlsProps) {
-  const geometries = useControlGeometries();
+export function WirelessControls({ side, layout, geometries, materials, wallZ }: CupControlsProps) {
   const studio = getStudioMaterials();
   const led = useLedMaterial(materials.detail);
   const place = (angle: number, offset = 0) => wallPlacement(layout.cup, localTheta(side, angle), wallZ, offset);
@@ -125,8 +148,7 @@ export function WirelessControls({ side, layout, materials, wallZ }: CupControls
 }
 
 /** Cable socket of a wired cup. */
-export function CableSocket({ side, layout, wallZ }: Omit<CupControlsProps, "materials">) {
-  const geometries = useControlGeometries();
+export function CableSocket({ side, layout, geometries, wallZ }: Omit<CupControlsProps, "materials">) {
   const studio = getStudioMaterials();
   return (
     <OnWall placement={wallPlacement(layout.cup, localTheta(side, SOCKET.angle), wallZ, -0.0008)}>

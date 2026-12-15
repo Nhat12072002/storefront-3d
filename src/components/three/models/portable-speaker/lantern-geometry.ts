@@ -3,6 +3,7 @@ import type { BufferGeometry } from "three";
 import { buildLathe, roundedDiscProfile, type LathePoint } from "../../geometry/lathe";
 import { mergeParts } from "../../geometry/parts";
 import { buildSlab } from "../../geometry/rounded-slab";
+import { completeSteps } from "../shared/geometry-prebuild";
 import { buildKnob } from "../shared/knob-geometry";
 import { filletProfile } from "./fillet-profile";
 import { buildGlyph } from "./glyphs";
@@ -202,6 +203,16 @@ function brandMark(size: PortableSize): BufferGeometry {
 }
 
 export function buildLanternGeometries(size: PortableSize): LanternGeometries {
+  return completeSteps(lanternGeometrySteps(size));
+}
+
+/**
+ * The same build a part or two at a time: it pauses (yields) between them, so the geometry
+ * prebuild spreads the lantern over several short tasks (geometry-prebuild.ts) instead of one of
+ * up to 190 ms. The parts, the order they are built in and the result are those of
+ * buildLanternGeometries, which runs it through.
+ */
+export function* lanternGeometrySteps(size: PortableSize): Generator<void, LanternGeometries, undefined> {
   const radius = size.width / 2;
   const y = lanternHeights(size);
   const grilleAt = (height: number) => bodyRadius(size, height) - LANTERN.grilleRecess;
@@ -216,29 +227,33 @@ export function buildLanternGeometries(size: PortableSize): LanternGeometries {
   foot.dispose();
   // Keys stand 1.2 mm proud of the cap; the symbols sit on their crowns.
   const glyphTop = y.capTop + 0.0013;
-  return {
-    body: buildBody(size),
-    grille: buildLathe(
-      [
-        [grilleAt(y.grilleBottom), y.grilleBottom + LANTERN.trimHeight - 0.0006],
-        [grilleAt(y.grilleTop), y.grilleTop + 0.0006],
-      ],
-      SEGMENTS,
-    ),
-    trims: buildTrims(size),
-    dial: buildKnob({ radius: LANTERN.dial.radius, height: LANTERN.dial.height, chamfer: 0.0011, ridges: LANTERN.dial.ridges, knurlShare: 0.72, dish: 0.0006 }).translate(0, y.capTop - 0.0003, 0),
-    diffuser: buildDiffuser(size),
-    glyphs: mergeParts([
-      ...(["bluetooth", "play"] as const).map((name, index) => {
-        const angle = (index === 0 ? -1 : 1) * LANTERN.keyAzimuth;
-        return buildGlyph(name, 0.0036)
-          .rotateX(-Math.PI / 2)
-          .translate(Math.sin(angle) * LANTERN.keyRing, glyphTop, Math.cos(angle) * LANTERN.keyRing);
-      }),
-      dialMark(y.capTop),
-      brandMark(size),
-    ]),
-    feet,
-    port: buildLathe(roundedDiscProfile(radius * 0.5, 0.0004, 0.0002), 64).translate(0, LANTERN.feet - 0.0005, 0),
-  };
+  yield;
+  const body = buildBody(size);
+  const grille = buildLathe(
+    [
+      [grilleAt(y.grilleBottom), y.grilleBottom + LANTERN.trimHeight - 0.0006],
+      [grilleAt(y.grilleTop), y.grilleTop + 0.0006],
+    ],
+    SEGMENTS,
+  );
+  yield;
+  const trims = buildTrims(size);
+  yield;
+  const dial = buildKnob({ radius: LANTERN.dial.radius, height: LANTERN.dial.height, chamfer: 0.0011, ridges: LANTERN.dial.ridges, knurlShare: 0.72, dish: 0.0006 }).translate(0, y.capTop - 0.0003, 0);
+  yield;
+  const diffuser = buildDiffuser(size);
+  yield;
+  const symbols: BufferGeometry[] = [];
+  for (const [index, name] of (["bluetooth", "play"] as const).entries()) {
+    const angle = (index === 0 ? -1 : 1) * LANTERN.keyAzimuth;
+    symbols.push(
+      buildGlyph(name, 0.0036)
+        .rotateX(-Math.PI / 2)
+        .translate(Math.sin(angle) * LANTERN.keyRing, glyphTop, Math.cos(angle) * LANTERN.keyRing),
+    );
+    yield;
+  }
+  const glyphs = mergeParts([...symbols, dialMark(y.capTop), brandMark(size)]);
+  const port = buildLathe(roundedDiscProfile(radius * 0.5, 0.0004, 0.0002), 64).translate(0, LANTERN.feet - 0.0005, 0);
+  return { body, grille, trims, dial, diffuser, glyphs, feet, port };
 }

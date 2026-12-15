@@ -2,16 +2,10 @@ import { Color, MeshPhysicalMaterial, type Texture } from "three";
 
 import type { SurfaceFinish } from "@/lib/three/model-descriptor";
 
-import {
-  BRUSHED_NORMAL,
-  BRUSHED_ROUGHNESS,
-  FABRIC_NORMAL,
-  LEATHER_NORMAL,
-  WOOD_COLOR,
-  WOOD_COLOR_MEAN,
-  WOOD_ORM,
-} from "./procedural-textures";
-import { getTexture, type TextureRecipe } from "./texture-cache";
+import { FINISH_TEXTURES, type FinishTextures } from "./finish-textures";
+import { WOOD_ORM } from "./procedural-textures";
+import { getTexture } from "./texture-cache";
+import type { TextureRecipe } from "./texture-recipe";
 
 /**
  * One physically based material per SurfaceFinish.
@@ -35,12 +29,8 @@ export interface FinishScalars {
   normalScale: number;
 }
 
-interface FinishPreset extends FinishScalars {
-  normalMap?: TextureRecipe;
-  ormMap?: TextureRecipe;
-  colorMap?: TextureRecipe;
-  /** Mean of `colorMap`; the colour is divided by it so the average stays on the swatch. */
-  colorMapMean?: number;
+/** A finish's scalars and its textures (finish-textures.ts, shared with the texture plans). */
+interface FinishPreset extends FinishScalars, FinishTextures {
   /** Mix of the sheen colour towards white (fabric fibres catch light paler than their dye). */
   sheenTint: number;
   /** Highlight stretch direction relative to the UV u axis (radians). */
@@ -70,8 +60,7 @@ const FINISH_PRESETS: Record<SurfaceFinish, FinishPreset> = {
     roughness: 0.34,
     anisotropy: 0.75,
     normalScale: 0.25,
-    normalMap: BRUSHED_NORMAL,
-    ormMap: BRUSHED_ROUGHNESS,
+    ...FINISH_TEXTURES["brushed-metal"],
     sheenTint: 0,
     anisotropyRotation: Math.PI / 2,
   },
@@ -81,9 +70,7 @@ const FINISH_PRESETS: Record<SurfaceFinish, FinishPreset> = {
     roughness: 0.58,
     clearcoat: 0.32,
     clearcoatRoughness: 0.28,
-    colorMap: WOOD_COLOR,
-    colorMapMean: WOOD_COLOR_MEAN,
-    ormMap: WOOD_ORM,
+    ...FINISH_TEXTURES.wood,
     sheenTint: 0,
     anisotropyRotation: 0,
   },
@@ -94,7 +81,7 @@ const FINISH_PRESETS: Record<SurfaceFinish, FinishPreset> = {
     sheenRoughness: 0.42,
     specularIntensity: 0.8,
     normalScale: 0.55,
-    normalMap: LEATHER_NORMAL,
+    ...FINISH_TEXTURES.leather,
     sheenTint: 0.3,
     anisotropyRotation: 0,
   },
@@ -105,7 +92,7 @@ const FINISH_PRESETS: Record<SurfaceFinish, FinishPreset> = {
     sheenRoughness: 0.55,
     specularIntensity: 0.5,
     normalScale: 0.9,
-    normalMap: FABRIC_NORMAL,
+    ...FINISH_TEXTURES.fabric,
     sheenTint: 0.28,
     anisotropyRotation: 0,
   },

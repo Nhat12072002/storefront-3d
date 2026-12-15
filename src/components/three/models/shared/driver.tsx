@@ -1,6 +1,7 @@
 "use client";
 
 import type { ThreeElements } from "@react-three/fiber";
+import type { BufferGeometry } from "three";
 
 import { buildLathe, type LathePoint } from "../../geometry/lathe";
 import { getStudioMaterials } from "../../materials/studio-materials";
@@ -8,7 +9,8 @@ import { useDisposableRecord } from "./use-disposable";
 
 /**
  * Dynamic driver (frame, surround, cone, coated dome, magnet) built around +Y with the diaphragm
- * on top. Used inside ear cups and earbud shells; only visible in exploded views.
+ * on top. Used inside ear cups; only visible in exploded views. The model builds the geometry once
+ * (useDriverGeometries) and hands it to each driver it shows.
  */
 const SEGMENTS = 72;
 const ARC_STEPS = 8;
@@ -57,17 +59,34 @@ function driverProfiles(radius: number) {
   return { frame, surround, cone, dome, magnet };
 }
 
-export function Driver({ radius, ...group }: { radius: number } & ThreeElements["group"]) {
-  const geometries = useDisposableRecord(() => {
-    const profiles = driverProfiles(radius);
-    return {
-      frame: buildLathe(profiles.frame, SEGMENTS),
-      surround: buildLathe(profiles.surround, SEGMENTS),
-      cone: buildLathe(profiles.cone, SEGMENTS),
-      dome: buildLathe(profiles.dome, SEGMENTS),
-      magnet: buildLathe(profiles.magnet, SEGMENTS),
-    };
-  }, `driver:${radius}`);
+export type DriverGeometries = Record<"frame" | "surround" | "cone" | "dome" | "magnet", BufferGeometry>;
+
+/** The driver's turned parts for a radius (built ahead by the over-ear geometry plan). */
+export function buildDriverGeometries(radius: number): DriverGeometries {
+  const profiles = driverProfiles(radius);
+  return {
+    frame: buildLathe(profiles.frame, SEGMENTS),
+    surround: buildLathe(profiles.surround, SEGMENTS),
+    cone: buildLathe(profiles.cone, SEGMENTS),
+    dome: buildLathe(profiles.dome, SEGMENTS),
+    magnet: buildLathe(profiles.magnet, SEGMENTS),
+  };
+}
+
+/**
+ * The driver's prebuild key. `owner` names the model (its layout key), so two models on a page
+ * never share a key: a key a mounted model holds is not prebuilt again for the next one.
+ */
+export function driverGeometryKey(owner: string, radius: number): string {
+  return `${owner}:driver:${radius}`;
+}
+
+/** One build of the driver for every driver of a model (both cups show the same part). */
+export function useDriverGeometries(owner: string, radius: number): DriverGeometries {
+  return useDisposableRecord(() => buildDriverGeometries(radius), driverGeometryKey(owner, radius));
+}
+
+export function Driver({ geometries, ...group }: { geometries: DriverGeometries } & ThreeElements["group"]) {
   const studio = getStudioMaterials();
 
   return (

@@ -2,8 +2,11 @@
 
 import { Environment, Lightformer } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
-import { memo, useLayoutEffect, useRef } from "react";
+import { memo, useEffect, useLayoutEffect, useRef } from "react";
 import type { DirectionalLight } from "three";
+
+import { useCanvasRuntime } from "../canvas/canvas-runtime";
+import { useStage } from "./stage-context";
 
 /**
  * Studio lighting rig, built only from local Lightformers rendered into an environment cube
@@ -17,6 +20,11 @@ import type { DirectionalLight } from "three";
  *
  * The rig is described as seen from the camera (camera on +Z). `rigYaw` turns the whole rig with
  * the camera, so every view is lit like a product turned on a turntable under fixed lights.
+ *
+ * On a live stage the key light's shadow map is drawn only when it can have changed: the rig
+ * turned, something on the stage moved (the stage's shadow epoch), the stage was resized or the
+ * compile gate let new materials in. A frame drawn for anything else (a colour fade, a spinning
+ * platter, whose parts are round about its axis) reuses the map. Stills draw it every frame.
  */
 
 const ENVIRONMENT_RESOLUTION = 256;
@@ -50,6 +58,14 @@ const Softboxes = memo(function Softboxes() {
   );
 });
 
+/**
+ * The environment's content, one element for good: drei's Environment redraws its cube and
+ * reflections (six faces and a full PMREM filter) whenever its children change identity, which a
+ * fresh element on every render (a new stage radius during an explode) would do. It applies its
+ * intensity only when it draws, so a new intensity remounts it instead (keyed below).
+ */
+const SOFTBOXES = <Softboxes />;
+
 export interface StudioLightingProps {
   rigYaw: RigYawSource;
   /** Scales the environment; 1 keeps lit dielectric surfaces close to their swatch. */
@@ -75,8 +91,25 @@ export function StudioLighting({
   shadowMapSize = SHADOW_MAP_SIZE,
 }: StudioLightingProps) {
   const scene = useThree((state) => state.scene);
+  const invalidate = useThree((state) => state.invalidate);
+  const { deterministic, shadowEpoch } = useStage();
+  const { compileKey } = useCanvasRuntime();
   const keyLight = useRef<DirectionalLight>(null);
   const lastYaw = useRef<number | null>(null);
+  const lastEpoch = useRef<number | null>(null);
+
+  useLayoutEffect(() => {
+    const light = keyLight.current;
+    if (light) light.shadow.autoUpdate = deterministic;
+  }, [deterministic]);
+
+  // New materials may cast differently (another side, a cut-out map).
+  useEffect(() => {
+    const light = keyLight.current;
+    if (!light) return;
+    light.shadow.needsUpdate = true;
+    invalidate();
+  }, [compileKey, invalidate]);
 
   useLayoutEffect(() => {
     const light = keyLight.current;
@@ -91,9 +124,13 @@ export function StudioLighting({
     camera.far = sceneRadius * 8;
     camera.updateProjectionMatrix();
     light.shadow.needsUpdate = true;
-  }, [sceneRadius]);
+  }, [sceneRadius, shadowMapSize]);
 
   useFrame(() => {
+    if (lastEpoch.current !== shadowEpoch.current) {
+      lastEpoch.current = shadowEpoch.current;
+      if (keyLight.current) keyLight.current.shadow.needsUpdate = true;
+    }
     const yaw = rigYaw.current;
     if (lastYaw.current === yaw) return;
     lastYaw.current = yaw;
@@ -112,8 +149,8 @@ export function StudioLighting({
 
   return (
     <>
-      <Environment resolution={ENVIRONMENT_RESOLUTION} frames={1} environmentIntensity={intensity * RIG_GAIN}>
-        <Softboxes />
+      <Environment key={intensity} resolution={ENVIRONMENT_RESOLUTION} frames={1} environmentIntensity={intensity * RIG_GAIN}>
+        {SOFTBOXES}
       </Environment>
       <directionalLight
         ref={keyLight}

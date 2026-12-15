@@ -106,12 +106,21 @@ function stitchCurves(layout: OverEarLayout): CatmullRomCurve3[] {
   return [-z, z].map((rowZ) => arcCurve({ ...pad, halfSpan: pad.halfSpan - depth, rise: pad.rise - depth, z: rowZ }));
 }
 
+type HeadbandGeometries = Record<string, BufferGeometry> & Omit<BandPieces, "structure">;
+
+/** The band's pieces as one record (built ahead by geometry-plan.ts). */
+export function buildHeadband(layout: OverEarLayout): HeadbandGeometries {
+  const built = buildPieces(layout);
+  return { ...Object.fromEntries(built.structure.map((geometry, index) => [`structure${index}`, geometry])), pad: built.pad, endBlock: built.endBlock, slider: built.slider };
+}
+
+export function headbandGeometryKey(layout: OverEarLayout): string {
+  return `${layoutKey(layout)}:headband`;
+}
+
 export function Headband({ layout, materials }: { layout: OverEarLayout; materials: ColorwayMaterials }) {
   const key = layoutKey(layout);
-  const pieces = useDisposableRecord((): Record<string, BufferGeometry> & Omit<BandPieces, "structure"> => {
-    const built = buildPieces(layout);
-    return { ...Object.fromEntries(built.structure.map((geometry, index) => [`structure${index}`, geometry])), pad: built.pad, endBlock: built.endBlock, slider: built.slider };
-  }, key);
+  const pieces = useDisposableRecord(() => buildHeadband(layout), headbandGeometryKey(layout));
   // The curves are rebuilt only when the layout changes (`key` identifies it).
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const stitches = useMemo(() => stitchCurves(layout), [key]);
