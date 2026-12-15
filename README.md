@@ -6,7 +6,7 @@
 
 Every product in the catalogue is modelled procedurally in three.js. The same models render the shop's product photography and turn live on the product page and the home page.
 
-![Version](https://img.shields.io/badge/version-0.3.2-2456d6)
+![Version](https://img.shields.io/badge/version-0.4.0-2456d6)
 ![Next.js](https://img.shields.io/badge/Next.js-16.5-000000?logo=nextdotjs&logoColor=white)
 ![React](https://img.shields.io/badge/React-19.3-149eca?logo=react&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)
@@ -279,7 +279,7 @@ The repository follows Git Flow:
 
 | Branch | Role |
 | --- | --- |
-| `main` | Released versions only; every merge is tagged (`v0.1.0`, `v0.2.0`, `v0.3.0`, `v0.3.1`, `v0.3.2`) |
+| `main` | Released versions only; every merge is tagged (`v0.1.0`, `v0.2.0`, `v0.3.0`, `v0.3.1`, `v0.3.2`, `v0.4.0`) |
 | `develop` | Integration branch; finished work arrives through merge commits |
 | `feature/*`, `fix/*`, `docs/*`, `chore/*` | One branch per area of work, merged into `develop` and kept for history |
 | `release/*` | Version bump and changelog, merged into `main` and back into `develop` |
@@ -446,6 +446,16 @@ gitGraph
   merge hotfix/0.3.2 tag: "v0.3.2"
   checkout develop
   merge hotfix/0.3.2
+  branch feature/admin-users-roles
+  commit id: "staff access · 32"
+  checkout develop
+  merge feature/admin-users-roles
+  branch release/0.4.0
+  commit id: "release 0.4.0 · 3"
+  checkout main
+  merge release/0.4.0 tag: "v0.4.0"
+  checkout develop
+  merge release/0.4.0
 ```
 
 To see the full history locally:
@@ -468,11 +478,11 @@ npm run test:e2e   # end-to-end tests in Chrome, desktop and mobile
 
 | Suite | Files | Tests | What it covers |
 | --- | --- | --- | --- |
-| Unit | 54 | 1,172 | Money, pricing, tax, shipping, coupons, inventory, catalogue rules and search text, the order state machine, rate limits, product pictures and share cards, appearance tokens and colour contrast, the lunar calendar and the seasons, and the PostgreSQL schema; for staff access, the permissions, presets, role levels and access rules, the admin's path rules, the staff migration's SQL, and static guards against authorizing on the legacy role or editing an audit row |
-| Integration | 38 | 1,750 | Seed, catalogue, cart, wishlist, checkout, the Stripe webhook, orders and rate limits on a copy of the seeded database, and every admin area, appearance and seasons included: access, lists, writes, cache tags and races. Staff access: the permission matrix (every admin action, service and admin route against every kind of caller), users, roles, the audit log, disabled accounts and forced password changes, races between access changes, the staff migration on a 0.3.2 database, and the staff scripts |
+| Unit | 55 | 1,180 | Money, pricing, tax, shipping, coupons, inventory, catalogue rules and search text, the order state machine, rate limits, product pictures and share cards, appearance tokens and colour contrast, the lunar calendar and the seasons, and the PostgreSQL schema; for staff access, the permissions, presets, role levels and access rules, the admin's path rules, the staff migration's SQL, and static guards against authorizing on the legacy role or editing an audit row |
+| Integration | 39 | 1,766 | Seed, catalogue, cart, wishlist, checkout, the Stripe webhook, orders and rate limits on a copy of the seeded database, and every admin area, appearance and seasons included: access, lists, writes, cache tags and races. Staff access: the permission matrix (every admin action, service and admin route against every kind of caller), users, roles, the audit log, disabled accounts and forced password changes, races between access changes, the staff migration on a 0.3.2 database, and the staff scripts |
 | End to end | 14 | 64 | Browsing, search, cart, checkout and tracking, the account, wishlist, support pages, 3D, phones, the admin from sign-in to a delivered order, appearance templates and preview, and seasonal effects; for each preset role, its sections, the pages that answer it 404 and the controls it lacks; and an Owner who creates a staff account, widens its role and disables it |
 
-On SQLite, 2,912 of the 2,922 unit and integration tests pass and the other 10 are skipped: they run only on PostgreSQL. All 64 end-to-end tests pass. The whole suite also runs on PostgreSQL (with `TEST_DATABASE_URL`, as [docs/DATABASES.md](docs/DATABASES.md) describes), where 2,900 tests pass and the 22 that apply only to SQLite are skipped. The end-to-end run used a production build (`npm run build`, then `npm start`) with its own copy of the database, because the tests place orders and create accounts.
+On SQLite, 2,936 of the 2,946 unit and integration tests pass and the other 10 are skipped: they run only on PostgreSQL. All 64 end-to-end tests pass. The whole suite also runs on PostgreSQL (with `TEST_DATABASE_URL`, as [docs/DATABASES.md](docs/DATABASES.md) describes), where 2,924 tests pass and the 22 that apply only to SQLite are skipped. The end-to-end run used a production build (`npm run build`, then `npm start`) with its own copy of the database, because the tests place orders and create accounts.
 
 The admin tests sign in as the seeded Owner. They read `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` from `.env` (or `E2E_ADMIN_EMAIL` and `E2E_ADMIN_PASSWORD`) and are skipped when neither is set. The tests by role (`tests/e2e/access-roles.spec.ts`) also sign in with one test account per preset: `E2E_STAFF_<ROLE>_EMAIL` and `E2E_STAFF_<ROLE>_PASSWORD`, or else the address and password the seed gives that account (`SEED_STAFF_<ROLE>_EMAIL` or the default address, and `SEED_STAFF_<ROLE>_PASSWORD` or `SEED_STAFF_PASSWORD`). Seed the end-to-end database with those variables set, and run the tests with the same ones; a role without them is skipped, with a message that names what to set. Sign-in allows 8 attempts per address every 15 minutes, so each role signs in once per run and keeps its session in `tests/e2e/.auth/` (git-ignored).
 

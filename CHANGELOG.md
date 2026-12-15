@@ -61,7 +61,7 @@ view starts without freezing the page.
 - Labels and figures in a mono typeface no longer rewrap when the typeface
   arrives, which made the home page jump on phones.
 
-## [0.4.0] - Unreleased
+## [0.4.0] - 2026-12-15
 
 Staff accounts with roles. The admin opens to staff by permission, each role
 sees only its own areas, and every change to accounts and roles is kept in an
@@ -366,7 +366,7 @@ render pipeline. No storefront pages yet.
   a headless render route and script, rendered product images and Open Graph cards.
 - Documentation: the README, code conventions, Next.js 16 notes and the catalogue plan.
 
-[Unreleased]: https://github.com/Nhat12072002/storefront-3d/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/Nhat12072002/storefront-3d/compare/v0.4.0...HEAD
 [0.5.0]: https://github.com/Nhat12072002/storefront-3d/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Nhat12072002/storefront-3d/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/Nhat12072002/storefront-3d/compare/v0.3.1...v0.3.2
