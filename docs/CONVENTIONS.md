@@ -10,8 +10,8 @@ Companion documents — read the ones your task touches:
 | --- | --- |
 | `docs/NEXT16-NOTES.md` | Next.js 16.5 rules. **This is not the Next.js you remember** — read it before any route, action or data code. |
 | `docs/CATALOG-PLAN.md` | Brands, categories, products, colour keys, coupons (binding identifiers). |
-| `docs/DESIGN.md` | Design system: tokens, type, layout grid, components, motion, copy voice. |
-| `docs/3D-ASSETS.md` | 3D architecture, procedural models, where GLB files go. |
+| `src/app/globals.css` | Design tokens: colour, type, spacing, radii, motion (`@theme`). |
+| `README.md`, "3D: live views and product imagery" | 3D architecture, procedural models, where GLB files go. |
 | `prisma/schema.prisma` | Data model. |
 | `src/types/*.ts` | DTO contracts between services and UI. |
 
@@ -215,7 +215,7 @@ requireAdmin(): Promise<SessionUser>            // signed out → sign-in; signe
 
 Cross-module calls go through each module's `index.ts`. Mutating services return `ActionResult<T>`.
 
-## 8. UI rules (summary — `docs/DESIGN.md` has the detail)
+## 8. UI rules (the tokens are in `src/app/globals.css`)
 
 - Use the tokens and primitives of the design system. Do not invent colours, radii, shadows, font
   sizes or a second button style. No violet. No decorative gradients. No glass blur stacks.
@@ -233,7 +233,7 @@ Cross-module calls go through each module's `index.ts`. Mutating services return
   focus trapped in dialogs and restored on close, `aria-live` for cart/wishlist confirmations,
   contrast ≥ 4.5:1 for text.
 
-## 9. 3D rules (summary — `docs/3D-ASSETS.md` has the detail)
+## 9. 3D rules (summary — README.md, "3D: live views and product imagery", has the overview)
 
 - All three.js / R3F code lives in `src/components/three/**`, in `"use client"` files, loaded through
   `next/dynamic(..., { ssr: false })` from a Client Component, and only when near the viewport.
